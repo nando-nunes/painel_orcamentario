@@ -1,3 +1,1 @@
-"""Funções para tratar emendas orçamentárias, conforme regra definida."""
-
-# Funções para tratar emendas orçamentárias ainda não implementadas.
+"""Tratamento de emendas parlamentares. A regra ainda não foi definida."""

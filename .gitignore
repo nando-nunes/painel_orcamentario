@@ -13,6 +13,15 @@ gestao_orcamentaria_*.json
 # Logs
 *.log
 
+# Python: bytecode, metadados de build e caches das ferramentas
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ruff_cache/
+.hypothesis/
+.import_linter_cache/
+.coverage
+
 # Arquivos gerados
 dist/
 build/

@@ -1,1 +1,1 @@
-"""CLI de execução de ETL."""
+"""CLI ``smdhc-etl`` (argparse): ``carregar``, ``status``, ``verificar-banco`` e ``api servir``."""

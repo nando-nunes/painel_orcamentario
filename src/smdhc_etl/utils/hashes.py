@@ -1,19 +1,6 @@
-"""Funções de hash SHA-512 e HMAC para documentos e payloads."""
+"""JSON canônico, SHA-512 e HMAC.
 
-from typing import Any, Protocol
-
-
-class Hasher(Protocol):
-    """Protocolo para geradores de hash."""
-
-    def hash_sha512(self, dado: bytes) -> str: ...
-
-    def hash_parametros(self, parametros: dict[str, str]) -> str: ...
-
-    def hash_payload(self, payload: dict[str, Any] | list[Any]) -> str: ...
-
-    def hash_registro(self, registro: dict[str, Any]) -> str: ...
-
-    def hash_atributos(self, atributos: dict[str, Any]) -> str: ...
-
-    def hmac_documento(self, documento: str, chave: str) -> str: ...
+``json_canonico`` (UTF-8, chaves ordenadas, sem espaços, Decimal em notação fixa, sem NaN),
+``sha512_hex``, ``hash_parametros``, ``hash_payload``, ``hash_registro`` e ``hash_atributos``
+(todos devolvem ``HashSha512``) e ``hmac_documento`` (HMAC-SHA512 para ``hash_cpf_portador``).
+"""

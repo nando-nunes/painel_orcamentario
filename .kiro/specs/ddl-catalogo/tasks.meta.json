@@ -11,6 +11,11 @@
         "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
         "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
         "timestamp": 1794252177721
+      },
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794252934565
       }
     ],
     "2.2 Implementar `tests/apoio/test_ddl_catalogo.py` e fazer `pytest tests/apoio -v` passar 100%": [
@@ -18,6 +23,23 @@
         "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
         "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
         "timestamp": 1794252170698
+      },
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794252938459
+      },
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794253629114
+      }
+    ],
+    "2. Oráculo do DDL (`tests/apoio`)": [
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794253630765
       }
     ]
   }

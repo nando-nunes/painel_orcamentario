@@ -1,1 +1,1 @@
-"""Camada de persistência: conexões e operações no banco de dados."""
+"""Banco: pools psycopg, schema em SQLAlchemy Core, unidade de trabalho e repositórios."""

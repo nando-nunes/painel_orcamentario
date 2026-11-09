@@ -1,1 +1,1 @@
-"""Utilitários comuns do pacote smdhc_etl."""
+"""Utilitários sem I/O: hashes, parsers de formato e emendas. Importam só ``domain``."""

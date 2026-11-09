@@ -1,1 +1,1 @@
-"""Pipelines de ETL: coordenação da extração, transformação e carga."""
+"""Orquestração do ETL, com um pipeline por grupo de endpoints."""

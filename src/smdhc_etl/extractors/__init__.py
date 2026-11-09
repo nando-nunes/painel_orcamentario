@@ -1,5 +1,4 @@
-"""Extractors: fontes de dados (API-SOF e JSONs)."""
+"""Fontes: API-SOF v4 por HTTP e JSONs do PAINEL, entregues como ``PaginaBruta``.
 
-from smdhc_etl.extractors.base import Extrator, PaginaBruta, PedidoExtracao
-
-__all__ = ["Extrator", "PaginaBruta", "PedidoExtracao"]
+Não acessa o banco: sem psycopg, psycopg_pool nem sqlalchemy.
+"""

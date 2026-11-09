@@ -68,3 +68,35 @@ layers = [
   "smdhc_etl.domain | smdhc_etl.config",
   "smdhc_etl.errors",
 ]
+
+[[tool.importlinter.contracts]]
+name = "transformers sem I/O"
+type = "forbidden"
+source_modules = ["smdhc_etl.transformers"]
+forbidden_modules = ["httpx", "psycopg", "psycopg_pool", "sqlalchemy", "fastapi"]
+
+[[tool.importlinter.contracts]]
+name = "domain sem bibliotecas de infraestrutura"
+type = "forbidden"
+source_modules = ["smdhc_etl.domain"]
+forbidden_modules = ["pandas", "httpx", "psycopg", "sqlalchemy", "fastapi"]
+
+[[tool.importlinter.contracts]]
+name = "extractors sem banco"
+type = "forbidden"
+source_modules = ["smdhc_etl.extractors"]
+forbidden_modules = ["psycopg", "psycopg_pool", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "api.rotas sem import direto do banco"
+type = "forbidden"
+source_modules = ["smdhc_etl.api.rotas"]
+forbidden_modules = ["smdhc_etl.db", "psycopg", "sqlalchemy"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "caminho de leitura sem schema_dw"
+type = "forbidden"
+source_modules = ["smdhc_etl.services.leitura", "smdhc_etl.db.repositorios.leitura"]
+forbidden_modules = ["smdhc_etl.db.schema_dw"]
+allow_indirect_imports = true

@@ -1,19 +1,4 @@
-"""Transformers: leitura de origem e escrita no DW."""
+"""Transformação sem I/O: registros de origem viram membros de dimensão, linhas e rejeições.
 
-from smdhc_etl.transformers.base import (
-    ChaveNatural,
-    ContextoTransformacao,
-    MembroDimensao,
-    RegistroRejeitado,
-    ResultadoTransformacao,
-    Transformador,
-)
-
-__all__ = [
-    "ChaveNatural",
-    "ContextoTransformacao",
-    "MembroDimensao",
-    "RegistroRejeitado",
-    "ResultadoTransformacao",
-    "Transformador",
-]
+Não importa httpx, psycopg, psycopg_pool, sqlalchemy nem fastapi.
+"""
