@@ -1,0 +1,24 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "2.1 Implementar `tests/apoio/ddl_catalogo.py`": [
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794252169841
+      },
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794252177721
+      }
+    ],
+    "2.2 Implementar `tests/apoio/test_ddl_catalogo.py` e fazer `pytest tests/apoio -v` passar 100%": [
+      {
+        "executionId": "afeeeccc-816e-4ca5-b610-09e75e2a53d9",
+        "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
+        "timestamp": 1794252170698
+      }
+    ]
+  }
+}

@@ -1,0 +1,34 @@
+# Ambiente virtual
+.venv/
+venv/
+
+# Configurações locais
+.env
+.env.local
+.env.*.local
+
+# Arquivos de amostra com CPF e nome real
+gestao_orcamentaria_*.json
+
+# Logs
+*.log
+
+# Arquivos gerados
+dist/
+build/
+.sv/
+.pytest_cache/
+htmlcov/
+.mypy_cache/
+.mypy_errors/
+
+# Arquivos de IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Arquivos de sistema
+.DS_Store
+Thumbs.db

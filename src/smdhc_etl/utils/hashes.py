@@ -1,0 +1,19 @@
+"""Funções de hash SHA-512 e HMAC para documentos e payloads."""
+
+from typing import Any, Protocol
+
+
+class Hasher(Protocol):
+    """Protocolo para geradores de hash."""
+
+    def hash_sha512(self, dado: bytes) -> str: ...
+
+    def hash_parametros(self, parametros: dict[str, str]) -> str: ...
+
+    def hash_payload(self, payload: dict[str, Any] | list[Any]) -> str: ...
+
+    def hash_registro(self, registro: dict[str, Any]) -> str: ...
+
+    def hash_atributos(self, atributos: dict[str, Any]) -> str: ...
+
+    def hmac_documento(self, documento: str, chave: str) -> str: ...

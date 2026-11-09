@@ -1,0 +1,70 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "smdhc-etl"
+version = "0.1.0"
+description = "ETL do DW SMDHC (SOF e API-SOF v4) e API de leitura do dashboard"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "psycopg[binary,pool]>=3.2.10,<4",
+    "sqlalchemy>=2.0.43,<2.1",
+    "pydantic>=2.12,<3",
+    "pydantic-settings>=2.11,<3",
+    "httpx>=0.28.1,<1",
+    "anyio>=4.15.1,<5",
+    "fastapi>=0.162.2,<1",
+    "starlette>=1.3,<2",
+    "pandas>=2.3.3,<4",
+    "uvicorn[standard]>=0.37,<1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "hypothesis>=6", "respx>=0.22", "ruff>=0.6", "mypy>=1.11",
+       "pandas-stubs>=2.2", "import-linter>=2.1", "httpx2>=2.16,<3"]
+
+[project.scripts]
+smdhc-etl = "smdhc_etl.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/smdhc_etl"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+markers = ["integracao: exige SMDHC_TEST_DATABASE_URL apontando para banco *_teste"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "DTZ", "RUF"]
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.importlinter]
+root_package = "smdhc_etl"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Camadas"
+type = "layers"
+layers = [
+  "smdhc_etl.api | smdhc_etl.cli",
+  "smdhc_etl.bootstrap",
+  "smdhc_etl.pipelines | smdhc_etl.services",
+  "smdhc_etl.audit",
+  "smdhc_etl.extractors | smdhc_etl.transformers | smdhc_etl.db",
+  "smdhc_etl.utils",
+  "smdhc_etl.domain | smdhc_etl.config",
+  "smdhc_etl.errors",
+]
