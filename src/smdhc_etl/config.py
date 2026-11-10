@@ -1,4 +1,4 @@
- """Configuração por ambiente: variáveis com prefixo ``SMDHC_`` e ``.env`` opcional.
+"""Configuração por ambiente: variáveis com prefixo ``SMDHC_`` e ``.env`` opcional.
 Os segredos ficam em ``SecretStr`` e só são exigidos quando um pool é criado, a API-SOF é
 chamada ou o HMAC do CPF é calculado: instanciar sem eles nunca falha, então ``--help`` e os
 testes rodam sem ``.env``.
