@@ -41,6 +41,116 @@
         "chatSessionId": "sess_6370fc7e-9575-4ba9-8f81-1b1434913178",
         "timestamp": 1794253630765
       }
+    ],
+    "3.1 Implementar `src/smdhc_etl/errors.py` e `src/smdhc_etl/domain/enums.py`": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794257894838
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258239083
+      }
+    ],
+    "3.2 Implementar `src/smdhc_etl/domain/tipos.py` (ajuste 1 do plano)": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258244621
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258715331
+      }
+    ],
+    "3.3 Implementar `src/smdhc_etl/domain/catalogo.py` e `src/smdhc_etl/domain/dimensoes.py`": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258245485
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258717707
+      }
+    ],
+    "4.1 Implementar `src/smdhc_etl/config.py` e atualizar `.env.example`": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258246897
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258718690
+      }
+    ],
+    "3.4 Implementar `src/smdhc_etl/domain/modelos.py` (ajuste 2 do plano)": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258726440
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259030470
+      }
+    ],
+    "4.2 Criar os testes de `Configuracao` em `tests/contrato/test_configuracao.py`": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794258727066
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259031486
+      }
+    ],
+    "3.5 Criar os testes de contrato do domínio em `tests/contrato/`": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259035902
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259534608
+      }
+    ],
+    "3. Domínio (`errors` e `domain`)": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259535353
+      }
+    ],
+    "4.3 Verificação final das Tasks 3 e 4": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259575814
+      },
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259727719
+      }
+    ],
+    "4. Configuração": [
+      {
+        "executionId": "5a264559-6186-4485-ba58-ccff1879fecc",
+        "chatSessionId": "sess_d48e0bfc-8de2-413f-9c69-a40c50e72a56",
+        "timestamp": 1794259728577
+      }
     ]
   }
 }
