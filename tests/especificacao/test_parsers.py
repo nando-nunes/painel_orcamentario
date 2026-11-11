@@ -1,11 +1,7 @@
-"""Especificação de ``utils.parsers``, com casos esperados em ``xfail`` estrito.
+"""Especificação de ``utils.parsers``.
 
-Cada caso vem de um exemplo da docstring da função. Os stubs levantam ``NotImplementedError`` antes
-de qualquer comparação, então o ``xfail`` estrito continua válido nos casos de erro (o
-``pytest.raises`` não captura ``NotImplementedError``).
-
-Os parâmetros são ``Any`` porque ``ValorJson`` exclui ``float`` e alguns casos de erro usam
-``float`` de propósito.
+Cada caso vem de um exemplo da docstring da função. Os parâmetros são ``Any`` porque ``ValorJson``
+exclui ``float`` e alguns casos de erro usam ``float`` de propósito.
 """
 
 from datetime import date, datetime
@@ -30,10 +26,6 @@ from smdhc_etl.utils.parsers import (
     valor_monetario,
 )
 
-AINDA_NAO_IMPLEMENTADO = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="utils.parsers ainda é stub"
-)
-
 # --- valor_monetario ---------------------------------------------------------------------------
 
 _VALOR_MONETARIO_OK: list[tuple[Any, Decimal | None]] = [
@@ -43,6 +35,7 @@ _VALOR_MONETARIO_OK: list[tuple[Any, Decimal | None]] = [
     ("-198,12", Decimal("-198.12")),
     (90000, Decimal("90000.00")),
     (0, Decimal("0.00")),
+    ("0", Decimal("0.00")),
     (Decimal("16580488"), Decimal("16580488.00")),
     (Decimal("30000.5"), Decimal("30000.50")),
     ("", None),
@@ -50,7 +43,6 @@ _VALOR_MONETARIO_OK: list[tuple[Any, Decimal | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _VALOR_MONETARIO_OK, ids=repr)
 def test_valor_monetario(valor: Any, esperado: Decimal | None) -> None:
     resultado = valor_monetario(valor)
@@ -63,7 +55,6 @@ def test_valor_monetario(valor: Any, esperado: Decimal | None) -> None:
 _VALOR_MONETARIO_ERRO: list[Any] = [1.5, "1,234", Decimal("1.234"), "61511.59", "abc", True]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _VALOR_MONETARIO_ERRO, ids=repr)
 def test_valor_monetario_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -86,7 +77,6 @@ _CODIGO_OK: list[tuple[Any, int, str | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "largura", "esperado"), _CODIGO_OK, ids=repr)
 def test_codigo(valor: Any, largura: int, esperado: str | None) -> None:
     assert codigo(valor, largura) == esperado
@@ -95,14 +85,12 @@ def test_codigo(valor: Any, largura: int, esperado: str | None) -> None:
 _CODIGO_ERRO: list[tuple[Any, int]] = [(Decimal("8.1"), 2), ("A1", 2), (-1, 2)]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "largura"), _CODIGO_ERRO, ids=repr)
 def test_codigo_invalido(valor: Any, largura: int) -> None:
     with pytest.raises(ErroNormalizacao):
         codigo(valor, largura)
 
 
-@AINDA_NAO_IMPLEMENTADO
 def test_codigo_largura_menor_que_um() -> None:
     with pytest.raises(ValueError, match="largura"):
         codigo(8, 0)
@@ -123,7 +111,6 @@ _FONTE_RECURSO_OK: list[tuple[Any, str | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _FONTE_RECURSO_OK, ids=repr)
 def test_fonte_recurso(valor: Any, esperado: str | None) -> None:
     assert fonte_recurso(valor) == esperado
@@ -132,7 +119,6 @@ def test_fonte_recurso(valor: Any, esperado: str | None) -> None:
 _FONTE_RECURSO_ERRO: list[Any] = [8.1, Decimal("8.1"), "00.1.a", "8.", ".8", "0" * 31, -1]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _FONTE_RECURSO_ERRO, ids=repr)
 def test_fonte_recurso_invalida(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -152,7 +138,6 @@ _CONTA_DESPESA_OK: list[tuple[Any, str | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _CONTA_DESPESA_OK, ids=repr)
 def test_conta_despesa(valor: Any, esperado: str | None) -> None:
     assert conta_despesa(valor) == esperado
@@ -161,7 +146,6 @@ def test_conta_despesa(valor: Any, esperado: str | None) -> None:
 _CONTA_DESPESA_ERRO: list[Any] = [33503, 335039001, "33.50.39", Decimal("33503900.5")]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _CONTA_DESPESA_ERRO, ids=repr)
 def test_conta_despesa_invalida(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -171,9 +155,8 @@ def test_conta_despesa_invalida(valor: Any) -> None:
 # --- item_despesa ------------------------------------------------------------------------------
 
 
-@pytest.mark.skip(reason="forma canônica/regra a definir")
 def test_item_despesa_comum_as_duas_formas() -> None:
-    """Só o comportamento comum às duas formas candidatas, até a decisão sobre a forma canônica."""
+    """Comportamento comum às duas formas candidatas de ``item_despesa``."""
     assert item_despesa(None) is None
     assert item_despesa("") is None
     for invalido in (1.5, Decimal("7.5"), True, "A7"):
@@ -195,7 +178,6 @@ _ORGAO_UNIDADE_OK: list[tuple[Any, tuple[str, str] | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _ORGAO_UNIDADE_OK, ids=repr)
 def test_orgao_unidade(valor: Any, esperado: tuple[str, str] | None) -> None:
     assert orgao_unidade(valor) == esperado
@@ -204,7 +186,6 @@ def test_orgao_unidade(valor: Any, esperado: tuple[str, str] | None) -> None:
 _ORGAO_UNIDADE_ERRO: list[Any] = [78.1, 78, Decimal("78.123"), "78,1"]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _ORGAO_UNIDADE_ERRO, ids=repr)
 def test_orgao_unidade_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -222,7 +203,6 @@ _DATA_OK: list[tuple[Any, date | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _DATA_OK, ids=repr)
 def test_data(valor: Any, esperado: date | None) -> None:
     assert data(valor) == esperado
@@ -231,7 +211,6 @@ def test_data(valor: Any, esperado: date | None) -> None:
 _DATA_ERRO: list[Any] = ["2026-02-30", "31/04/2026", "11/04/26", 20261104]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _DATA_ERRO, ids=repr)
 def test_data_invalida(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -258,7 +237,6 @@ _DATA_HORA_OK: list[tuple[Any, datetime | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _DATA_HORA_OK, ids=repr)
 def test_data_hora(valor: Any, esperado: datetime | None) -> None:
     resultado = data_hora(valor, _FUSO)
@@ -271,7 +249,6 @@ def test_data_hora(valor: Any, esperado: datetime | None) -> None:
 _DATA_HORA_ERRO: list[Any] = ["2026-10-28", "2026-10-29T25:00:00", "29/10/2026 12:12"]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _DATA_HORA_ERRO, ids=repr)
 def test_data_hora_invalida(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -290,7 +267,6 @@ _DOCUMENTO_OK: list[tuple[Any, str | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _DOCUMENTO_OK, ids=repr)
 def test_documento(valor: Any, esperado: str | None) -> None:
     assert documento(valor) == esperado
@@ -299,7 +275,6 @@ def test_documento(valor: Any, esperado: str | None) -> None:
 _DOCUMENTO_ERRO: list[Any] = ["123.456.789", "12345678A09", 12345678909]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _DOCUMENTO_ERRO, ids=repr)
 def test_documento_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -320,7 +295,6 @@ _PROCESSO_DIGITOS_OK: list[tuple[Any, int | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _PROCESSO_DIGITOS_OK, ids=repr)
 def test_processo_digitos(valor: Any, esperado: int | None) -> None:
     assert processo_digitos(valor) == esperado
@@ -329,7 +303,6 @@ def test_processo_digitos(valor: Any, esperado: int | None) -> None:
 _PROCESSO_DIGITOS_ERRO: list[Any] = ["6074.2025/ABC", "1234567890123456789", -1, Decimal("6074.5")]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _PROCESSO_DIGITOS_ERRO, ids=repr)
 def test_processo_digitos_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -350,7 +323,6 @@ _INDICADOR_OK: list[tuple[Any, str | None]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _INDICADOR_OK, ids=repr)
 def test_indicador(valor: Any, esperado: str | None) -> None:
     assert indicador(valor) == esperado
@@ -359,7 +331,6 @@ def test_indicador(valor: Any, esperado: str | None) -> None:
 _INDICADOR_ERRO: list[Any] = ["X", "SIM", 1]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _INDICADOR_ERRO, ids=repr)
 def test_indicador_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):

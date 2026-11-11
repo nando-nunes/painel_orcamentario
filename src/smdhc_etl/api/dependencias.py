@@ -1,1 +1,34 @@
 """Dependências do FastAPI, incluindo ``obter_operador``, o ponto único de autenticação."""
+
+from typing import Annotated, cast
+
+from fastapi import Depends, Request
+
+from smdhc_etl.bootstrap import ContextoApi
+from smdhc_etl.services.cadastro_contratos import Operador
+from smdhc_etl.services.leitura import ServicoLeitura
+
+__all__ = ["obter_contexto", "obter_operador", "obter_servico_leitura"]
+
+
+def obter_contexto(request: Request) -> ContextoApi:
+    """Recupera o ``ContextoApi`` anexado ao estado da aplicação FastAPI."""
+    return cast(ContextoApi, request.app.state.contexto)
+
+
+def obter_operador(
+    contexto: Annotated[ContextoApi, Depends(obter_contexto)],
+) -> Operador:
+    """Ponto único de autenticação das rotas ``/v1``.
+
+    Nesta fase devolve o operador configurado em ``SMDHC_OPERADOR_LOCAL`` sem exigir login;
+    futuramente validará o token Bearer do Microsoft Entra ID neste mesmo ponto.
+    """
+    return contexto.operador_local
+
+
+def obter_servico_leitura(
+    contexto: Annotated[ContextoApi, Depends(obter_contexto)],
+) -> ServicoLeitura:
+    """Fornece o ``ServicoLeitura`` configurado no contexto da aplicação."""
+    return contexto.servico_leitura

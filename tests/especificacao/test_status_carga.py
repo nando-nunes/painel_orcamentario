@@ -54,10 +54,6 @@ from smdhc_etl.domain.tipos import Competencia, HashSha512, ValorJson
 from smdhc_etl.errors import ErroCarga, ErroIntegridadeInterna
 from smdhc_etl.utils.hashes import hash_parametros, hash_payload
 
-_STUB = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="a implementação ainda é stub"
-)
-
 _FORMATO_CODIGO: Final = re.compile(r"^[A-Z_]+:[^:]+:(\d{4}-\d{2}|sem-competencia):[0-9a-f]{8}$")
 _MENSAGEM_ORFA: Final = "carga interrompida: encerrada como órfã"
 _AGORA: Final = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
@@ -93,7 +89,6 @@ _IDS_STATUS: Final = [
 ]
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("paginas", "rejeitados", "excecao", "esperado"), _CASOS_STATUS, ids=_IDS_STATUS
 )
@@ -106,7 +101,6 @@ def test_calcular_status_exemplos_da_docstring(
     assert status is esperado
 
 
-@_STUB
 def test_calcular_status_sem_registros_conta_como_pagina_bem_sucedida() -> None:
     """Uma competência sem movimento (só ``SEM_REGISTROS``) não é ``ERRO``."""
     status = calcular_status(
@@ -115,7 +109,6 @@ def test_calcular_status_sem_registros_conta_como_pagina_bem_sucedida() -> None:
     assert status is StatusCarga.SUCESSO
 
 
-@_STUB
 def test_calcular_status_nunca_devolve_em_andamento_nem_cancelado() -> None:
     contagens = (0, 1, 3)
     for ok, sem, erro_http, erro_sof, rejeitados, excecao in product(
@@ -134,7 +127,6 @@ def test_calcular_status_nunca_devolve_em_andamento_nem_cancelado() -> None:
         assert status in {StatusCarga.SUCESSO, StatusCarga.PARCIAL, StatusCarga.ERRO}
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("paginas", "rejeitados"),
     [
@@ -155,7 +147,6 @@ def test_calcular_status_recusa_valores_invalidos(
 # --- gerar_codigo_execucao ------------------------------------------------------------------------
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("origem", "endpoint", "competencia", "identificador", "esperado"),
     [
@@ -196,7 +187,6 @@ def test_gerar_codigo_execucao_exemplos_da_docstring(
     assert codigo == esperado
 
 
-@_STUB
 def test_gerar_codigo_execucao_usa_hexadecimal_minusculo() -> None:
     codigo = gerar_codigo_execucao(
         origem=OrigemDado.SOF_API,
@@ -207,7 +197,6 @@ def test_gerar_codigo_execucao_usa_hexadecimal_minusculo() -> None:
     assert codigo.endswith(":a1b2c3d4")
 
 
-@_STUB
 def test_gerar_codigo_execucao_formato_e_tamanho_para_todos_os_endpoints() -> None:
     for endpoint in Endpoint:
         for competencia in (None, _COMPETENCIA):
@@ -221,7 +210,6 @@ def test_gerar_codigo_execucao_formato_e_tamanho_para_todos_os_endpoints() -> No
             assert len(codigo) <= 100, codigo
 
 
-@_STUB
 def test_gerar_codigo_execucao_e_unico_para_uuids_diferentes() -> None:
     codigos = {
         gerar_codigo_execucao(
@@ -235,7 +223,6 @@ def test_gerar_codigo_execucao_e_unico_para_uuids_diferentes() -> None:
     assert len(codigos) == 50
 
 
-@_STUB
 def test_gerar_codigo_execucao_e_deterministico() -> None:
     def gerar() -> str:
         return gerar_codigo_execucao(
@@ -541,7 +528,6 @@ def _rodar(
 # --- GerenciadorAuditoria.abrir -------------------------------------------------------------------
 
 
-@_STUB
 def test_abrir_usa_unidade_propria_com_commit_imediato() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -561,7 +547,6 @@ def test_abrir_usa_unidade_propria_com_commit_imediato() -> None:
     assert carga.codigo_execucao == contexto.codigo_execucao
 
 
-@_STUB
 def test_abrir_devolve_contexto_com_codigo_execucao_no_formato() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -574,7 +559,6 @@ def test_abrir_devolve_contexto_com_codigo_execucao_no_formato() -> None:
     assert repr(cenario.gerenciador) == "GerenciadorAuditoria(cargas_abertas=1)"
 
 
-@_STUB
 def test_abrir_endpoint_sem_competencia_usa_o_literal_sem_competencia() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario, endpoint=Endpoint.CREDORES, competencia=None)
@@ -583,7 +567,6 @@ def test_abrir_endpoint_sem_competencia_usa_o_literal_sem_competencia() -> None:
     assert contexto.codigo_execucao == "SOF_API:credores:sem-competencia:a1b2c3d4"
 
 
-@_STUB
 def test_abrir_com_origem_divergente_do_endpoint_nao_chama_a_fabrica() -> None:
     cenario = _cenario()
     with pytest.raises(ErroIntegridadeInterna):
@@ -597,7 +580,6 @@ def test_abrir_com_origem_divergente_do_endpoint_nao_chama_a_fabrica() -> None:
 # --- GerenciadorAuditoria.registrar_pagina --------------------------------------------------------
 
 
-@_STUB
 def test_registrar_pagina_grava_requisicao_com_hash_e_payload() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -618,7 +600,6 @@ def test_registrar_pagina_grava_requisicao_com_hash_e_payload() -> None:
     assert payload.hash_payload == hash_payload(pagina.payload)
 
 
-@_STUB
 def test_registrar_pagina_sem_payload_nao_grava_stg_raw_json() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -635,7 +616,6 @@ def test_registrar_pagina_sem_payload_nao_grava_stg_raw_json() -> None:
 # --- GerenciadorAuditoria.registrar_rejeitados ----------------------------------------------------
 
 
-@_STUB
 def test_registrar_rejeitados_vazio_devolve_zero_sem_abrir_unidade() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -648,7 +628,6 @@ def test_registrar_rejeitados_vazio_devolve_zero_sem_abrir_unidade() -> None:
     assert cenario.banco.rejeitados == []
 
 
-@_STUB
 def test_registrar_rejeitados_grava_o_lote_e_devolve_a_quantidade() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -669,7 +648,6 @@ def test_registrar_rejeitados_grava_o_lote_e_devolve_a_quantidade() -> None:
 # --- GerenciadorAuditoria.finalizar ---------------------------------------------------------------
 
 
-@_STUB
 def test_finalizar_sucesso_grava_status_contagens_e_resumo() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(
@@ -699,7 +677,6 @@ def test_finalizar_sucesso_grava_status_contagens_e_resumo() -> None:
     assert repr(cenario.gerenciador) == "GerenciadorAuditoria(cargas_abertas=0)"
 
 
-@_STUB
 def test_finalizar_usa_unidade_propria_com_commit() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -713,7 +690,6 @@ def test_finalizar_usa_unidade_propria_com_commit() -> None:
     assert cenario.banco.rollbacks == 0
 
 
-@_STUB
 def test_finalizar_so_com_sem_registros_e_sucesso() -> None:
     cenario = _cenario()
     _, resumo = _rodar(cenario, [_pagina(StatusSof.SEM_REGISTROS, registros=0)])
@@ -723,7 +699,6 @@ def test_finalizar_so_com_sem_registros_e_sucesso() -> None:
     assert resumo.contagens.qtd_linhas_lidas == 0
 
 
-@_STUB
 def test_finalizar_parcial_com_paginas_de_erro_resume_as_quantidades() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(
@@ -743,7 +718,6 @@ def test_finalizar_parcial_com_paginas_de_erro_resume_as_quantidades() -> None:
     assert resumo.mensagens == [carga.mensagem_erro]
 
 
-@_STUB
 def test_finalizar_parcial_com_linhas_rejeitadas_conta_as_rejeicoes() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(
@@ -760,7 +734,6 @@ def test_finalizar_parcial_com_linhas_rejeitadas_conta_as_rejeicoes() -> None:
     assert "3" in mensagem
 
 
-@_STUB
 def test_finalizar_erro_sem_pagina_bem_sucedida() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(cenario, [_pagina(StatusSof.ERRO_HTTP)])
@@ -770,7 +743,6 @@ def test_finalizar_erro_sem_pagina_bem_sucedida() -> None:
     assert cenario.banco.cargas[contexto.id_carga].mensagem_erro == "nenhuma página bem-sucedida"
 
 
-@_STUB
 def test_finalizar_erro_sem_nenhuma_pagina_registrada() -> None:
     cenario = _cenario()
     _, resumo = _rodar(cenario, [])
@@ -779,7 +751,6 @@ def test_finalizar_erro_sem_nenhuma_pagina_registrada() -> None:
     assert resumo.contagens == ContagensCarga()
 
 
-@_STUB
 def test_finalizar_erro_com_excecao_do_projeto_inclui_classe_e_texto() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(
@@ -794,7 +765,6 @@ def test_finalizar_erro_com_excecao_do_projeto_inclui_classe_e_texto() -> None:
     )
 
 
-@_STUB
 def test_finalizar_erro_com_excecao_externa_so_registra_a_classe() -> None:
     """Texto de exceções de terceiros pode trazer credencial ou parâmetro: nunca vai à mensagem."""
     cenario = _cenario()
@@ -808,7 +778,6 @@ def test_finalizar_erro_com_excecao_externa_so_registra_a_classe() -> None:
     assert resumo.mensagens == ["ValueError"]
 
 
-@_STUB
 def test_finalizar_excecao_vence_paginas_ok_e_rejeitados() -> None:
     cenario = _cenario()
     _, resumo = _rodar(
@@ -821,7 +790,6 @@ def test_finalizar_excecao_vence_paginas_ok_e_rejeitados() -> None:
     assert resumo.status is StatusCarga.ERRO
 
 
-@_STUB
 def test_finalizar_nunca_produz_cancelado_nem_em_andamento() -> None:
     cenarios: list[tuple[list[StatusSof], int, BaseException | None]] = [
         ([StatusSof.OK], 0, None),
@@ -839,7 +807,6 @@ def test_finalizar_nunca_produz_cancelado_nem_em_andamento() -> None:
         assert resumo.status in {StatusCarga.SUCESSO, StatusCarga.PARCIAL, StatusCarga.ERRO}
 
 
-@_STUB
 def test_finalizar_duas_vezes_ou_com_contagem_negativa_e_erro_de_programacao() -> None:
     cenario = _cenario()
     contexto = _abrir(cenario)
@@ -863,7 +830,6 @@ def _semear_orfas(banco: Banco) -> None:
     banco.semear_carga(4, iniciado_em=_AGORA - timedelta(hours=6, minutes=1))
 
 
-@_STUB
 def test_encerrar_orfas_fecha_como_erro_so_as_antigas_em_andamento() -> None:
     cenario = _cenario()
     _semear_orfas(cenario.banco)
@@ -881,7 +847,6 @@ def test_encerrar_orfas_fecha_como_erro_so_as_antigas_em_andamento() -> None:
     assert all(c.status is not StatusCarga.CANCELADO for c in cargas.values())
 
 
-@_STUB
 def test_encerrar_orfas_usa_unidade_propria_com_commit_e_e_repetivel() -> None:
     cenario = _cenario()
     _semear_orfas(cenario.banco)
@@ -893,7 +858,6 @@ def test_encerrar_orfas_usa_unidade_propria_com_commit_e_e_repetivel() -> None:
     assert cenario.gerenciador.encerrar_orfas(idade_maxima=timedelta(hours=6)) == 0
 
 
-@_STUB
 def test_encerrar_orfas_sem_cargas_antigas_devolve_zero() -> None:
     cenario = _cenario()
     cenario.banco.semear_carga(1, iniciado_em=_AGORA - timedelta(minutes=5))
@@ -902,7 +866,6 @@ def test_encerrar_orfas_sem_cargas_antigas_devolve_zero() -> None:
     assert cenario.banco.cargas[1].status is StatusCarga.EM_ANDAMENTO
 
 
-@_STUB
 @pytest.mark.parametrize("idade", [timedelta(0), timedelta(hours=-1)], ids=["zero", "negativa"])
 def test_encerrar_orfas_recusa_idade_nao_positiva(idade: timedelta) -> None:
     cenario = _cenario()

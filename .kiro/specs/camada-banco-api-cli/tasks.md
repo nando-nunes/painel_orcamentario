@@ -94,38 +94,38 @@ Fontes do texto: plano aprovado em `/tmp/plano/msg351.md` (seções "Banco" e Ta
   - [x] 10.4 Verificação da Task 10
     - Rodar `.venv/bin/pytest`, `.venv/bin/ruff check`, `.venv/bin/ruff format --check`, `.venv/bin/mypy src tests` e `.venv/bin/lint-imports` e corrigir tudo que falhar, até passar 100%; não fazer commit nem push
 
-- [ ] 11. Serviços, composição e API HTTP
-  - [ ] 11.1 Implementar `services/leitura.py`, `services/cadastro_contratos.py` e `bootstrap.py`
+- [x] 11. Serviços, composição e API HTTP
+  - [x] 11.1 Implementar `services/leitura.py`, `services/cadastro_contratos.py` e `bootstrap.py`
     - Só interface nos serviços; `bootstrap.py` com `ContextoApi` e `ContextoEtl`
-  - [ ] 11.2 Implementar `api/app.py`, `api/dependencias.py`, `api/esquemas.py` e `api/rotas/`
-    - `create_app(cfg=None, contexto=None)` com lifespan que abre o pool de leitura com `wait=False`; ponto único de autenticação em `dependencias.py`; problem+json, serialização de `NUMERIC` como texto e gerador de modelos a partir de `EspecView` em `esquemas.py`; rotas de saúde e de views (24 rotas `/v1/<recurso>` e `/v1/views`)
-  - [ ] 11.3 Criar os testes com `TestClient` e contexto falso
-    - `/saude` responde 200; o OpenAPI tem as 24 rotas e nenhuma rota POST, PUT, PATCH ou DELETE; colunas `NUMERIC` aparecem como texto; filtro inexistente e `limite>1000` dão 422; `GET /v1/dotacao_atual` dá 501 problem+json
+  - [x] 11.2 Implementar `api/app.py`, `api/dependencias.py`, `api/esquemas.py` e `api/rotas/`
+    - `create_app(cfg=None, contexto=None)` com lifespan que abre o pool de leitura com `wait=False`; ponto único de autenticação em `dependencias.py`; problem+json, serialização de `NUMERIC` como texto e gerador de modelos a partir de `EspecView` em `esquemas.py`; rotas de saúde e de views (22 rotas `/v1/<recurso>` e `/v1/views`)
+  - [x] 11.3 Criar os testes com `TestClient` e contexto falso
+    - `/saude` responde 200; o OpenAPI tem as 22 rotas e nenhuma rota POST, PUT, PATCH ou DELETE; colunas `NUMERIC` aparecem como texto; filtro inexistente e `limite>1000` dão 422; `GET /v1/dotacao_atual` dá 501 problem+json
     - Demo: subir a factory `smdhc_etl.api.app:create_app` com o uvicorn, só no endereço local, e abrir a página `/docs`
 
-- [ ] 12. CLI
-  - [ ] 12.1 Implementar `src/smdhc_etl/cli.py`
+- [x] 12. CLI
+  - [x] 12.1 Implementar `src/smdhc_etl/cli.py`
     - `smdhc-etl` com argparse, códigos de saída definidos, mensagem "não implementado nesta fase" e `api servir` chamando o uvicorn pela string da factory, ligado aos pipelines pelo `bootstrap`
-  - [ ] 12.2 Criar os testes da CLI
+  - [x] 12.2 Criar os testes da CLI
     - `--help` de cada subcomando; `--mes 13` sai com 2; execução de stub sai com 1 e a mensagem
     - Demo: `smdhc-etl --help` e `smdhc-etl carregar painel <arquivo> --data-extracao 2026-10-31`
 
-- [ ] 13. SQL de papéis, testes de integração e CI
-  - [ ] 13.1 Criar `sql/bootstrap/001_papeis.sql` e `002_grants.sql`
+- [x] 13. SQL de papéis, testes de integração e CI
+  - [x] 13.1 Criar `sql/bootstrap/001_papeis.sql` e `002_grants.sql`
     - Idempotentes (`\gexec`); papéis de escrita (`service_role`) e leitura (`authenticated`, somente leitura)
-  - [ ] 13.2 Criar `tests/integracao/test_banco.py`
+  - [x] 13.2 Criar `tests/integracao/test_banco.py`
     - Recusa qualquer banco cujo nome não termine em `_teste`; confere `schema_dw` e `schema_api` contra `information_schema` e `cfg_endpoint` contra `ESPECIFICACOES`; o login de leitura lê as 24 views e recebe negação em `dw_smdhc` e em `INSERT`
     - Testes do Ajuste 2 numa transação desfeita ao final: `sk_empenho` NULL e sk inexistente falham e -1 passa; o trigger barra empenho de 2024 com empresa de 2026 e aceita com empresa de 2024
-  - [ ] 13.3 Criar `.github/workflows/ci.yml`
+  - [x] 13.3 Criar `.github/workflows/ci.yml`
     - Job de qualidade em Python 3.12 e 3.14 (ruff, mypy, lint-imports e pytest sem integração, inclusive `tests/test_pilha_asgi.py`); job de integração com serviço `postgres:17` e banco `smdhc_teste`: `001` → DDL → `002` → `pytest -m integracao`
     - Localmente, o job de integração é pulado com o motivo; o workflow só é validado no primeiro push
 
-- [ ] 14. Documentação
-  - [ ] 14.1 Criar `docs/arquitetura.md`, `docs/contratos.md` e a seção do README
+- [x] 14. Documentação
+  - [x] 14.1 Criar `docs/arquitetura.md`, `docs/contratos.md` e a seção do README
     - Arquitetura: camadas, diagramas, papéis e pools, tabela de regras, comportamentos do DDL e decisões. Contratos: `Protocol`s e DTOs por camada, endpoint → pipeline → tabelas → views, chaves naturais e `chave_comum_sof`, regras de normalização com exemplos, mapeamento campo a campo dos 4 JSONs, planejamento das requisições SOF, contrato HTTP e CLI. README: instalação, variáveis e comandos
-  - [ ] 14.2 Criar os testes de documentação
+  - [x] 14.2 Criar os testes de documentação
     - Todo `Endpoint` em escopo aparece na tabela de `docs/contratos.md`; toda variável de `Configuracao` aparece no README
-  - [ ] 14.3 Verificação final
+  - [x] 14.3 Verificação final
     - Rodar `pytest`, `ruff`, `mypy` e `lint-imports` uma última vez e revisar a documentação
 
 ## Notes

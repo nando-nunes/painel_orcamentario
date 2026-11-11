@@ -1,8 +1,7 @@
 """Especificação de ``utils.hashes``, com os valores esperados calculados por hashlib.
 
 Os valores esperados saem de bytes literais (o JSON canônico escrito à mão) e de ``hashlib``,
-nunca da implementação. Os stubs levantam ``NotImplementedError``; por isso cada caso é um
-``xfail`` estrito que vira backlog da fase seguinte.
+nunca da implementação.
 """
 
 import hashlib
@@ -20,10 +19,6 @@ from smdhc_etl.utils.hashes import (
     hash_registro,
     json_canonico,
     sha512_hex,
-)
-
-AINDA_NAO_IMPLEMENTADO = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="utils.hashes ainda é stub"
 )
 
 
@@ -44,7 +39,6 @@ _CANONICO_OK: list[tuple[Any, bytes]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("valor", "esperado"), _CANONICO_OK, ids=repr)
 def test_json_canonico_bytes(valor: Any, esperado: bytes) -> None:
     assert json_canonico(valor) == esperado
@@ -57,7 +51,6 @@ _CANONICO_ERRO: list[Any] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("valor", _CANONICO_ERRO, ids=repr)
 def test_json_canonico_rejeita_valor_invalido(valor: Any) -> None:
     with pytest.raises(ErroNormalizacao):
@@ -67,7 +60,6 @@ def test_json_canonico_rejeita_valor_invalido(valor: Any) -> None:
 # --- sha512_hex --------------------------------------------------------------------------------
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize("dados", [b"", b"abc"], ids=repr)
 def test_sha512_hex(dados: bytes) -> None:
     assert sha512_hex(dados) == hashlib.sha512(dados).hexdigest()
@@ -89,13 +81,11 @@ _PARAMETROS_OK: list[tuple[dict[str, str], bytes]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("parametros", "canonico"), _PARAMETROS_OK, ids=repr)
 def test_hash_parametros(parametros: dict[str, str], canonico: bytes) -> None:
     assert hash_parametros(parametros) == _sha512(canonico)
 
 
-@AINDA_NAO_IMPLEMENTADO
 def test_hash_parametros_valor_diferente_muda_hash() -> None:
     assert hash_parametros({"anoExercicio": "2025"}) != hash_parametros({"anoExercicio": "2026"})
 
@@ -112,7 +102,6 @@ _PAYLOAD_OK: list[tuple[Any, bytes]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("payload", "canonico"), _PAYLOAD_OK, ids=repr)
 def test_hash_payload(payload: Any, canonico: bytes) -> None:
     assert hash_payload(payload) == _sha512(canonico)
@@ -133,13 +122,11 @@ _REGISTRO_OK: list[tuple[dict[str, Any], bytes]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("registro", "canonico"), _REGISTRO_OK, ids=repr)
 def test_hash_registro(registro: dict[str, Any], canonico: bytes) -> None:
     assert hash_registro(registro) == _sha512(canonico)
 
 
-@AINDA_NAO_IMPLEMENTADO
 def test_hash_registro_valor_diferente_muda_hash() -> None:
     assert hash_registro({"COD_EPH": 25867}) != hash_registro({"COD_EPH": 25868})
 
@@ -163,13 +150,11 @@ _ATRIBUTOS_OK: list[tuple[dict[str, Any], bytes]] = [
 ]
 
 
-@AINDA_NAO_IMPLEMENTADO
 @pytest.mark.parametrize(("atributos", "canonico"), _ATRIBUTOS_OK, ids=repr)
 def test_hash_atributos(atributos: dict[str, Any], canonico: bytes) -> None:
     assert hash_atributos(atributos) == _sha512(canonico)
 
 
-@AINDA_NAO_IMPLEMENTADO
 def test_hash_atributos_valor_diferente_muda_hash() -> None:
     assert hash_atributos({"txt_razao_social": "ACME"}) != hash_atributos(
         {"txt_razao_social": "ACME LTDA"}

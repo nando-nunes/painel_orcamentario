@@ -127,9 +127,10 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 
 from smdhc_etl.db.uow import UnidadeDeTrabalho
-from smdhc_etl.domain.catalogo import Endpoint
+from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import OrigemDado, StatusCarga, StatusSof, TipoCarga
 from smdhc_etl.domain.modelos import (
+    ContagensCarga,
     ContextoCarga,
     PaginaBruta,
     ReferenciaRequisicao,
@@ -137,6 +138,8 @@ from smdhc_etl.domain.modelos import (
     ResumoCarga,
 )
 from smdhc_etl.domain.tipos import Competencia, ValorJson
+from smdhc_etl.errors import ErroIntegridadeInterna, ErroSmdhc
+from smdhc_etl.utils.hashes import hash_parametros, hash_payload
 
 __all__ = [
     "GerenciadorAuditoria",
@@ -144,6 +147,9 @@ __all__ = [
     "calcular_status",
     "gerar_codigo_execucao",
 ]
+
+_MENSAGEM_ORFA = "carga interrompida: encerrada como órfã"
+_MENSAGEM_SEM_PAGINA_OK = "nenhuma página bem-sucedida"
 
 
 def calcular_status(
@@ -176,7 +182,6 @@ def calcular_status(
 
     Raises:
         ErroIntegridadeInterna: se algum valor é negativo ou há página ``PENDENTE``.
-        NotImplementedError: sempre, nesta fase.
 
     Exemplos testados na 10.3 (entrada → saída)::
 
@@ -191,7 +196,36 @@ def calcular_status(
         {OK: 3}, 0, True                   → ERRO     (exceção vence tudo)
         {OK: 3, ERRO_SOF: 1}, 2, True      → ERRO
     """
-    raise NotImplementedError
+    if qtd_rejeitados < 0:
+        raise ErroIntegridadeInterna(
+            f"qtd_rejeitados não pode ser negativa (recebido: {qtd_rejeitados})."
+        )
+    for status_sof, quantidade in paginas_por_status.items():
+        if quantidade < 0:
+            raise ErroIntegridadeInterna(
+                f"Contagem de páginas negativa para {status_sof.value}: {quantidade}."
+            )
+        if status_sof is StatusSof.PENDENTE and quantidade > 0:
+            raise ErroIntegridadeInterna(
+                "Não pode haver página com status PENDENTE ao calcular o status final da carga."
+            )
+
+    if houve_excecao:
+        return StatusCarga.ERRO
+
+    paginas_sucesso = paginas_por_status.get(StatusSof.OK, 0) + paginas_por_status.get(
+        StatusSof.SEM_REGISTROS, 0
+    )
+    if paginas_sucesso == 0:
+        return StatusCarga.ERRO
+
+    paginas_erro = paginas_por_status.get(StatusSof.ERRO_HTTP, 0) + paginas_por_status.get(
+        StatusSof.ERRO_SOF, 0
+    )
+    if paginas_erro > 0 or qtd_rejeitados > 0:
+        return StatusCarga.PARCIAL
+
+    return StatusCarga.SUCESSO
 
 
 def gerar_codigo_execucao(
@@ -217,9 +251,6 @@ def gerar_codigo_execucao(
     Returns:
         O código de execução.
 
-    Raises:
-        NotImplementedError: sempre, nesta fase.
-
     Exemplos testados na 10.3 (entrada → saída)::
 
         SOF_API, empenhos, Competencia(2026, 3), UUID("a1b2c3d4-...")
@@ -229,7 +260,13 @@ def gerar_codigo_execucao(
         PAINEL, PAINEL_DOTACOES, Competencia(2026, 11), UUID("00ff00ff-...")
             → "PAINEL:PAINEL_DOTACOES:2026-11:00ff00ff"
     """
-    raise NotImplementedError
+    trecho_competencia = (
+        f"{competencia.ano:04d}-{competencia.mes:02d}"
+        if competencia is not None
+        else "sem-competencia"
+    )
+    uuid_curto = identificador.hex[:8].lower()
+    return f"{origem.value}:{endpoint.value}:{trecho_competencia}:{uuid_curto}"
 
 
 class RegistradorCarga(Protocol):
@@ -323,8 +360,34 @@ def _agora_utc() -> datetime:
     return datetime.now(UTC)
 
 
+def _montar_mensagem_finalizacao(
+    *,
+    status: StatusCarga,
+    paginas_por_status: Mapping[StatusSof, int],
+    qtd_rejeitados: int,
+    erro: BaseException | None,
+) -> str | None:
+    """Monta a mensagem de erro ou de resumo parcial (sem credenciais ou payloads)."""
+    if status is StatusCarga.SUCESSO:
+        return None
+    if status is StatusCarga.ERRO:
+        if erro is not None:
+            nome_classe = type(erro).__name__
+            if isinstance(erro, ErroSmdhc):
+                return f"{nome_classe}: {erro}"
+            return nome_classe
+        return _MENSAGEM_SEM_PAGINA_OK
+    paginas_erro = paginas_por_status.get(StatusSof.ERRO_HTTP, 0) + paginas_por_status.get(
+        StatusSof.ERRO_SOF, 0
+    )
+    return (
+        f"carga parcial: {paginas_erro} página(s) com erro, "
+        f"{qtd_rejeitados} linha(s) rejeitada(s)"
+    )
+
+
 class GerenciadorAuditoria:
-    """Implementação de ``RegistradorCarga`` sobre unidades de trabalho (stub nesta fase).
+    """Implementação de ``RegistradorCarga`` sobre unidades de trabalho.
 
     O construtor só guarda a fábrica, o relógio e o gerador de uuid; não abre unidade de trabalho
     nem conecta. Cada operação de I/O chama ``fabrica_uow()`` e usa o resultado num bloco
@@ -356,6 +419,16 @@ class GerenciadorAuditoria:
     def __repr__(self) -> str:
         return f"{type(self).__name__}(cargas_abertas={len(self._abertas)})"
 
+    def _obter_acumulado(self, contexto: ContextoCarga) -> _AcumuladoCarga:
+        if not isinstance(contexto, ContextoCarga):
+            raise ErroIntegridadeInterna("contexto deve ser uma instância de ContextoCarga.")
+        acumulado = self._abertas.get(contexto.id_carga)
+        if acumulado is None or acumulado.contexto != contexto:
+            raise ErroIntegridadeInterna(
+                f"A carga {contexto.id_carga} não está aberta nesta instância de GerenciadorAuditoria."
+            )
+        return acumulado
+
     def abrir(
         self,
         *,
@@ -368,7 +441,7 @@ class GerenciadorAuditoria:
     ) -> ContextoCarga:
         """Cria a carga em ``controle_carga`` numa unidade de trabalho própria, com commit.
 
-        Passos esperados:
+        Passos executados:
 
         1. Confere, antes de qualquer I/O, que ``ESPECIFICACOES[endpoint].origem is origem``;
            divergência é ``ErroIntegridadeInterna`` (evita confirmar uma carga que o
@@ -393,31 +466,50 @@ class GerenciadorAuditoria:
             O ``ContextoCarga`` com o ``id_carga`` e o ``codigo_execucao``.
 
         Raises:
-            ErroIntegridadeInterna: se a origem não é a do endpoint.
+            ErroIntegridadeInterna: se a origem não é a do endpoint ou a janela é inválida.
             ErroCarga: se o banco recusa a carga (por exemplo ``codigo_execucao`` repetido).
-            NotImplementedError: sempre, nesta fase.
         """
-        raise NotImplementedError
+        espec = ESPECIFICACOES.get(endpoint)
+        if espec is None or espec.origem is not origem:
+            raise ErroIntegridadeInterna(
+                f"A origem {origem!r} difere da origem esperada para o endpoint {endpoint!r}."
+            )
+        if not isinstance(tipo, TipoCarga):
+            raise ErroIntegridadeInterna(f"tipo deve ser um TipoCarga válido: {tipo!r}.")
+        if janela is not None and janela[1] < janela[0]:
+            raise ErroIntegridadeInterna(
+                f"Janela inválida: data final ({janela[1]}) anterior à inicial ({janela[0]})."
+            )
+
+        codigo_execucao = gerar_codigo_execucao(
+            origem=origem,
+            endpoint=endpoint,
+            competencia=competencia,
+            identificador=self._gerador_uuid(),
+        )
+        with self._fabrica_uow() as uow:
+            id_carga = uow.carga.inserir_carga(
+                codigo_execucao=codigo_execucao,
+                origem=origem,
+                tipo=tipo,
+                janela=janela,
+                parametros=parametros,
+            )
+
+        contexto = ContextoCarga(
+            id_carga=id_carga,
+            origem=origem,
+            endpoint=endpoint,
+            competencia=competencia,
+            codigo_execucao=codigo_execucao,
+        )
+        self._abertas[id_carga] = _AcumuladoCarga(contexto=contexto, paginas_por_status={})
+        return contexto
 
     def registrar_pagina(
         self, contexto: ContextoCarga, pagina: PaginaBruta
     ) -> ReferenciaRequisicao:
         """Grava a página respondida (e o payload) numa unidade de trabalho própria, com commit.
-
-        Passos esperados, todos na mesma unidade:
-
-        1. ``hash_parametros(pagina.pedido.parametros)`` (``utils.hashes``).
-        2. ``uow.carga.inserir_requisicao(id_carga=..., pagina=pagina, hash_parametros=...)``. A
-           página vai com o status final; nunca ``PENDENTE``. ``ano_referencia`` e
-           ``mes_referencia`` **não** são calculados aqui: o repositório os extrai de
-           ``pagina.pedido.parametros`` com ``ESPECIFICACOES[endpoint].chave_ano`` e
-           ``chave_mes`` (``NULL`` se não houver chave).
-        3. Se ``pagina.payload is not None``, ``uow.carga.inserir_payload(...)`` com
-           ``hash_payload(pagina.payload)``. Sem payload (``ERRO_HTTP`` sem corpo JSON) não há
-           linha em ``stg_raw_json``.
-        4. Depois do ``commit``, soma no acumulado da carga: ``qtd_requisicoes += 1``,
-           ``qtd_linhas_lidas += len(pagina.registros)`` e ``paginas_por_status[status_sof] += 1``.
-           Se a unidade falhar, o acumulado fica intacto.
 
         Args:
             contexto: carga aberta por ``abrir``; a página é gravada nessa carga.
@@ -430,9 +522,39 @@ class GerenciadorAuditoria:
             ErroIntegridadeInterna: se ``contexto`` não é de uma carga aberta por esta instância
                 (ou já finalizada), ou se o endpoint da página difere do da carga.
             ErroCarga: se a página já foi gravada (``uq_requisicao_pagina``) ou o banco recusa.
-            NotImplementedError: sempre, nesta fase.
         """
-        raise NotImplementedError
+        acumulado = self._obter_acumulado(contexto)
+        if not isinstance(pagina, PaginaBruta):
+            raise ErroIntegridadeInterna("pagina deve ser uma instância de PaginaBruta.")
+        if pagina.pedido.endpoint is not contexto.endpoint:
+            raise ErroIntegridadeInterna(
+                f"O endpoint da página ({pagina.pedido.endpoint.value}) difere do endpoint da "
+                f"carga ({contexto.endpoint.value})."
+            )
+
+        h_parametros = hash_parametros(pagina.pedido.parametros)
+        h_payload = hash_payload(pagina.payload) if pagina.payload is not None else None
+
+        with self._fabrica_uow() as uow:
+            id_requisicao = uow.carga.inserir_requisicao(
+                id_carga=contexto.id_carga,
+                pagina=pagina,
+                hash_parametros=h_parametros,
+            )
+            if pagina.payload is not None and h_payload is not None:
+                uow.carga.inserir_payload(
+                    id_carga=contexto.id_carga,
+                    id_requisicao=id_requisicao,
+                    payload=pagina.payload,
+                    hash_payload=h_payload,
+                )
+
+        acumulado.qtd_requisicoes += 1
+        acumulado.qtd_linhas_lidas += len(pagina.registros)
+        acumulado.paginas_por_status[pagina.status_sof] = (
+            acumulado.paginas_por_status.get(pagina.status_sof, 0) + 1
+        )
+        return ReferenciaRequisicao(id_requisicao=id_requisicao, id_carga=contexto.id_carga)
 
     def registrar_rejeitados(
         self,
@@ -460,9 +582,29 @@ class GerenciadorAuditoria:
             ErroIntegridadeInterna: se a carga não está aberta aqui ou ``referencia`` é de outra
                 carga.
             ErroCarga: se o banco recusa alguma linha.
-            NotImplementedError: sempre, nesta fase.
         """
-        raise NotImplementedError
+        acumulado = self._obter_acumulado(contexto)
+        if not isinstance(referencia, ReferenciaRequisicao):
+            raise ErroIntegridadeInterna(
+                "referencia deve ser uma instância de ReferenciaRequisicao."
+            )
+        if referencia.id_carga != contexto.id_carga:
+            raise ErroIntegridadeInterna(
+                f"A referência pertence à carga {referencia.id_carga}, "
+                f"mas o contexto é da carga {contexto.id_carga}."
+            )
+        if not rejeitados:
+            return 0
+
+        with self._fabrica_uow() as uow:
+            gravados = uow.carga.inserir_rejeitados(
+                id_carga=contexto.id_carga,
+                id_requisicao=referencia.id_requisicao,
+                rejeitados=rejeitados,
+            )
+
+        acumulado.qtd_linhas_rejeitadas += gravados
+        return gravados
 
     def finalizar(
         self,
@@ -473,38 +615,6 @@ class GerenciadorAuditoria:
         erro: BaseException | None = None,
     ) -> ResumoCarga:
         """Calcula o status final e fecha a carga numa unidade de trabalho própria.
-
-        Deve ser chamado **depois** do ``commit`` ou do ``rollback`` da transação de dados do
-        pipeline. Passos esperados:
-
-        1. Monta ``ContagensCarga`` do acumulado (``qtd_requisicoes``, ``qtd_linhas_lidas``,
-           ``qtd_linhas_rejeitadas``) mais ``linhas_inseridas`` e ``linhas_atualizadas``.
-           ``qtd_linhas_atualizadas`` e ``qtd_linhas_inseridas`` são zero se a transação de dados
-           foi revertida.
-        2. ``status = calcular_status(...)``. Regras (``ERRO`` > ``PARCIAL`` > ``SUCESSO``):
-
-           - ``ERRO``: ``erro is not None`` ou nenhuma página bem-sucedida (nenhuma ``OK`` nem
-             ``SEM_REGISTROS``; ``SEM_REGISTROS`` conta como bem-sucedida, ver o módulo);
-           - ``PARCIAL``: alguma página em ``ERRO_HTTP``/``ERRO_SOF`` ou ``qtd_linhas_rejeitadas
-             > 0``;
-           - ``SUCESSO``: nos demais casos.
-
-           ``CANCELADO`` e ``EM_ANDAMENTO`` nunca saem daqui.
-        3. Mensagem de erro (``mensagem_erro`` e ``ResumoCarga.mensagens``): ``None`` em
-           ``SUCESSO``; em ``ERRO`` com exceção, ``"<NomeDaClasse>: <texto>"`` para subclasses de
-           ``ErroSmdhc`` (cujo texto nunca carrega segredo) e só ``"<NomeDaClasse>"`` para as
-           demais; em ``ERRO`` sem exceção, ``"nenhuma página bem-sucedida"``; em ``PARCIAL``, um
-           resumo com a quantidade de páginas com erro e de linhas rejeitadas. Nunca inclui
-           credenciais, parâmetros nem payload.
-        4. ``with self._fabrica_uow() as uow: uow.carga.atualizar_status(id_carga=...,
-           status=..., contagens=..., mensagem_erro=...)``. O trigger
-           ``trg_carga_validar_finalizacao`` recusa ``SUCESSO``/``PARCIAL`` com requisição
-           ``PENDENTE``; como o registrador nunca grava ``PENDENTE``, isso só ocorre por defeito
-           de ciclo de vida e vira ``ErroCarga``.
-        5. Depois do ``commit``, descarta o acumulado e devolve o ``ResumoCarga`` com
-           ``codigos_execucao=[contexto.codigo_execucao]``. Se o passo 4 falha, o acumulado é
-           mantido (a chamada pode ser repetida) e a carga fica ``EM_ANDAMENTO`` até
-           ``encerrar_orfas``.
 
         Args:
             contexto: carga aberta por ``abrir``.
@@ -519,27 +629,52 @@ class GerenciadorAuditoria:
             ErroIntegridadeInterna: se a carga não está aberta aqui, já foi finalizada, ou se
                 alguma contagem informada é negativa.
             ErroCarga: se o banco recusa a finalização.
-            NotImplementedError: sempre, nesta fase.
         """
-        raise NotImplementedError
+        acumulado = self._obter_acumulado(contexto)
+        if linhas_inseridas < 0 or linhas_atualizadas < 0:
+            raise ErroIntegridadeInterna(
+                "linhas_inseridas e linhas_atualizadas não podem ser negativas."
+            )
+
+        contagens = ContagensCarga(
+            qtd_requisicoes=acumulado.qtd_requisicoes,
+            qtd_linhas_lidas=acumulado.qtd_linhas_lidas,
+            qtd_linhas_inseridas=linhas_inseridas,
+            qtd_linhas_atualizadas=linhas_atualizadas,
+            qtd_linhas_rejeitadas=acumulado.qtd_linhas_rejeitadas,
+        )
+        status = calcular_status(
+            paginas_por_status=acumulado.paginas_por_status,
+            qtd_rejeitados=acumulado.qtd_linhas_rejeitadas,
+            houve_excecao=erro is not None,
+        )
+        mensagem_erro = _montar_mensagem_finalizacao(
+            status=status,
+            paginas_por_status=acumulado.paginas_por_status,
+            qtd_rejeitados=acumulado.qtd_linhas_rejeitadas,
+            erro=erro,
+        )
+
+        with self._fabrica_uow() as uow:
+            uow.carga.atualizar_status(
+                id_carga=contexto.id_carga,
+                status=status,
+                contagens=contagens,
+                mensagem_erro=mensagem_erro,
+            )
+
+        del self._abertas[contexto.id_carga]
+        mensagens = [mensagem_erro] if mensagem_erro is not None else []
+        return ResumoCarga(
+            id_carga=contexto.id_carga,
+            status=status,
+            codigos_execucao=[contexto.codigo_execucao],
+            contagens=contagens,
+            mensagens=mensagens,
+        )
 
     def encerrar_orfas(self, *, idade_maxima: timedelta) -> int:
         """Fecha como ``ERRO`` as cargas ``EM_ANDAMENTO`` deixadas por uma execução interrompida.
-
-        Critério: carga com ``status = 'EM_ANDAMENTO'`` e ``iniciado_em < relogio() -
-        idade_maxima``. A idade evita fechar uma execução ainda viva; o valor deve ser maior que
-        a duração máxima esperada de uma carga. Status final: ``ERRO``, com ``mensagem_erro``
-        fixa (``"carga interrompida: encerrada como órfã"``) e ``finalizado_em`` preenchido. Não
-        usa ``CANCELADO`` (ver a docstring do módulo). As contagens ficam como estão no banco.
-
-        Chamada típica: no início de uma execução do CLI, antes de ``abrir``, com unidade própria
-        e ``commit``. Também é segura de repetir: cargas já finalizadas não são tocadas.
-
-        Dependência pendente: ``RepositorioCarga`` não tem a operação necessária. Este método
-        depende de um método novo, ``encerrar_orfas(*, iniciadas_antes_de: datetime,
-        mensagem_erro: str) -> int`` (``UPDATE ... WHERE status = 'EM_ANDAMENTO' AND iniciado_em
-        < %s``, devolvendo ``rowcount``), que ainda não foi criado (ver a docstring do módulo).
-        Cargas abertas nesta mesma instância e fechadas por aqui saem do acumulado em memória.
 
         Args:
             idade_maxima: idade mínima, contada de ``iniciado_em``, para a carga ser órfã; tem de
@@ -551,6 +686,13 @@ class GerenciadorAuditoria:
         Raises:
             ErroIntegridadeInterna: se ``idade_maxima`` não é positiva.
             ErroCarga: se o banco recusa a atualização.
-            NotImplementedError: sempre, nesta fase.
         """
-        raise NotImplementedError
+        if idade_maxima <= timedelta(0):
+            raise ErroIntegridadeInterna("idade_maxima deve ser positiva.")
+
+        iniciadas_antes_de = self._relogio() - idade_maxima
+        with self._fabrica_uow() as uow:
+            return uow.carga.encerrar_orfas(
+                iniciadas_antes_de=iniciadas_antes_de,
+                mensagem_erro=_MENSAGEM_ORFA,
+            )

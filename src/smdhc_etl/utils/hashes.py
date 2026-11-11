@@ -1,7 +1,5 @@
 """JSON canônico e SHA-512.
 
-Contratos (stubs): nenhuma função está implementada e todas levantam ``NotImplementedError``.
-
 - ``json_canonico``: serialização determinística, base de todos os hashes.
 - ``sha512_hex``: resumo SHA-512 de bytes.
 - ``hash_parametros`` (e ``hash_filtros``), ``hash_payload``, ``hash_registro`` e
@@ -13,10 +11,43 @@ Todas as funções de hash devolvem ``HashSha512`` (128 caracteres hexadecimais 
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
+from decimal import Decimal
 
 from smdhc_etl.domain.dimensoes import ChaveNatural
 from smdhc_etl.domain.tipos import HashSha512, ValorJson
+from smdhc_etl.errors import ErroNormalizacao
+
+
+def _serializar_canonico(valor: ValorJson) -> str:
+    """Serializa recursivamente um ``ValorJson`` para texto JSON canônico."""
+    if valor is None:
+        return "null"
+    if isinstance(valor, bool):
+        return "true" if valor else "false"
+    if isinstance(valor, int):
+        return str(valor)
+    if isinstance(valor, Decimal):
+        if not valor.is_finite():
+            raise ErroNormalizacao(f"Decimal não finito em JSON canônico: {valor!r}")
+        return format(valor, "f")
+    if isinstance(valor, str):
+        return json.dumps(valor, ensure_ascii=False)
+    if isinstance(valor, list):
+        return "[" + ",".join(_serializar_canonico(item) for item in valor) + "]"
+    if isinstance(valor, dict):
+        partes: list[str] = []
+        for chave in sorted(valor.keys()):
+            if not isinstance(chave, str):
+                raise ErroNormalizacao(
+                    f"Chave de objeto JSON deve ser str, recebeu {type(chave).__name__}"
+                )
+            chave_json = json.dumps(chave, ensure_ascii=False)
+            partes.append(f"{chave_json}:{_serializar_canonico(valor[chave])}")
+        return "{" + ",".join(partes) + "}"
+    raise ErroNormalizacao(f"Tipo inválido para JSON canônico: {type(valor).__name__}")
 
 
 def json_canonico(valor: ValorJson) -> bytes:
@@ -56,7 +87,7 @@ def json_canonico(valor: ValorJson) -> bytes:
         {"v": Decimal("Infinity")} → ErroNormalizacao
         {"v": 1.5} (float) → ErroNormalizacao
     """
-    raise NotImplementedError
+    return _serializar_canonico(valor).encode("utf-8")
 
 
 def sha512_hex(dados: bytes) -> HashSha512:
@@ -73,7 +104,7 @@ def sha512_hex(dados: bytes) -> HashSha512:
         b"" → hashlib.sha512(b"").hexdigest()
         b"abc" → hashlib.sha512(b"abc").hexdigest()
     """
-    raise NotImplementedError
+    return hashlib.sha512(dados).hexdigest()
 
 
 def hash_parametros(parametros: Mapping[str, str]) -> HashSha512:
@@ -97,7 +128,12 @@ def hash_parametros(parametros: Mapping[str, str]) -> HashSha512:
         {} → sha512(b"{}")
         {"anoExercicio": "2025"} → hash diferente de {"anoExercicio": "2026"}
     """
-    raise NotImplementedError
+    copia: dict[str, ValorJson] = {}
+    for chave, valor in parametros.items():
+        if not isinstance(chave, str) or not isinstance(valor, str):
+            raise ErroNormalizacao("Parâmetros de requisição devem ter chave e valor str.")
+        copia[chave] = valor
+    return sha512_hex(json_canonico(copia))
 
 
 def hash_payload(payload: ValorJson) -> HashSha512:
@@ -116,7 +152,7 @@ def hash_payload(payload: ValorJson) -> HashSha512:
         [{"b": 1, "a": 2}] → sha512(b'[{"a":2,"b":1}]')
         None → sha512(b"null")
     """
-    raise NotImplementedError
+    return sha512_hex(json_canonico(payload))
 
 
 def hash_registro(registro: dict[str, ValorJson]) -> HashSha512:
@@ -138,7 +174,25 @@ def hash_registro(registro: dict[str, ValorJson]) -> HashSha512:
         {"VAL_MVTO_EPH": "61511,59", "COD_EPH": 25867} → mesmo hash do exemplo anterior
         {"COD_EPH": 25867} → hash diferente de {"COD_EPH": 25868}
     """
-    raise NotImplementedError
+    if not isinstance(registro, dict):
+        raise ErroNormalizacao("Registro deve ser um dicionário JSON.")
+    return sha512_hex(json_canonico(registro))
+
+
+def _converter_valor_atributo(
+    valor: ValorJson | ChaveNatural | int | str,
+) -> ValorJson:
+    """Converte recursivamente ``ChaveNatural`` para estrutura JSON serializável."""
+    if isinstance(valor, ChaveNatural):
+        return {
+            "dimensao": valor.dimensao.value,
+            "valores": [_converter_valor_atributo(v) for v in valor.valores],
+        }
+    if isinstance(valor, list):
+        return [_converter_valor_atributo(item) for item in valor]
+    if isinstance(valor, dict):
+        return {k: _converter_valor_atributo(v) for k, v in valor.items()}
+    return valor
 
 
 def hash_atributos(atributos: Mapping[str, ValorJson | ChaveNatural]) -> HashSha512:
@@ -163,4 +217,7 @@ def hash_atributos(atributos: Mapping[str, ValorJson | ChaveNatural]) -> HashSha
         {"sk_orgao": ChaveNatural(dimensao=Dimensao.ORGAO, valores=(2026, "08"))} →
             sha512(b'{"sk_orgao":{"dimensao":"d_orgao","valores":[2026,"08"]}}')
     """
-    raise NotImplementedError
+    convertido: dict[str, ValorJson] = {
+        chave: _converter_valor_atributo(valor) for chave, valor in atributos.items()
+    }
+    return sha512_hex(json_canonico(convertido))

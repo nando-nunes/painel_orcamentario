@@ -9,10 +9,47 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any, Protocol
 
+from sqlalchemy import func, select
+
 from smdhc_etl.db.pools import PoolConexoes
-from smdhc_etl.db.schema_api import EspecView
+from smdhc_etl.db.schema_api import SCHEMA_API, EspecView
+from smdhc_etl.db.sql import compilar
+from smdhc_etl.errors import ErroIntegridadeInterna
 
 __all__ = ["RepositorioLeitura", "RepositorioLeituraPsycopg"]
+
+
+def _validar_view(view: EspecView) -> None:
+    if not isinstance(view, EspecView):
+        raise ErroIntegridadeInterna("view deve ser uma instância de EspecView.")
+    if view.tabela_sa.schema != SCHEMA_API:
+        raise ErroIntegridadeInterna(
+            f"A view {view.nome!r} não pertence ao schema {SCHEMA_API!r}."
+        )
+
+
+def _validar_filtros(view: EspecView, filtros: Mapping[str, Any]) -> None:
+    permitidas = set(view.colunas_filtraveis)
+    for coluna in filtros:
+        if coluna not in permitidas:
+            raise ErroIntegridadeInterna(
+                f"Coluna {coluna!r} não é filtrável na view {view.nome!r}."
+            )
+
+
+def _resolver_ordenacao(view: EspecView, ordenar_por: Sequence[str]) -> tuple[str, ...]:
+    colunas_ordenacao = tuple(ordenar_por) if ordenar_por else view.ordenacao_padrao
+    if not colunas_ordenacao:
+        raise ErroIntegridadeInterna(
+            f"A view {view.nome!r} não possui colunas de ordenação definidas."
+        )
+    permitidas = set(view.colunas)
+    for coluna in colunas_ordenacao:
+        if coluna not in permitidas:
+            raise ErroIntegridadeInterna(
+                f"Coluna de ordenação {coluna!r} não existe na view {view.nome!r}."
+            )
+    return colunas_ordenacao
 
 
 class RepositorioLeitura(Protocol):
@@ -39,7 +76,7 @@ class RepositorioLeitura(Protocol):
 
 
 class RepositorioLeituraPsycopg:
-    """Implementação psycopg de ``RepositorioLeitura`` (stub de I/O nesta fase).
+    """Implementação psycopg de ``RepositorioLeitura``.
 
     Usa o pool de **leitura** (``criar_pool_leitura``): login membro de ``authenticated`` e
     sessão com ``default_transaction_read_only=on``. O repositório pega uma conexão do pool por
@@ -100,7 +137,44 @@ class RepositorioLeituraPsycopg:
             ErroIntegridadeInterna: se filtro, ordenação, limite ou deslocamento violam as
                 regras acima.
         """
-        raise NotImplementedError
+        _validar_view(view)
+        if isinstance(limite, bool) or not isinstance(limite, int) or limite <= 0:
+            raise ErroIntegridadeInterna(f"limite deve ser um inteiro > 0 (recebido: {limite!r}).")
+        if (
+            isinstance(deslocamento, bool)
+            or not isinstance(deslocamento, int)
+            or deslocamento < 0
+        ):
+            raise ErroIntegridadeInterna(
+                f"deslocamento deve ser um inteiro >= 0 (recebido: {deslocamento!r})."
+            )
+        _validar_filtros(view, filtros)
+        colunas_ordenacao = _resolver_ordenacao(view, ordenar_por)
+
+        tabela = view.tabela_sa
+        stmt = select(*(tabela.c[col] for col in view.colunas))
+        for coluna, valor in filtros.items():
+            stmt = stmt.where(tabela.c[coluna] == valor)
+        stmt = (
+            stmt.order_by(*(tabela.c[col] for col in colunas_ordenacao))
+            .limit(limite)
+            .offset(deslocamento)
+        )
+        sql_txt, params = compilar(stmt)
+
+        conexao = self._pool.getconn()
+        try:
+            with conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linhas = cur.fetchall()
+        finally:
+            try:
+                conexao.rollback()
+            finally:
+                self._pool.putconn(conexao)
+
+        nomes_colunas = view.colunas
+        return [dict(zip(nomes_colunas, linha, strict=True)) for linha in linhas]
 
     def contar(self, view: EspecView, filtros: Mapping[str, Any]) -> int:
         """Conta as linhas da view com os mesmos filtros de ``listar``.
@@ -115,7 +189,29 @@ class RepositorioLeituraPsycopg:
         Raises:
             ErroIntegridadeInterna: se um filtro cita coluna fora de ``colunas_filtraveis``.
         """
-        raise NotImplementedError
+        _validar_view(view)
+        _validar_filtros(view, filtros)
+
+        tabela = view.tabela_sa
+        stmt = select(func.count()).select_from(tabela)
+        for coluna, valor in filtros.items():
+            stmt = stmt.where(tabela.c[coluna] == valor)
+        sql_txt, params = compilar(stmt)
+
+        conexao = self._pool.getconn()
+        try:
+            with conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linha = cur.fetchone()
+        finally:
+            try:
+                conexao.rollback()
+            finally:
+                self._pool.putconn(conexao)
+
+        if linha is None:
+            return 0
+        return int(linha[0])
 
     def verificar_conexao(self) -> None:
         """Executa ``SELECT 1`` no pool de leitura para a rota ``/saude/banco``.
@@ -124,4 +220,13 @@ class RepositorioLeituraPsycopg:
             Exception: qualquer erro do pool ou do banco (timeout, conexão recusada) é
                 repassado sem alteração; a API o traduz em 503. A mensagem nunca inclui a senha.
         """
-        raise NotImplementedError
+        conexao = self._pool.getconn()
+        try:
+            with conexao.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        finally:
+            try:
+                conexao.rollback()
+            finally:
+                self._pool.putconn(conexao)

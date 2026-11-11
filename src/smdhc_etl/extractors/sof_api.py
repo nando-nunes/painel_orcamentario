@@ -1,27 +1,144 @@
-"""Cliente HTTP da API-SOF v4, ainda sem a execução das requisições implementada."""
+"""Cliente HTTP da API-SOF v4 com paginação, rate limiting e retry com backoff exponencial."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+import json
+import time
+from collections.abc import Callable, Iterator
+from contextlib import nullcontext
+from datetime import UTC, datetime
+from decimal import Decimal
+from typing import Any, Final
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
+from pydantic import ValidationError
 
 from smdhc_etl.config import Configuracao
+from smdhc_etl.domain.catalogo import ESPECIFICACOES, EspecificacaoEndpoint
+from smdhc_etl.domain.enums import MetodoRequisicao, OrigemDado, StatusSof
 from smdhc_etl.domain.modelos import PaginaBruta, PedidoExtracao
+from smdhc_etl.domain.tipos import ValorJson
+from smdhc_etl.errors import ErroIntegridadeInterna, ErroRequisicao
+from smdhc_etl.extractors.sof_api_modelos import EnvelopeSof
+
+_BACKOFF_BASE_S: Final = 0.25
+_CHAVES_CREDENCIAL_URL: Final = (
+    "token",
+    "authorization",
+    "senha",
+    "password",
+    "passwd",
+    "secret",
+    "apikey",
+    "credencial",
+    "credential",
+    "bearer",
+)
+
+
+def _sanitizar_texto(texto: str, token: str) -> str:
+    """Garante que o token da API-SOF nunca vaze em mensagens de erro."""
+    if not token:
+        return texto
+    return texto.replace(token, "***")
+
+
+def _sanitizar_url(url_bruta: str, token: str) -> str:
+    """Remove qualquer credencial ou parâmetro sensível da URL antes de persistir."""
+    limpa = _sanitizar_texto(url_bruta, token)
+    partes = urlsplit(limpa)
+    netloc = partes.netloc.rsplit("@", 1)[-1] if "@" in partes.netloc else partes.netloc
+    pares_seguros = [
+        (chave, _sanitizar_texto(valor, token))
+        for chave, valor in parse_qsl(partes.query, keep_blank_values=True)
+        if not any(
+            frag in "".join(c for c in chave.lower() if c.isalnum())
+            for frag in _CHAVES_CREDENCIAL_URL
+        )
+    ]
+    query_segura = urlencode(pares_seguros)
+    return urlunsplit((partes.scheme, netloc, partes.path, query_segura, ""))
+
+
+def _traduzir_status_sof(status_bruto: str) -> StatusSof:
+    normalizado = status_bruto.strip().upper().replace(" ", "_")
+    if normalizado == "OK":
+        return StatusSof.OK
+    if normalizado == "SEM_REGISTROS":
+        return StatusSof.SEM_REGISTROS
+    return StatusSof.ERRO_SOF
+
+
+def _extrair_registros_envelope(
+    payload: dict[str, ValorJson],
+    espec: EspecificacaoEndpoint,
+    status_sof: StatusSof,
+) -> list[dict[str, ValorJson]]:
+    """Localiza e valida a lista de retorno do envelope da API-SOF v4."""
+    candidata: Any = None
+    encontrada = False
+
+    if espec.lista_retorno is not None and espec.lista_retorno in payload:
+        candidata = payload[espec.lista_retorno]
+        encontrada = True
+    elif espec.lista_alternativa is not None and espec.lista_alternativa in payload:
+        candidata = payload[espec.lista_alternativa]
+        encontrada = True
+    else:
+        chaves_lista = [
+            chave
+            for chave, valor in payload.items()
+            if chave.casefold() != "metadados" and isinstance(valor, list)
+        ]
+        if len(chaves_lista) > 1:
+            raise ErroRequisicao(
+                f"Resposta de {espec.endpoint.value!r} contém múltiplas listas candidatas "
+                f"({', '.join(sorted(chaves_lista))}); impossível desambiguar."
+            )
+        if len(chaves_lista) == 1:
+            candidata = payload[chaves_lista[0]]
+            encontrada = True
+
+    if not encontrada:
+        if status_sof in (StatusSof.SEM_REGISTROS, StatusSof.ERRO_SOF):
+            return []
+        raise ErroRequisicao(
+            f"Resposta de {espec.endpoint.value!r} com status OK não contém lista de retorno."
+        )
+
+    if candidata is None and status_sof in (StatusSof.SEM_REGISTROS, StatusSof.ERRO_SOF):
+        return []
+    if not isinstance(candidata, list):
+        raise ErroRequisicao(
+            f"O campo de retorno de {espec.endpoint.value!r} não é uma lista JSON."
+        )
+    if not all(isinstance(item, dict) for item in candidata):
+        raise ErroRequisicao(
+            f"A lista de retorno de {espec.endpoint.value!r} contém elemento que não é objeto JSON."
+        )
+    return candidata
 
 
 class ClienteSofApi:
-    """Extrator estrutural da API-SOF que retém a configuração e o cliente HTTP recebidos.
+    """Extrator HTTP da API-SOF v4 com paginação, rate limiting e retry com backoff."""
 
-    A implementação de ``extrair`` será responsável pela comunicação HTTP. Esta classe não cria
-    um cliente quando ``http`` é ``None``: essa dependência fica explícita para a composição da
-    aplicação na camada superior.
-    """
-
-    def __init__(self, cfg: Configuracao, http: httpx.Client | None = None) -> None:
-        """Armazena a configuração e o cliente HTTP que a futura extração usará."""
+    def __init__(
+        self,
+        cfg: Configuracao,
+        http: httpx.Client | None = None,
+        *,
+        relogio: Callable[[], float] = time.monotonic,
+        dormir: Callable[[float], None] = time.sleep,
+        backoff_base_s: float = _BACKOFF_BASE_S,
+    ) -> None:
+        """Armazena a configuração e o cliente HTTP opcional sem realizar I/O."""
         self.cfg = cfg
         self.http = http
+        self._relogio = relogio
+        self._dormir = dormir
+        self._backoff_base_s = backoff_base_s
+        self._ultima_requisicao_em: float | None = None
 
     def __repr__(self) -> str:
         """Representação diagnóstica que não serializa a configuração nem seus segredos."""
@@ -31,27 +148,154 @@ class ClienteSofApi:
         """Devolve a representação segura usada em diagnósticos e logs."""
         return repr(self)
 
+    def _aguardar_rate_limit(self) -> None:
+        intervalo_minimo = 1.0 / self.cfg.sof_api_requisicoes_por_segundo
+        if self._ultima_requisicao_em is not None:
+            decorrido = self._relogio() - self._ultima_requisicao_em
+            espera = intervalo_minimo - decorrido
+            if espera > 0:
+                self._dormir(espera)
+        self._ultima_requisicao_em = self._relogio()
+
+    def _requisitar_pagina(
+        self,
+        cliente: httpx.Client,
+        *,
+        url: str,
+        params: dict[str, str],
+        headers: dict[str, str],
+        token: str,
+        endpoint_nome: str,
+        num_pagina: int,
+    ) -> httpx.Response:
+        max_tentativas = self.cfg.sof_api_max_tentativas
+        ultimo_erro: Exception | None = None
+
+        for tentativa in range(1, max_tentativas + 1):
+            self._aguardar_rate_limit()
+            try:
+                resposta = cliente.get(url, params=params, headers=headers)
+            except httpx.RequestError as exc:
+                ultimo_erro = exc
+                if tentativa < max_tentativas:
+                    self._dormir(self._backoff_base_s * (2 ** (tentativa - 1)))
+                    continue
+                detalhe = _sanitizar_texto(str(exc), token)
+                raise ErroRequisicao(
+                    f"Falha de rede em {endpoint_nome!r} (página {num_pagina}) "
+                    f"após {max_tentativas} tentativas: {detalhe}"
+                ) from exc
+
+            status_http = resposta.status_code
+            if status_http == 429 or 500 <= status_http <= 599:
+                if tentativa < max_tentativas:
+                    self._dormir(self._backoff_base_s * (2 ** (tentativa - 1)))
+                    continue
+                raise ErroRequisicao(
+                    f"HTTP {status_http} persistente em {endpoint_nome!r} "
+                    f"(página {num_pagina}) após {max_tentativas} tentativas."
+                )
+
+            if not (200 <= status_http <= 299):
+                raise ErroRequisicao(
+                    f"HTTP {status_http} não recuperável em {endpoint_nome!r} "
+                    f"(página {num_pagina})."
+                )
+
+            return resposta
+
+        raise ErroRequisicao(
+            f"Falha ao consultar {endpoint_nome!r} (página {num_pagina})."
+        ) from ultimo_erro
+
     def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
-        """Extrai as páginas SOF de ``pedido``; a lógica ainda será implementada.
-
-        A implementação fará ``GET`` no caminho do endpoint e começará com ``numPagina=1``.
-        Após validar cada resposta como ``EnvelopeSof``, seguirá com páginas consecutivas até
-        ``qtdPaginas``, inclusive. O corpo será convertido de JSON com ``parse_float=Decimal``
-        para preservar valores monetários sem criar ``float`` binário.
-
-        O token obtido de ``cfg`` aparecerá exclusivamente no cabeçalho
-        ``Authorization: Bearer <token>``. Ele nunca integrará ``url_sem_credencial``, parâmetros
-        de URL, mensagens de erro ou logs. Cada página terá no máximo três tentativas totais,
-        com backoff nas falhas de rede, HTTP 429 e respostas 5xx. As chamadas também respeitarão
-        ``cfg.sof_api_requisicoes_por_segundo``.
-
-        Para montar ``PaginaBruta.registros``, a resposta usará primeiro a lista cujo nome está
-        em ``EspecificacaoEndpoint.lista_retorno``. Se ela não existir, usará
-        ``lista_alternativa``. Sem ambas, usará a única chave cujo valor seja lista e cujo nome
-        não seja ``metadados``; mais de uma candidata será tratada como ambiguidade.
+        """Extrai todas as páginas consecutivas (``numPagina=1..qtdPaginas``) de ``pedido``.
 
         Raises:
-            NotImplementedError: enquanto a comunicação HTTP e o mapeamento das páginas não
-                forem implementados.
+            ErroConfiguracao: se ``SMDHC_SOF_API_TOKEN`` não estiver configurado.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não pertencer à origem ``SOF_API``.
+            ErroRequisicao: se a requisição falhar após as tentativas ou retornar JSON inválido.
         """
-        raise NotImplementedError
+        espec = ESPECIFICACOES[pedido.endpoint]
+        if (
+            espec.metodo is not MetodoRequisicao.GET
+            or espec.origem is not OrigemDado.SOF_API
+            or espec.caminho is None
+        ):
+            raise ErroIntegridadeInterna(
+                f"O endpoint {pedido.endpoint.value!r} não é um endpoint GET da API-SOF."
+            )
+
+        token = self.cfg.token_sof()
+        url_endpoint = f"{self.cfg.sof_api_base_url}/{espec.caminho.lstrip('/')}"
+        headers = {
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/json",
+        }
+
+        gerenciador_cliente = (
+            nullcontext(self.http)
+            if self.http is not None
+            else httpx.Client(timeout=self.cfg.sof_api_timeout_s)
+        )
+
+        with gerenciador_cliente as cliente:
+            num_pagina = 1
+            while True:
+                params = {**pedido.parametros, "numPagina": str(num_pagina)}
+                iniciado_em = datetime.now(UTC)
+                resposta = self._requisitar_pagina(
+                    cliente,
+                    url=url_endpoint,
+                    params=params,
+                    headers=headers,
+                    token=token,
+                    endpoint_nome=pedido.endpoint.value,
+                    num_pagina=num_pagina,
+                )
+                finalizado_em = max(iniciado_em, datetime.now(UTC))
+                url_sem_credencial = _sanitizar_url(str(resposta.request.url), token)
+
+                try:
+                    payload = json.loads(resposta.text, parse_float=Decimal)
+                except json.JSONDecodeError as exc:
+                    raise ErroRequisicao(
+                        f"Corpo JSON inválido em {pedido.endpoint.value!r} "
+                        f"(página {num_pagina}): {exc.msg}"
+                    ) from exc
+
+                if not isinstance(payload, dict):
+                    raise ErroRequisicao(
+                        f"O envelope JSON de {pedido.endpoint.value!r} "
+                        f"(página {num_pagina}) deve ser um objeto."
+                    )
+
+                try:
+                    envelope = EnvelopeSof.model_validate(payload)
+                except ValidationError as exc:
+                    raise ErroRequisicao(
+                        f"Envelope SOF inválido em {pedido.endpoint.value!r} (página {num_pagina})."
+                    ) from exc
+
+                status_sof = _traduzir_status_sof(envelope.metadados.status)
+                qtd_paginas = envelope.metadados.qtd_paginas
+                registros = _extrair_registros_envelope(payload, espec, status_sof)
+
+                yield PaginaBruta(
+                    pedido=pedido,
+                    num_pagina=num_pagina,
+                    metodo=MetodoRequisicao.GET,
+                    url_sem_credencial=url_sem_credencial,
+                    http_status=resposta.status_code,
+                    status_sof=status_sof,
+                    mensagem_sof=envelope.metadados.mensagem_erro,
+                    qtd_paginas=qtd_paginas,
+                    payload=payload,
+                    registros=registros,
+                    iniciado_em=iniciado_em,
+                    finalizado_em=finalizado_em,
+                )
+
+                if status_sof is not StatusSof.OK or qtd_paginas <= num_pagina:
+                    break
+                num_pagina += 1

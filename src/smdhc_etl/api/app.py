@@ -1,1 +1,114 @@
-"""``create_app``: factory da aplicação FastAPI; o lifespan abre o pool de leitura."""
+"""``create_app``: factory da aplicação FastAPI; o ``lifespan`` abre o pool de leitura."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from smdhc_etl import __version__
+from smdhc_etl.api.esquemas import ErroParametroConsulta, resposta_problema
+from smdhc_etl.api.rotas import saude, views
+from smdhc_etl.bootstrap import ContextoApi, criar_contexto_api
+from smdhc_etl.config import Configuracao
+
+__all__ = ["create_app"]
+
+
+def create_app(
+    cfg: Configuracao | None = None,
+    contexto: ContextoApi | None = None,
+) -> FastAPI:
+    """Cria e configura a aplicação FastAPI de leitura do dashboard.
+
+    - Abre o pool de leitura no ``lifespan`` com ``wait=False`` e o fecha no encerramento.
+    - Registra as rotas ``/saude``, ``/saude/banco``, ``/v1/views`` e as 22 rotas tipadas
+      ``/v1/{recurso}`` (somente ``GET``).
+    - Padroniza todas as respostas de erro em ``application/problem+json`` (RFC 9457).
+    """
+    ctx = contexto if contexto is not None else criar_contexto_api(cfg)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        app.state.contexto = ctx
+        ctx.abrir()
+        try:
+            yield
+        finally:
+            ctx.fechar()
+
+    app = FastAPI(
+        title="SMDHC Orçamento API",
+        description="API pública somente leitura sobre as 22 views de api_smdhc (DW SMDHC v5.1.0).",
+        version=__version__,
+        lifespan=lifespan,
+    )
+    app.state.contexto = ctx
+
+    if ctx.cfg.api_cors_origens:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(ctx.cfg.api_cors_origens),
+            allow_credentials=False,
+            allow_methods=["GET"],
+            allow_headers=["Authorization", "Accept", "Content-Type"],
+        )
+
+    @app.exception_handler(ErroParametroConsulta)
+    async def _tratar_erro_parametro_consulta(
+        request: Request, exc: ErroParametroConsulta
+    ) -> JSONResponse:
+        return resposta_problema(
+            status=422,
+            title="Parâmetros de consulta inválidos",
+            detail=exc.detalhe,
+            instance=str(request.url.path),
+            erros=exc.erros,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def _tratar_erro_validacao(request: Request, exc: RequestValidationError) -> JSONResponse:
+        erros_limpos = [
+            {
+                "loc": list(erro.get("loc", ())),
+                "msg": str(erro.get("msg", "")),
+                "type": str(erro.get("type", "")),
+            }
+            for erro in exc.errors()
+        ]
+        return resposta_problema(
+            status=422,
+            title="Parâmetros de consulta inválidos",
+            detail="A requisição contém parâmetros inválidos.",
+            instance=str(request.url.path),
+            erros=erros_limpos,
+        )
+
+    @app.exception_handler(NotImplementedError)
+    async def _tratar_nao_implementado(request: Request, exc: NotImplementedError) -> JSONResponse:
+        detalhe = str(exc) or "Funcionalidade não implementada nesta fase."
+        return resposta_problema(
+            status=501,
+            title="Não implementado nesta fase",
+            detail=detalhe,
+            instance=str(request.url.path),
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def _tratar_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        detalhe = exc.detail if isinstance(exc.detail, str) else "Erro ao processar a requisição."
+        return resposta_problema(
+            status=exc.status_code,
+            title="Erro na requisição HTTP",
+            detail=detalhe,
+            instance=str(request.url.path),
+        )
+
+    app.include_router(saude.router)
+    app.include_router(views.router)
+    return app

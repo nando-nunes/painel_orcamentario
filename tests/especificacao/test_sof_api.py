@@ -1,7 +1,8 @@
-"""Especificação de ``extractors.sof_api``: paginação e URL sem credencial com respx."""
+"""Especificação de ``extractors.sof_api``: paginação, retry, rate limit e URL sem credencial."""
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Final
 
 import httpx
@@ -10,18 +11,21 @@ import respx
 
 from smdhc_etl.config import Configuracao
 from smdhc_etl.domain.catalogo import Endpoint
+from smdhc_etl.domain.enums import StatusSof
 from smdhc_etl.domain.modelos import PedidoExtracao
+from smdhc_etl.errors import ErroRequisicao
 from smdhc_etl.extractors.sof_api import ClienteSofApi
 
 _BASE_URL: Final = "https://sof.teste.local/v4"
 _TOKEN_DE_TESTE: Final = "token-ficticio-sof-2d618e"  # noqa: S105
 
 
-def _configuracao() -> Configuracao:
+def _configuracao(**extras: object) -> Configuracao:
     return Configuracao(
         _env_file=None,
         sof_api_base_url=_BASE_URL,
         sof_api_token=_TOKEN_DE_TESTE,
+        **extras,  # type: ignore[arg-type]
     )
 
 
@@ -43,7 +47,6 @@ def _resposta_sof(qtd_paginas: int, codigo: str) -> dict[str, object]:
     }
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="extrair ainda é stub")
 @respx.mock
 def test_extrair_percorre_todas_as_paginas_sem_rede_real() -> None:
     rota = respx.get(f"{_BASE_URL}/despesas").mock(
@@ -54,7 +57,9 @@ def test_extrair_percorre_todas_as_paginas_sem_rede_real() -> None:
     )
 
     with httpx.Client() as http:
-        paginas = list(ClienteSofApi(_configuracao(), http).extrair(_pedido_despesas()))
+        paginas = list(
+            ClienteSofApi(_configuracao(), http, dormir=lambda _: None).extrair(_pedido_despesas())
+        )
 
     assert [pagina.num_pagina for pagina in paginas] == [1, 2]
     assert [pagina.registros for pagina in paginas] == [
@@ -65,7 +70,6 @@ def test_extrair_percorre_todas_as_paginas_sem_rede_real() -> None:
     assert [chamada.request.url.params["numPagina"] for chamada in rota.calls] == ["1", "2"]
 
 
-@pytest.mark.xfail(raises=NotImplementedError, strict=True, reason="extrair ainda é stub")
 @respx.mock
 def test_url_sem_credencial_da_pagina_nao_contem_token_sof() -> None:
     rota = respx.get(f"{_BASE_URL}/despesas").mock(
@@ -80,3 +84,158 @@ def test_url_sem_credencial_da_pagina_nao_contem_token_sof() -> None:
     assert rota.call_count == 1
     assert _TOKEN_DE_TESTE not in str(rota.calls[0].request.url)
     assert rota.calls[0].request.headers["Authorization"] == f"Bearer {_TOKEN_DE_TESTE}"
+
+
+@respx.mock
+def test_parse_float_converte_numeros_decimais_para_decimal_sem_float() -> None:
+    corpo = (
+        '{"metadados":{"txtStatus":"OK","txtMensagemErro":null,"qtdPaginas":1},'
+        '"lstDespesas":[{"valOrcadoInicial":1234.56}]}'
+    )
+    respx.get(f"{_BASE_URL}/despesas").mock(
+        return_value=httpx.Response(
+            200,
+            content=corpo.encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+    )
+
+    with httpx.Client() as http:
+        (pagina,) = list(ClienteSofApi(_configuracao(), http).extrair(_pedido_despesas()))
+
+    assert pagina.registros == [{"valOrcadoInicial": Decimal("1234.56")}]
+    assert type(pagina.registros[0]["valOrcadoInicial"]) is Decimal
+
+
+@respx.mock
+def test_resolucao_lista_retorno_alternativa_unica_e_ambiguidade() -> None:
+    pedido_funcoes = PedidoExtracao(
+        endpoint=Endpoint.FUNCOES,
+        parametros={"anoExercicio": "2026"},
+    )
+    respx.get(f"{_BASE_URL}/funcoes").mock(
+        side_effect=[
+            # 1) lista_alternativa ("lstFuncoes") quando lista_retorno ("lstFuncao") não veio
+            httpx.Response(
+                200,
+                json={
+                    "metadados": {"txtStatus": "OK", "txtMensagemErro": None, "qtdPaginas": 1},
+                    "lstFuncoes": [{"codFuncao": "08"}],
+                },
+            ),
+            # 2) única chave lista fora de metadados
+            httpx.Response(
+                200,
+                json={
+                    "metadados": {"txtStatus": "OK", "txtMensagemErro": None, "qtdPaginas": 1},
+                    "listaCustomizada": [{"codFuncao": "14"}],
+                },
+            ),
+            # 3) duas listas desconhecidas -> ambiguidade (ErroRequisicao)
+            httpx.Response(
+                200,
+                json={
+                    "metadados": {"txtStatus": "OK", "txtMensagemErro": None, "qtdPaginas": 1},
+                    "listaA": [{"codFuncao": "08"}],
+                    "listaB": [{"codFuncao": "14"}],
+                },
+            ),
+        ]
+    )
+
+    with httpx.Client() as http:
+        cliente = ClienteSofApi(_configuracao(), http, dormir=lambda _: None)
+        p1 = next(cliente.extrair(pedido_funcoes))
+        p2 = next(cliente.extrair(pedido_funcoes))
+        assert p1.registros == [{"codFuncao": "08"}]
+        assert p2.registros == [{"codFuncao": "14"}]
+        with pytest.raises(ErroRequisicao, match="múltiplas listas"):
+            list(cliente.extrair(pedido_funcoes))
+
+
+@respx.mock
+def test_retry_com_backoff_em_erro_de_rede_429_e_5xx_sem_vazar_token() -> None:
+    esperas: list[float] = []
+    relogio_atual = 100.0
+
+    def _dormir(segundos: float) -> None:
+        nonlocal relogio_atual
+        esperas.append(segundos)
+        relogio_atual += segundos
+
+    rota = respx.get(f"{_BASE_URL}/despesas").mock(
+        side_effect=[
+            httpx.ConnectError(f"falha com {_TOKEN_DE_TESTE}"),
+            httpx.Response(429),
+            httpx.Response(200, json=_resposta_sof(1, "recuperada")),
+            httpx.Response(503),
+            httpx.Response(502),
+            httpx.Response(500),
+        ]
+    )
+
+    with httpx.Client() as http:
+        cliente = ClienteSofApi(
+            _configuracao(sof_api_requisicoes_por_segundo=5.0),
+            http,
+            relogio=lambda: relogio_atual,
+            dormir=_dormir,
+            backoff_base_s=0.5,
+        )
+        (pagina,) = list(cliente.extrair(_pedido_despesas()))
+        assert pagina.registros == [{"codDespesa": "recuperada"}]
+        assert esperas == [0.5, 1.0]
+
+        relogio_atual += 1.0
+        with pytest.raises(ErroRequisicao) as exc_info:
+            list(cliente.extrair(_pedido_despesas()))
+        assert _TOKEN_DE_TESTE not in str(exc_info.value)
+
+    assert rota.call_count == 6
+
+
+@respx.mock
+def test_rate_limiting_respeita_requisicoes_por_segundo() -> None:
+    respx.get(f"{_BASE_URL}/despesas").mock(
+        side_effect=[
+            httpx.Response(200, json=_resposta_sof(2, "p1")),
+            httpx.Response(200, json=_resposta_sof(2, "p2")),
+        ]
+    )
+    instantes = iter([10.0, 10.05, 10.25])
+    pausas: list[float] = []
+
+    with httpx.Client() as http:
+        cliente = ClienteSofApi(
+            _configuracao(sof_api_requisicoes_por_segundo=5.0),
+            http,
+            relogio=lambda: next(instantes),
+            dormir=pausas.append,
+        )
+        paginas = list(cliente.extrair(_pedido_despesas()))
+
+    assert len(paginas) == 2
+    assert len(pausas) == 1
+    assert pausas[0] == pytest.approx(0.15)
+
+
+@respx.mock
+def test_sem_registros_produz_pagina_vazia_e_encerra() -> None:
+    respx.get(f"{_BASE_URL}/despesas").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "metadados": {
+                    "txtStatus": "SEM_REGISTROS",
+                    "txtMensagemErro": None,
+                    "qtdPaginas": 0,
+                }
+            },
+        )
+    )
+
+    with httpx.Client() as http:
+        (pagina,) = list(ClienteSofApi(_configuracao(), http).extrair(_pedido_despesas()))
+
+    assert pagina.status_sof is StatusSof.SEM_REGISTROS
+    assert pagina.registros == []

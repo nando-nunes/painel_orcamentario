@@ -55,7 +55,7 @@ class UnidadeDeTrabalho(Protocol):
 
 
 class UnidadeDeTrabalhoPsycopg:
-    """Implementação psycopg de ``UnidadeDeTrabalho`` sobre o pool de escrita (stub nesta fase).
+    """Implementação psycopg de ``UnidadeDeTrabalho`` sobre o pool de escrita.
 
     O construtor guarda o pool e não abre conexão. Cada ``with`` usa uma conexão e uma transação
     próprias. O ``repr`` mostra só o nome do pool: o pool guarda a senha em ``kwargs``, e esta
@@ -113,28 +113,65 @@ class UnidadeDeTrabalhoPsycopg:
     def __enter__(self) -> Self:
         """Pega uma conexão do pool, abre a transação e cria os três repositórios nela.
 
-        Comportamento esperado: ``self._conexao`` recebe uma conexão de ``pool.getconn()`` com
-        transação aberta (``READ COMMITTED``), e ``carga``, ``dimensoes`` e ``fatos`` passam a
-        ser instâncias dos repositórios psycopg sobre essa mesma conexão. Se o pool não entrega
-        conexão (timeout, banco fora), o erro do pool sobe sem alteração e nenhum repositório
-        é criado. Reentrar numa unidade já aberta é erro de programação
+        Se o pool não entrega conexão (timeout, banco fora), o erro do pool sobe sem alteração e
+        nenhum repositório é criado. Reentrar numa unidade já aberta é erro de programação
         (``ErroIntegridadeInterna``).
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se a unidade já estiver aberta.
         """
-        raise NotImplementedError
+        if self._conexao is not None:
+            raise ErroIntegridadeInterna(
+                "UnidadeDeTrabalho já está aberta; reentrada não é permitida."
+            )
+        conexao = self._pool.getconn()
+        try:
+            self._conexao = conexao
+            self._carga = RepositorioCargaPsycopg(conexao)
+            self._dimensoes = RepositorioDimensoesPsycopg(conexao)
+            self._fatos = RepositorioFatosPsycopg(conexao)
+        except BaseException:
+            self._conexao = None
+            self._carga = None
+            self._dimensoes = None
+            self._fatos = None
+            self._pool.putconn(conexao)
+            raise
+        return self
 
     def __exit__(self, *exc: object) -> None:
         """Encerra a transação e devolve a conexão ao pool.
 
-        Comportamento esperado: sem exceção (``exc[0] is None``), ``commit``; com exceção,
-        ``rollback``. Em ambos os casos a conexão volta ao pool (``putconn``) e os repositórios
-        são descartados, então um uso posterior falha. Se o ``commit`` falha, faz ``rollback``,
-        devolve a conexão e repassa o erro. O método nunca suprime a exceção do bloco (devolve
-        ``None``).
+        Sem exceção (``exc[0] is None``), ``commit``; com exceção, ``rollback``. Em ambos os
+        casos a conexão volta ao pool (``putconn``) e os repositórios são descartados, então um
+        uso posterior falha. Se o ``commit`` falha, faz ``rollback``, devolve a conexão e repassa
+        o erro. O método nunca suprime a exceção do bloco (devolve ``None``).
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se chamado sem que a unidade esteja aberta.
         """
-        raise NotImplementedError
+        conexao = self._conexao
+        self._conexao = None
+        self._carga = None
+        self._dimensoes = None
+        self._fatos = None
+        if conexao is None:
+            raise ErroIntegridadeInterna(
+                "UnidadeDeTrabalho.__exit__ chamado fora do bloco 'with'."
+            )
+
+        houve_excecao = bool(exc and exc[0] is not None)
+        try:
+            if not houve_excecao:
+                try:
+                    conexao.commit()
+                except BaseException:
+                    try:
+                        conexao.rollback()
+                    except BaseException:
+                        pass
+                    raise
+            else:
+                conexao.rollback()
+        finally:
+            self._pool.putconn(conexao)

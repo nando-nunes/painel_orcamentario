@@ -3,25 +3,68 @@
 As rejeições vão para ``erro_registro_carga``.
 
 O ``Protocol`` ``RepositorioCarga`` é o contrato usado por ``audit`` e pelos pipelines.
-``RepositorioCargaPsycopg`` é a implementação sobre uma conexão em transação; nesta fase os
-métodos são stubs (``NotImplementedError``) e documentam o SQL esperado. O SQL é montado com
+``RepositorioCargaPsycopg`` é a implementação sobre uma conexão em transação. O SQL é montado com
 ``smdhc_etl.db.sql.compilar`` sobre as tabelas de ``smdhc_etl.db.schema_dw`` e executado pelo
 psycopg na conexão da unidade de trabalho, sem ``commit`` próprio.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Protocol
 
+import psycopg
 from psycopg import Connection
+from psycopg.types.json import Jsonb
+from sqlalchemy import func, insert, update
 
+from smdhc_etl.db.schema_dw import (
+    CONTROLE_CARGA,
+    ERRO_REGISTRO_CARGA,
+    ETL_REQUISICAO,
+    STG_RAW_JSON,
+)
+from smdhc_etl.db.sql import compilar
+from smdhc_etl.domain.catalogo import ESPECIFICACOES
 from smdhc_etl.domain.enums import OrigemDado, StatusCarga, TipoCarga
 from smdhc_etl.domain.modelos import ContagensCarga, PaginaBruta, RegistroRejeitado
 from smdhc_etl.domain.tipos import HashSha512, ValorJson
+from smdhc_etl.errors import ErroCarga, ErroIntegridadeInterna
+from smdhc_etl.utils.hashes import json_canonico
 
 __all__ = ["RepositorioCarga", "RepositorioCargaPsycopg"]
+
+_RE_INTEIRO = re.compile(r"^[+-]?\d+$")
+
+
+def _jsonb_canonico(valor: ValorJson) -> Jsonb:
+    """Empacota ``valor`` como ``Jsonb`` já validado e serializado por ``json_canonico``."""
+    texto = json_canonico(valor).decode("utf-8")
+    return Jsonb(valor, dumps=lambda _: texto)
+
+
+def _extrair_inteiro_referencia(
+    parametros: Mapping[str, str],
+    chave: str | None,
+    *,
+    minimo: int,
+    maximo: int,
+    rotulo: str,
+) -> int | None:
+    """Extrai ``ano_referencia`` ou ``mes_referencia`` de ``parametros`` quando aplicável."""
+    if chave is None or chave not in parametros:
+        return None
+    bruto = str(parametros[chave]).strip()
+    if not _RE_INTEIRO.fullmatch(bruto):
+        raise ErroCarga(f"Parâmetro {chave!r} inválido para {rotulo}: {bruto!r}.")
+    valor = int(bruto)
+    if not minimo <= valor <= maximo:
+        raise ErroCarga(
+            f"Parâmetro {chave!r} fora da faixa [{minimo}, {maximo}] para {rotulo}: {valor}."
+        )
+    return valor
 
 
 class RepositorioCarga(Protocol):
@@ -68,9 +111,13 @@ class RepositorioCarga(Protocol):
         """Atualiza o status final e as contagens de ``controle_carga``."""
         ...
 
+    def encerrar_orfas(self, *, iniciadas_antes_de: datetime, mensagem_erro: str) -> int:
+        """Fecha como ``ERRO`` as cargas ``EM_ANDAMENTO`` anteriores a ``iniciadas_antes_de``."""
+        ...
+
 
 class RepositorioCargaPsycopg:
-    """Implementação psycopg de ``RepositorioCarga`` (stub nesta fase).
+    """Implementação psycopg de ``RepositorioCarga``.
 
     A conexão pertence à unidade de trabalho (``UnidadeDeTrabalhoPsycopg``): o repositório só
     executa comandos nela e nunca chama ``commit``, ``rollback`` nem ``close``. O construtor
@@ -99,16 +146,6 @@ class RepositorioCargaPsycopg:
     ) -> int:
         """Insere a carga em ``dw_smdhc.controle_carga`` e devolve ``id_carga``.
 
-        Colunas gravadas: ``codigo_execucao`` (``VARCHAR(100)``, ``UNIQUE``), ``cod_origem_dado``
-        (``origem.value``, FK ``fk_carga_origem`` para ``d_origem_dado``), ``tipo_carga``
-        (``tipo.value``, ``chk_carga_tipo``), ``janela_inicial`` e ``janela_final`` (``None``
-        grava os dois como ``NULL``; ``chk_carga_janela`` exige final >= inicial) e
-        ``parametros`` (``JSONB``, serializado por ``json_canonico``). ``status``,
-        ``iniciado_em`` e as cinco contagens ficam nos DEFAULTs do DDL (``EM_ANDAMENTO``,
-        ``CURRENT_TIMESTAMP`` e zeros); ``finalizado_em`` fica ``NULL``
-        (``chk_carga_status_periodo``). O ``id_carga`` vem de ``INSERT ... RETURNING``
-        (identidade ``GENERATED ALWAYS``, nunca informada).
-
         Args:
             codigo_execucao: identificador único da execução, até 100 caracteres.
             origem: origem dos dados, gravada em ``cod_origem_dado``.
@@ -120,42 +157,47 @@ class RepositorioCargaPsycopg:
             O ``id_carga`` gerado.
 
         Raises:
-            ErroCarga: se ``codigo_execucao`` já existe ou o banco recusa a linha.
-
-        Note:
-            Quem chama (``RegistradorCarga.abrir``) usa uma unidade de trabalho própria e faz o
-            commit imediato, para que a carga exista mesmo que a transação de dados falhe.
+            ErroCarga: se ``codigo_execucao`` já existe, a janela é inválida ou o banco recusa.
         """
-        raise NotImplementedError
+        if janela is not None:
+            janela_inicial, janela_final = janela
+            if janela_final < janela_inicial:
+                raise ErroCarga(
+                    f"Janela inválida para controle_carga: {janela_final} < {janela_inicial}."
+                )
+        else:
+            janela_inicial, janela_final = None, None
+
+        stmt = (
+            insert(CONTROLE_CARGA)
+            .values(
+                codigo_execucao=codigo_execucao,
+                cod_origem_dado=origem.value,
+                tipo_carga=tipo.value,
+                janela_inicial=janela_inicial,
+                janela_final=janela_final,
+                parametros=_jsonb_canonico(dict(parametros)),
+            )
+            .returning(CONTROLE_CARGA.c.id_carga)
+        )
+        sql_txt, params = compilar(stmt)
+        try:
+            with self._conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linha = cur.fetchone()
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao inserir carga em controle_carga ({type(exc).__name__})."
+            ) from exc
+
+        if linha is None:
+            raise ErroCarga("INSERT em controle_carga não devolveu id_carga.")
+        return int(linha[0])
 
     def inserir_requisicao(
         self, *, id_carga: int, pagina: PaginaBruta, hash_parametros: HashSha512
     ) -> int:
         """Insere uma linha em ``dw_smdhc.etl_requisicao`` e devolve ``id_requisicao``.
-
-        A página já foi respondida: o repositório grava o resultado final e **nunca** persiste
-        ``status_sof = 'PENDENTE'`` numa requisição respondida (``PaginaBruta`` já recusa
-        ``PENDENTE``). Com isso ``chk_requisicao_status_periodo`` (``finalizado_em`` obrigatório
-        fora de ``PENDENTE``) e o trigger ``trg_carga_validar_finalizacao`` (que barra
-        ``SUCESSO``/``PARCIAL`` com requisição ``PENDENTE``) não se aplicam.
-
-        Mapeamento: ``id_carga`` (FK ``fk_requisicao_carga``); ``cod_endpoint`` =
-        ``pagina.pedido.endpoint.value`` (FK ``fk_requisicao_endpoint``); ``metodo``;
-        ``finalidade`` = ``pagina.pedido.finalidade.value``; ``url_sem_credencial``;
-        ``parametros`` = ``pagina.pedido.parametros`` em ``JSONB``
-        (``chk_requisicao_parametros_seguros`` recusa ``numPagina`` e chaves de credencial);
-        ``hash_parametros`` (recebido pronto, domínio ``hash_sha512``); ``num_pagina``;
-        ``qtd_paginas``; ``http_status``; ``status_sof``; ``mensagem_sof``; ``qtd_registros`` =
-        ``len(pagina.registros)``; ``iniciado_em`` e ``finalizado_em`` da página.
-        ``fingerprint_parametros`` é coluna gerada e não é gravada.
-        ``ano_referencia`` e ``mes_referencia`` são extraídos de ``pagina.pedido.parametros``
-        usando ``ESPECIFICACOES[endpoint].chave_ano`` e ``ESPECIFICACOES[endpoint].chave_mes``
-        (campos de ``EspecificacaoEndpoint`` em ``domain.catalogo``, que espelham o ``CASE`` de
-        ``v_chave_ano`` e ``v_chave_mes`` em ``validar_origem_requisicao()``). Endpoint cuja chave
-        é ``None``, ou pedido sem esse parâmetro, grava ``NULL``. O valor do parâmetro (texto) é
-        convertido para inteiro e validado contra ``chk_requisicao_ano`` (2000 a 2100) e
-        ``chk_requisicao_mes`` (1 a 12); o trigger ``validar_origem_requisicao`` confere que a
-        coluna coincide com o parâmetro e recusa a linha se divergirem.
 
         Args:
             id_carga: carga a que a página pertence.
@@ -166,25 +208,69 @@ class RepositorioCargaPsycopg:
             O ``id_requisicao`` gerado (``INSERT ... RETURNING``).
 
         Raises:
-            ErroCarga: se a página já foi gravada (``uq_requisicao_pagina`` ou
-                ``uq_requisicao_publicacao_escopo``) ou se o banco recusa a linha.
+            ErroIntegridadeInterna: se ``pagina`` não é ``PaginaBruta``.
+            ErroCarga: se a página já foi gravada ou se o banco recusa a linha.
         """
-        raise NotImplementedError
+        if not isinstance(pagina, PaginaBruta):
+            raise ErroIntegridadeInterna("pagina deve ser uma instância de PaginaBruta.")
+
+        espec = ESPECIFICACOES[pagina.pedido.endpoint]
+        ano_referencia = _extrair_inteiro_referencia(
+            pagina.pedido.parametros,
+            espec.chave_ano,
+            minimo=2000,
+            maximo=2100,
+            rotulo="ano_referencia",
+        )
+        mes_referencia = _extrair_inteiro_referencia(
+            pagina.pedido.parametros,
+            espec.chave_mes,
+            minimo=1,
+            maximo=12,
+            rotulo="mes_referencia",
+        )
+
+        stmt = (
+            insert(ETL_REQUISICAO)
+            .values(
+                id_carga=id_carga,
+                cod_endpoint=pagina.pedido.endpoint.value,
+                metodo=pagina.metodo.value,
+                finalidade=pagina.pedido.finalidade.value,
+                url_sem_credencial=pagina.url_sem_credencial,
+                parametros=_jsonb_canonico(dict(pagina.pedido.parametros)),
+                hash_parametros=str(hash_parametros),
+                num_pagina=pagina.num_pagina,
+                ano_referencia=ano_referencia,
+                mes_referencia=mes_referencia,
+                qtd_paginas=pagina.qtd_paginas,
+                http_status=pagina.http_status,
+                status_sof=pagina.status_sof.value,
+                mensagem_sof=pagina.mensagem_sof,
+                qtd_registros=len(pagina.registros),
+                iniciado_em=pagina.iniciado_em,
+                finalizado_em=pagina.finalizado_em,
+            )
+            .returning(ETL_REQUISICAO.c.id_requisicao)
+        )
+        sql_txt, params = compilar(stmt)
+        try:
+            with self._conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linha = cur.fetchone()
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao inserir requisição em etl_requisicao ({type(exc).__name__})."
+            ) from exc
+
+        if linha is None:
+            raise ErroCarga("INSERT em etl_requisicao não devolveu id_requisicao.")
+        return int(linha[0])
 
     def inserir_payload(
         self, *, id_carga: int, id_requisicao: int, payload: ValorJson, hash_payload: HashSha512
     ) -> int:
         """Insere o corpo bruto em ``dw_smdhc.stg_raw_json`` e devolve ``sk_staging``.
-
-        Colunas: ``id_requisicao`` e ``id_carga`` (FK composta ``fk_stg_requisicao_carga`` para
-        ``etl_requisicao (id_requisicao, id_carga)``, então os dois têm de ser da mesma
-        requisição), ``payload`` (``JSONB``, serializado por ``json_canonico``, com ``Decimal``
-        preservado) e ``hash_payload``. ``fingerprint_payload`` é gerada e ``ingerido_em`` usa o
-        DEFAULT. Há no máximo um payload por requisição (``uq_stg_requisicao``).
-
-        O chamador só chama este método quando ``PaginaBruta.payload`` não é ``None``. O DDL só
-        aceita objeto ou array (``chk_stg_payload_tipo``); outro tipo de valor JSON é erro de
-        programação (``ErroIntegridadeInterna``).
 
         Args:
             id_carga: carga da requisição.
@@ -199,19 +285,39 @@ class RepositorioCargaPsycopg:
             ErroIntegridadeInterna: se ``payload`` não é objeto nem lista.
             ErroCarga: se a requisição já tem payload ou o banco recusa a linha.
         """
-        raise NotImplementedError
+        if not isinstance(payload, (dict, list)):
+            raise ErroIntegridadeInterna(
+                "payload em stg_raw_json deve ser objeto (dict) ou lista (list) JSON."
+            )
+
+        stmt = (
+            insert(STG_RAW_JSON)
+            .values(
+                id_requisicao=id_requisicao,
+                id_carga=id_carga,
+                payload=_jsonb_canonico(payload),
+                hash_payload=str(hash_payload),
+            )
+            .returning(STG_RAW_JSON.c.sk_staging)
+        )
+        sql_txt, params = compilar(stmt)
+        try:
+            with self._conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linha = cur.fetchone()
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao inserir payload em stg_raw_json ({type(exc).__name__})."
+            ) from exc
+
+        if linha is None:
+            raise ErroCarga("INSERT em stg_raw_json não devolveu sk_staging.")
+        return int(linha[0])
 
     def inserir_rejeitados(
         self, *, id_carga: int, id_requisicao: int, rejeitados: Sequence[RegistroRejeitado]
     ) -> int:
         """Insere os registros recusados em ``dw_smdhc.erro_registro_carga``.
-
-        Cada ``RegistroRejeitado`` vira uma linha com ``tabela_destino``, ``chave_registro``,
-        ``dados_rejeitados`` (``JSONB``), ``motivo_erro`` e ``categoria_erro``
-        (``CategoriaErro.value``). ``id_carga`` e ``id_requisicao`` vêm dos argumentos (o
-        transformador não os conhece) e formam a FK composta ``fk_erro_requisicao_carga``.
-        ``status_correcao`` fica no DEFAULT ``PENDENTE`` e ``criado_em`` no DEFAULT. Uma sequência
-        vazia não executa nada e devolve 0. A gravação é em lote (``executemany`` ou COPY).
 
         Args:
             id_carga: carga das requisições.
@@ -219,13 +325,45 @@ class RepositorioCargaPsycopg:
             rejeitados: registros recusados pelo transformador.
 
         Returns:
-            Quantas linhas foram gravadas, igual a ``len(rejeitados)``. O chamador soma esse
-            valor em ``ContagensCarga.qtd_linhas_rejeitadas``.
+            Quantas linhas foram gravadas, igual a ``len(rejeitados)``.
 
         Raises:
             ErroCarga: se o banco recusa alguma linha.
         """
-        raise NotImplementedError
+        if not rejeitados:
+            return 0
+
+        stmt_modelo = insert(ERRO_REGISTRO_CARGA).values(
+            id_carga=id_carga,
+            id_requisicao=id_requisicao,
+            tabela_destino="",
+            chave_registro=None,
+            dados_rejeitados=_jsonb_canonico({}),
+            motivo_erro="",
+            categoria_erro="",
+        )
+        sql_txt, _ = compilar(stmt_modelo)
+        lote_params = [
+            {
+                "id_carga": id_carga,
+                "id_requisicao": id_requisicao,
+                "tabela_destino": item.tabela_destino,
+                "chave_registro": item.chave_registro,
+                "dados_rejeitados": _jsonb_canonico(item.dados_rejeitados),
+                "motivo_erro": item.motivo_erro,
+                "categoria_erro": item.categoria_erro.value,
+            }
+            for item in rejeitados
+        ]
+        try:
+            with self._conexao.cursor() as cur:
+                cur.executemany(sql_txt, lote_params)
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao inserir rejeitados em erro_registro_carga ({type(exc).__name__})."
+            ) from exc
+
+        return len(rejeitados)
 
     def atualizar_status(
         self,
@@ -237,20 +375,6 @@ class RepositorioCargaPsycopg:
     ) -> None:
         """Fecha a carga: ``UPDATE`` de ``controle_carga`` com status, contagens e erro.
 
-        Atualiza ``status`` (``chk_carga_status``), as cinco colunas ``qtd_*`` a partir de
-        ``contagens`` (``chk_carga_contagens`` exige >= 0), ``mensagem_erro`` e
-        ``finalizado_em = CURRENT_TIMESTAMP`` (``chk_carga_status_periodo`` exige
-        ``finalizado_em`` fora de ``EM_ANDAMENTO``; o trigger ``trg_carga_validar_finalizacao``
-        só o preenche para ``SUCESSO`` e ``PARCIAL``, então ``ERRO`` e ``CANCELADO`` o recebem
-        daqui).
-
-        Regras: ``status = EM_ANDAMENTO`` é erro de programação (``ErroIntegridadeInterna``),
-        porque esta operação só finaliza. Se nenhuma linha for atualizada
-        (``id_carga`` inexistente), levanta ``ErroCarga``. O trigger recusa
-        ``SUCESSO``/``PARCIAL`` com requisição ``PENDENTE``; o repositório não grava
-        ``PENDENTE`` em requisição respondida, então isso só ocorre por defeito de ciclo de
-        vida, e o erro do banco é repassado como ``ErroCarga``.
-
         Args:
             id_carga: carga a finalizar.
             status: ``SUCESSO``, ``PARCIAL``, ``ERRO`` ou ``CANCELADO``.
@@ -261,4 +385,67 @@ class RepositorioCargaPsycopg:
             ErroIntegridadeInterna: se ``status`` é ``EM_ANDAMENTO``.
             ErroCarga: se a carga não existe ou o banco recusa a atualização.
         """
-        raise NotImplementedError
+        if status is StatusCarga.EM_ANDAMENTO:
+            raise ErroIntegridadeInterna(
+                "atualizar_status só aceita status final (não EM_ANDAMENTO)."
+            )
+
+        stmt = (
+            update(CONTROLE_CARGA)
+            .where(CONTROLE_CARGA.c.id_carga == id_carga)
+            .values(
+                status=status.value,
+                finalizado_em=func.current_timestamp(),
+                qtd_requisicoes=contagens.qtd_requisicoes,
+                qtd_linhas_lidas=contagens.qtd_linhas_lidas,
+                qtd_linhas_inseridas=contagens.qtd_linhas_inseridas,
+                qtd_linhas_atualizadas=contagens.qtd_linhas_atualizadas,
+                qtd_linhas_rejeitadas=contagens.qtd_linhas_rejeitadas,
+                mensagem_erro=mensagem_erro,
+            )
+        )
+        sql_txt, params = compilar(stmt)
+        try:
+            with self._conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                linhas_afetadas = cur.rowcount
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao atualizar status em controle_carga ({type(exc).__name__})."
+            ) from exc
+
+        if linhas_afetadas == 0:
+            raise ErroCarga(f"Carga {id_carga} não encontrada em controle_carga.")
+
+    def encerrar_orfas(self, *, iniciadas_antes_de: datetime, mensagem_erro: str) -> int:
+        """Fecha como ``ERRO`` as cargas ``EM_ANDAMENTO`` anteriores a ``iniciadas_antes_de``.
+
+        Args:
+            iniciadas_antes_de: limite de ``iniciado_em`` para considerar a carga órfã.
+            mensagem_erro: mensagem gravada em ``mensagem_erro``.
+
+        Returns:
+            Quantas cargas foram atualizadas.
+
+        Raises:
+            ErroCarga: se o banco recusa a atualização.
+        """
+        stmt = (
+            update(CONTROLE_CARGA)
+            .where(CONTROLE_CARGA.c.status == StatusCarga.EM_ANDAMENTO.value)
+            .where(CONTROLE_CARGA.c.iniciado_em < iniciadas_antes_de)
+            .values(
+                status=StatusCarga.ERRO.value,
+                finalizado_em=func.current_timestamp(),
+                mensagem_erro=mensagem_erro,
+            )
+        )
+        sql_txt, params = compilar(stmt)
+        try:
+            with self._conexao.cursor() as cur:
+                cur.execute(sql_txt, params)
+                return max(0, int(cur.rowcount or 0))
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao encerrar cargas órfãs em controle_carga ({type(exc).__name__})."
+            ) from exc
