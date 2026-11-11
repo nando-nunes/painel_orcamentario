@@ -1,4 +1,4 @@
-"""As 57 tabelas de ``dw_smdhc``, mais ``vw_qualidade_carga``, em SQLAlchemy Core.
+"""As 55 tabelas de ``dw_smdhc``, mais ``vw_qualidade_carga``, em SQLAlchemy Core.
 
 Só monta SQL de escrita e fica fora do caminho de leitura.
 
@@ -10,11 +10,11 @@ DDL e não são repetidos aqui. Os domínios do DDL viram o tipo base: ``hash_sh
 
 Exposição:
 
-- ``METADATA``: ``MetaData(schema="dw_smdhc")`` com **exatamente as 57 tabelas**.
+- ``METADATA``: ``MetaData(schema="dw_smdhc")`` com **exatamente as 55 tabelas**.
 - Uma constante por tabela, com o nome do DDL em maiúsculas (``F_LIQUIDACAO``, ``D_EMPRESA``).
 - ``TABELAS``: mapeamento somente leitura do nome da tabela (sem o schema) para o ``Table``.
 - ``VIEW_QUALIDADE_CARGA``: a view ``dw_smdhc.vw_qualidade_carga`` (somente leitura), declarada
-  num ``MetaData`` à parte (``METADATA_VIEWS``) para não entrar nas 57 tabelas nem em
+  num ``MetaData`` à parte (``METADATA_VIEWS``) para não entrar nas 55 tabelas nem em
   ``METADATA.create_all``. Suas colunas de contagem são ``BigInteger`` (resultado de ``COUNT``).
 - ``valor_sk_ausente``: valor a gravar numa chave ``sk_*`` sem membro de dimensão.
 """
@@ -51,7 +51,7 @@ SCHEMA_DW = "dw_smdhc"
 """Nome do schema das tabelas do data warehouse."""
 
 METADATA = MetaData(schema=SCHEMA_DW)
-"""Metadados das 57 tabelas de ``dw_smdhc`` (a view fica em ``METADATA_VIEWS``)."""
+"""Metadados das 55 tabelas de ``dw_smdhc`` (a view fica em ``METADATA_VIEWS``)."""
 
 METADATA_VIEWS = MetaData(schema=SCHEMA_DW)
 """Metadados das views de ``dw_smdhc`` (hoje só ``vw_qualidade_carga``)."""
@@ -703,33 +703,6 @@ D_COMPROMISSO_PAGAR = _tabela(
 )
 
 
-D_CARTAO_DESPESA = _tabela(
-    "d_cartao_despesa",
-    Column("sk_cartao_despesa", BigInteger, Identity(always=False), primary_key=True),
-    Column("nk_cartao", String(180), nullable=False),
-    Column("num_cartao_mascarado", String(40)),
-    Column("ultimos_quatro_cartao", CHAR(4)),
-    Column("cpf_portador_mascarado", String(20)),
-    Column("hash_cpf_portador", String(128)),
-    Column("nome_portador", String(255)),
-    Column("cod_convenio", String(40)),
-    Column("nome_convenio", String(255)),
-    Column("cod_centro_custo", String(60)),
-    Column("nome_centro_custo", String(255)),
-    Column("cod_unidade_faturamento", String(40)),
-    Column("nome_unidade_faturamento", String(255)),
-    Column("num_unidade_faturamento", String(100)),
-    Column("cod_orgao", String(20)),
-    Column("nome_orgao", String(255)),
-    Column("cnpj_estabelecimento", String(14)),
-    Column("nome_estabelecimento", String(255)),
-    Column("id_carga_primeira", BigInteger),
-    Column("id_carga_ultima", BigInteger),
-    Column("criado_em", DateTime(timezone=True), nullable=False),
-    Column("atualizado_em", DateTime(timezone=True), nullable=False),
-)
-
-
 # ---------------------------------------------------------------------------
 # Fatos
 # ---------------------------------------------------------------------------
@@ -1167,36 +1140,6 @@ F_MOVIMENTO_RECEITA_SNAPSHOT = _tabela(
 )
 
 
-F_MOVIMENTO_CARTAO = _tabela(
-    "f_movimento_cartao",
-    Column("sk_movimento_cartao", BigInteger, Identity(always=True), primary_key=True),
-    Column("sk_cartao_despesa", BigInteger, nullable=False),
-    Column("sk_orgao", Integer, nullable=False),
-    Column("id_carga", BigInteger, nullable=False),
-    Column("id_requisicao", BigInteger, nullable=False),
-    Column("cod_origem_dado", String(20), nullable=False),
-    Column("nk_movimento", String(240), nullable=False),
-    Column("data_transacao", Date, nullable=False),
-    Column("tipo_transacao", String(40)),
-    Column("nome_portador", String(255)),
-    Column("cpf_portador_mascarado", String(20)),
-    Column("hash_cpf_portador", String(128)),
-    Column("num_cartao_mascarado", String(40)),
-    Column("cod_convenio", String(40)),
-    Column("nome_convenio", String(255)),
-    Column("cod_centro_custo", String(60)),
-    Column("nome_centro_custo", String(255)),
-    Column("cod_unidade_faturamento", String(40)),
-    Column("nome_unidade_faturamento", String(255)),
-    Column("cnpj_estabelecimento", String(14)),
-    Column("nome_estabelecimento", String(255)),
-    Column("moeda", String(10)),
-    Column("valor_transacao", Numeric(18, 2)),
-    Column("hash_registro", String(128), nullable=False),
-    Column("extraido_em", DateTime(timezone=True), nullable=False),
-)
-
-
 F_EXECUCAO_PAINEL_SNAPSHOT = _tabela(
     "f_execucao_painel_snapshot",
     Column("sk_execucao_painel", BigInteger, Identity(always=True), primary_key=True),
@@ -1261,7 +1204,7 @@ VIEW_QUALIDADE_CARGA = Table(
 TABELAS: Mapping[str, Table] = MappingProxyType(
     {tabela.name: tabela for tabela in METADATA.tables.values()}
 )
-"""As 57 tabelas de ``dw_smdhc`` por nome (sem o schema). Somente leitura."""
+"""As 55 tabelas de ``dw_smdhc`` por nome (sem o schema). Somente leitura."""
 
 
 def valor_sk_ausente(tabela: str, coluna: str) -> int | None:

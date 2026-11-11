@@ -1,4 +1,4 @@
-"""JSON canônico, SHA-512 e HMAC.
+"""JSON canônico e SHA-512.
 
 Contratos (stubs): nenhuma função está implementada e todas levantam ``NotImplementedError``.
 
@@ -6,11 +6,9 @@ Contratos (stubs): nenhuma função está implementada e todas levantam ``NotImp
 - ``sha512_hex``: resumo SHA-512 de bytes.
 - ``hash_parametros`` (e ``hash_filtros``), ``hash_payload``, ``hash_registro`` e
   ``hash_atributos``: SHA-512 do JSON canônico do respectivo conteúdo.
-- ``hmac_documento``: HMAC-SHA512 de um documento, para ``hash_cpf_portador``.
 
 Todas as funções de hash devolvem ``HashSha512`` (128 caracteres hexadecimais minúsculos, domínio
-``dw_smdhc.hash_sha512``). O cálculo é feito em Python e nunca recebe segredos no conteúdo
-(``hmac_documento`` recebe a chave à parte e não a devolve).
+``dw_smdhc.hash_sha512``). O cálculo é feito em Python e nunca recebe segredos no conteúdo.
 """
 
 from __future__ import annotations
@@ -164,34 +162,5 @@ def hash_atributos(atributos: Mapping[str, ValorJson | ChaveNatural]) -> HashSha
         {"txt_razao_social": "ACME"} → hash diferente de {"txt_razao_social": "ACME LTDA"}
         {"sk_orgao": ChaveNatural(dimensao=Dimensao.ORGAO, valores=(2026, "08"))} →
             sha512(b'{"sk_orgao":{"dimensao":"d_orgao","valores":[2026,"08"]}}')
-    """
-    raise NotImplementedError
-
-
-def hmac_documento(doc: str, chave: str) -> HashSha512:
-    """Calcula o HMAC-SHA512 de um documento, para ``hash_cpf_portador``.
-
-    O CPF do portador de cartão nunca é gravado em claro; o HMAC permite agrupar movimentos do
-    mesmo portador sem expor o número. ``doc`` e ``chave`` são codificados em UTF-8. A função não
-    normaliza ``doc``: o chamador passa os dígitos de ``parsers.documento``. A chave vem de
-    ``Configuracao.chave_hmac_cpf`` e não aparece em mensagens de erro.
-
-    Args:
-        doc: documento já normalizado (somente dígitos).
-        chave: segredo do HMAC.
-
-    Returns:
-        ``hmac.new(chave, doc, sha512).hexdigest()``.
-
-    Raises:
-        ErroConfiguracao: ``chave`` vazia.
-
-    Exemplos testados na 5.3 (entrada → saída)::
-
-        ("12345678909", "segredo") →
-            hmac.new(b"segredo", b"12345678909", hashlib.sha512).hexdigest()
-        ("12345678909", "outro") → hash diferente do exemplo anterior
-        ("12345678909", "segredo") → hash diferente de sha512(b"12345678909")
-        ("12345678909", "") → ErroConfiguracao
     """
     raise NotImplementedError

@@ -1,6 +1,6 @@
 """``PIPELINES``, ``DEPENDENCIAS`` e ``ORDEM_EXECUCAO`` entre os endpoints.
 
-Os três mapeamentos cobrem exatamente os 30 endpoints com ``escopo_fase1=True`` em
+Os três mapeamentos cobrem exatamente os 28 endpoints com ``escopo_fase1=True`` em
 ``ESPECIFICACOES``; ``PAINEL_EXECUCAO``, ``PAINEL_CONTRATOS`` e ``CADASTRO_CONTRATOS`` ficam de
 fora. Todos são somente leitura e seguem a ordem de ``Endpoint`` (a das linhas de ``cfg_endpoint``).
 
@@ -38,9 +38,8 @@ Fases (índice: endpoints):
 - 6: ``PAINEL_DOTACOES``, numa fase própria, antes dos demais JSONs;
 - 7: ``PAINEL_RESERVAS`` e ``PAINEL_EMPENHOS``;
 - 8: ``PAINEL_LIQUIDACOES``;
-- 9: ``despesas``, ``empenhos``, ``contratos``, ``despesasCredor``, ``movimentosReceita`` e
-  ``movimentoCartoesDeDespesa``;
-- 10: ``liquidacoes``, ``compromissosPagar``, ``credoresDeContrato`` e ``cartoesDeDespesas``;
+- 9: ``despesas``, ``empenhos``, ``contratos``, ``despesasCredor`` e ``movimentosReceita``;
+- 10: ``liquidacoes``, ``compromissosPagar`` e ``credoresDeContrato``;
 - 11: ``credores``.
 
 Dependências e seus motivos
@@ -93,8 +92,6 @@ Fatos SOF (onda 3):
   ``credoresDeContrato`` → ``contratos`` (motivos 1 e 3: uma chamada por contrato carregado, e o
   ``d_contrato`` que ele infere é completado por ``contratos``).
 - ``movimentosReceita`` → ``empresas`` e ``contasReceita`` (motivo 3: infere as duas dimensões).
-- ``movimentoCartoesDeDespesa`` não depende de nada; ``cartoesDeDespesas`` →
-  ``movimentoCartoesDeDespesa`` (motivo 1: os ``nmPortador`` dos movimentos são o filtro).
 
 Enriquecimento (onda 4):
 
@@ -114,7 +111,6 @@ from typing import Final
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.errors import ErroIntegridadeInterna
 from smdhc_etl.pipelines.base import Pipeline
-from smdhc_etl.pipelines.cartoes import PipelineCartoes
 from smdhc_etl.pipelines.catalogos import PipelineCatalogos
 from smdhc_etl.pipelines.compromissos import PipelineCompromissos
 from smdhc_etl.pipelines.contratos import PipelineContratos
@@ -135,7 +131,6 @@ _CLASSES: Final[tuple[type[Pipeline], ...]] = (
     PipelineCompromissos,
     PipelineContratos,
     PipelineReceitas,
-    PipelineCartoes,
 )
 
 
@@ -160,7 +155,7 @@ def _mapear_pipelines(classes: Iterable[type[Pipeline]]) -> Mapping[Endpoint, ty
 
 
 PIPELINES: Final[Mapping[Endpoint, type[Pipeline]]] = _mapear_pipelines(_CLASSES)
-"""Pipeline de cada endpoint em escopo (30), somente leitura, na ordem de ``Endpoint``."""
+"""Pipeline de cada endpoint em escopo (28), somente leitura, na ordem de ``Endpoint``."""
 
 # Grupos de catálogos que os fatos compartilham (ver "Dependências e seus motivos").
 _CATALOGOS_ESTRUTURA: Final = frozenset({Endpoint.EMPRESAS, Endpoint.ORGAOS, Endpoint.UNIDADES})
@@ -219,8 +214,6 @@ _DEPENDENCIAS_DIRETAS: Final[Mapping[Endpoint, frozenset[Endpoint]]] = {
     Endpoint.CONTRATOS: frozenset({Endpoint.EMPRESAS, Endpoint.ORGAOS}),
     Endpoint.CREDORES_DE_CONTRATO: frozenset({Endpoint.CONTRATOS}),
     Endpoint.MOVIMENTOS_RECEITA: frozenset({Endpoint.EMPRESAS, Endpoint.CONTAS_RECEITA}),
-    Endpoint.MOVIMENTO_CARTOES_DE_DESPESA: frozenset(),
-    Endpoint.CARTOES_DE_DESPESAS: frozenset({Endpoint.MOVIMENTO_CARTOES_DE_DESPESA}),
     # Onda 4: enriquecimento dos credores inferidos.
     Endpoint.CREDORES: frozenset(
         {
@@ -237,7 +230,7 @@ _DEPENDENCIAS_DIRETAS: Final[Mapping[Endpoint, frozenset[Endpoint]]] = {
 DEPENDENCIAS: Final[Mapping[Endpoint, frozenset[Endpoint]]] = MappingProxyType(
     {ep: _DEPENDENCIAS_DIRETAS[ep] for ep in Endpoint if ESPECIFICACOES[ep].escopo_fase1}
 )
-"""Dependências diretas de cada endpoint em escopo (30 entradas, algumas ``frozenset()``).
+"""Dependências diretas de cada endpoint em escopo (28 entradas, algumas ``frozenset()``).
 
 Todo endpoint citado está em escopo, e a ordem de ``ORDEM_EXECUCAO`` respeita o fecho transitivo.
 Os motivos estão na docstring do módulo.
@@ -271,12 +264,10 @@ ORDEM_EXECUCAO: Final[tuple[tuple[Endpoint, ...], ...]] = (
         Endpoint.CONTRATOS,
         Endpoint.DESPESAS_CREDOR,
         Endpoint.MOVIMENTOS_RECEITA,
-        Endpoint.MOVIMENTO_CARTOES_DE_DESPESA,
     ),
     (
         Endpoint.LIQUIDACOES,
         Endpoint.CREDORES_DE_CONTRATO,
-        Endpoint.CARTOES_DE_DESPESAS,
         Endpoint.COMPROMISSOS_PAGAR,
     ),
     # Onda 4: enriquecimento de credores (fase 11).

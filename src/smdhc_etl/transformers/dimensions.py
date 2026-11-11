@@ -1,7 +1,7 @@
 """Construtores de chave natural de cada dimensão (por exemplo, ``chave_empenho``).
 
 Contratos (stubs): nenhum construtor está implementado e todos levantam ``NotImplementedError``.
-Existe um construtor ``chave_<dimensao>`` para cada uma das 31 dimensões de ``Dimensao``, e
+Existe um construtor ``chave_<dimensao>`` para cada uma das 30 dimensões de ``Dimensao``, e
 ``CONSTRUTORES_CHAVE`` os reúne (somente leitura), na ordem de ``Dimensao``, para a conferência de
 cobertura. Fonte das chaves: ``DIMENSOES[...].chave_natural`` (``domain/dimensoes.py``) e o UNIQUE
 correspondente em ``referencias/ddl/dw_smdhc_v5.1.0.sql``.
@@ -16,12 +16,12 @@ Convenções
   do **mesmo** ``ano``. Quem chama nunca passa um pai pronto, então a chave nunca mistura exercícios
   (os triggers ``trg_*_validar_ano`` do DDL exigem o pai do mesmo ano). O repositório cria o pai
   que faltar, na mesma transação e antes do COPY dos fatos.
-- **Colunas ``nk_*``**: ``d_natureza_despesa`` (com o ano), ``d_contrato``, ``d_compromisso_pagar``
-  e ``d_cartao_despesa`` só têm UNIQUE sobre ``nk_*``, então a chave leva o texto de ``nk_*``. Esses
+- **Colunas ``nk_*``**: ``d_natureza_despesa`` (com o ano), ``d_contrato`` e ``d_compromisso_pagar``
+  só têm UNIQUE sobre ``nk_*``, então a chave leva o texto de ``nk_*``. Esses
   construtores montam o texto com ``|`` entre os componentes e sem preenchimento. Em ``d_dotacao``,
   ``nk_dotacao`` vem pronto da fonte. O ``nk_*`` de ``d_reserva`` e de ``d_empenho`` não aparece
-  na chave: o repositório o monta com os valores dela. Os formatos de natureza, contrato,
-  compromisso e cartão são **propostas a validar** (pendência do plano).
+  na chave: o repositório o monta com os valores dela. Os formatos de natureza, contrato e
+  compromisso são **propostas a validar** (pendência do plano).
 - **Referências que não entram na chave**: ``d_dotacao``, ``d_natureza_despesa``, ``d_contrato`` e
   ``d_compromisso_pagar`` têm colunas ``sk_*`` para outras dimensões (empresa, órgão, hierarquia
   da natureza e assim por diante). Elas são atributos do membro (``MembroDimensao.atributos``, com
@@ -81,7 +81,6 @@ Dimensão → construtor → pai aninhado (sempre do mesmo ano)
 - ``d_empenho`` → ``chave_empenho`` → ``d_empresa``.
 - ``d_contrato`` → ``chave_contrato`` → nenhum (``nk_contrato``).
 - ``d_compromisso_pagar`` → ``chave_compromisso_pagar`` → nenhum (``nk_compromisso``).
-- ``d_cartao_despesa`` → ``chave_cartao_despesa`` → nenhum (``nk_cartao``).
 
 ``d_credor`` e ``d_dotacao`` são SCD2: a chave natural não leva ``versao``; a versão corrente é
 resolvida pelo repositório.
@@ -1009,52 +1008,6 @@ def chave_compromisso_pagar(
     raise NotImplementedError
 
 
-def chave_cartao_despesa(
-    nome_portador: str,
-    cod_convenio: str | None,
-    nome_unidade_faturamento: str | None,
-    cnpj_estabelecimento: str | None,
-) -> ChaveNatural:
-    """Chave de ``d_cartao_despesa``: o ``nk_cartao`` montado com os campos comuns às duas fontes.
-
-    O UNIQUE de ``DIMENSOES`` é só ``nk_cartao`` (``VARCHAR(180) NOT NULL UNIQUE``), então a chave
-    tem um único valor. **Proposta a validar**: ``/cartoesDeDespesas`` e
-    ``/movimentoCartoesDeDespesa`` não trazem o número do cartão nem o CPF; os campos que as duas
-    respostas têm em comum são o portador, o convênio, a unidade de faturamento e o CNPJ do
-    estabelecimento. O texto é
-    ``f"{nome_portador}|{cod_convenio}|{nome_unidade_faturamento}|{cnpj_estabelecimento}"``, com
-    ``""`` no lugar do que faltar, para que o movimento ache o cartão (coluna ``sk_cartao_despesa``
-    de ``f_movimento_cartao``). O CPF nunca entra na chave; ``hash_cpf_portador`` é atributo e vem
-    de ``utils.hashes.hmac_documento``.
-
-    Args:
-        nome_portador: nome do portador (``nmPortador``). Dado pessoal, já gravado em
-            ``nome_portador``; obrigatório.
-        cod_convenio: código do convênio (``codConvenio``), se houver.
-        nome_unidade_faturamento: unidade de faturamento (``nmUnidadeFaturamento``), se houver.
-        cnpj_estabelecimento: CNPJ do estabelecimento (``cnpjEstabelecimento``), 14 dígitos, se
-            houver.
-
-    Returns:
-        ``valores = (nk_cartao,)``. Sem pai aninhado.
-
-    Raises:
-        ErroNormalizacao: ``nome_portador`` vazio; ``cnpj_estabelecimento`` fora de
-            ``^[0-9]{14}$``; texto com mais de 180 caracteres.
-
-    Exemplos (entrada → saída)::
-
-        chave_cartao_despesa("PORTADOR EXEMPLO", "123", "UNIDADE EXEMPLO", "12345678000195")
-        → ChaveNatural(
-              dimensao=Dimensao.CARTAO_DESPESA,
-              valores=("PORTADOR EXEMPLO|123|UNIDADE EXEMPLO|12345678000195",),
-          )
-        chave_cartao_despesa("PORTADOR EXEMPLO", None, None, None)
-        → ChaveNatural(dimensao=Dimensao.CARTAO_DESPESA, valores=("PORTADOR EXEMPLO|||",))
-    """
-    raise NotImplementedError
-
-
 CONSTRUTORES_CHAVE: Final[Mapping[Dimensao, Callable[..., ChaveNatural]]] = MappingProxyType(
     {
         Dimensao.EMPRESA: chave_empresa,
@@ -1087,12 +1040,11 @@ CONSTRUTORES_CHAVE: Final[Mapping[Dimensao, Callable[..., ChaveNatural]]] = Mapp
         Dimensao.EMPENHO: chave_empenho,
         Dimensao.CONTRATO: chave_contrato,
         Dimensao.COMPROMISSO_PAGAR: chave_compromisso_pagar,
-        Dimensao.CARTAO_DESPESA: chave_cartao_despesa,
     }
 )
 """Construtor de chave de cada dimensão, somente leitura, na ordem de ``Dimensao``.
 
 Os construtores têm assinaturas diferentes (os argumentos dependem da dimensão), por isso o tipo é
-``Callable[..., ChaveNatural]``. O registro serve à conferência de cobertura: tem exatamente as 31
+``Callable[..., ChaveNatural]``. O registro serve à conferência de cobertura: tem exatamente as 30
 chaves de ``Dimensao``.
 """

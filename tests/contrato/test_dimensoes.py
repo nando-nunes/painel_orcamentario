@@ -17,7 +17,6 @@ SO_NK = {
     Dimensao.NATUREZA_DESPESA: ("uq_natureza", ("ano_exercicio", "nk_natureza")),
     Dimensao.CONTRATO: ("d_contrato_nk_contrato_key", ("nk_contrato",)),
     Dimensao.COMPROMISSO_PAGAR: ("d_compromisso_pagar_nk_compromisso_key", ("nk_compromisso",)),
-    Dimensao.CARTAO_DESPESA: ("d_cartao_despesa_nk_cartao_key", ("nk_cartao",)),
 }
 COLUNAS_DE_SISTEMA = ("criado_em", "atualizado_em", "hash_atributos")
 PREFIXOS_DE_SISTEMA = ("sk_", "id_carga")
@@ -32,8 +31,8 @@ def _tabela(catalogo: Catalogo, dimensao: Dimensao) -> Tabela:
     return catalogo.tabela(DIMENSOES[dimensao].tabela)
 
 
-def test_dimensao_igual_as_31_tabelas_com_membro_desconhecido(catalogo: Catalogo) -> None:
-    assert len(catalogo.dimensoes_nao_informado) == 31
+def test_dimensao_igual_as_30_tabelas_com_membro_desconhecido(catalogo: Catalogo) -> None:
+    assert len(catalogo.dimensoes_nao_informado) == 30
     assert tuple(membro.value for membro in Dimensao) == catalogo.dimensoes_nao_informado
 
 

@@ -1,7 +1,7 @@
 """Contrato de ``smdhc_etl.domain.catalogo`` com ``cfg_endpoint`` e as funções do DDL.
 
 ``ESPECIFICACOES`` deve repetir as linhas de ``cfg_endpoint``, as chaves ``v_chave_ano`` e
-``v_chave_mes`` de ``validar_origem_requisicao()`` e os argumentos dos 14 triggers
+``v_chave_mes`` de ``validar_origem_requisicao()`` e os argumentos dos 13 triggers
 ``validar_contexto_fato``.
 """
 
@@ -38,14 +38,14 @@ def _lista_json(texto: object) -> tuple[str, ...]:
     return tuple(lista)
 
 
-def test_endpoint_igual_aos_33_codigos_de_cfg_endpoint(catalogo: Catalogo) -> None:
+def test_endpoint_igual_aos_31_codigos_de_cfg_endpoint(catalogo: Catalogo) -> None:
     codigos = tuple(str(linha["cod_endpoint"]) for linha in catalogo.endpoints)
-    assert len(codigos) == 33
+    assert len(codigos) == 31
     assert tuple(membro.value for membro in Endpoint) == codigos
 
 
 def test_especificacoes_cobrem_todos_os_endpoints_na_ordem_do_ddl() -> None:
-    assert len(ESPECIFICACOES) == 33
+    assert len(ESPECIFICACOES) == 31
     assert tuple(ESPECIFICACOES) == tuple(Endpoint)
     assert all(chave is spec.endpoint for chave, spec in ESPECIFICACOES.items())
 
@@ -107,11 +107,11 @@ def test_chaves_do_ddl_so_citam_endpoints_do_catalogo(catalogo: Catalogo) -> Non
     assert {e for e, _ in catalogo.chave_mes.pares} <= codigos
 
 
-def test_catorze_triggers_de_fato_e_cada_fato_so_nos_endpoints_que_ele_aceita(
+def test_treze_triggers_de_fato_e_cada_fato_so_nos_endpoints_que_ele_aceita(
     catalogo: Catalogo,
 ) -> None:
     triggers = catalogo.triggers_fato
-    assert len(triggers) == 14
+    assert len(triggers) == 13
     for trigger in triggers:
         aceitos = {Endpoint(codigo) for codigo in trigger.argumentos}
         com_o_fato = {e for e, s in ESPECIFICACOES.items() if trigger.tabela in s.tabelas_destino}
@@ -133,9 +133,9 @@ def test_tabelas_destino_existem_no_ddl(catalogo: Catalogo) -> None:
         assert set(spec.tabelas_destino) <= existentes, endpoint
 
 
-def test_trinta_endpoints_no_escopo_da_fase_1() -> None:
+def test_vinte_e_oito_endpoints_no_escopo_da_fase_1() -> None:
     fora = {e for e, s in ESPECIFICACOES.items() if not s.escopo_fase1}
-    assert sum(s.escopo_fase1 for s in ESPECIFICACOES.values()) == 30
+    assert sum(s.escopo_fase1 for s in ESPECIFICACOES.values()) == 28
     assert fora == FORA_DO_ESCOPO_FASE1
 
 

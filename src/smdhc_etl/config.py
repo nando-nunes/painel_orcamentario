@@ -1,7 +1,6 @@
 """Configuração por ambiente: variáveis com prefixo ``SMDHC_`` e ``.env`` opcional.
-Os segredos ficam em ``SecretStr`` e só são exigidos quando um pool é criado, a API-SOF é
-chamada ou o HMAC do CPF é calculado: instanciar sem eles nunca falha, então ``--help`` e os
-testes rodam sem ``.env``.
+Os segredos ficam em ``SecretStr`` e só são exigidos quando um pool é criado ou a API-SOF é
+chamada: instanciar sem eles nunca falha, então ``--help`` e os testes rodam sem ``.env``.
 Importa do pacote apenas ``smdhc_etl.errors``.
 """
 
@@ -70,9 +69,8 @@ class Configuracao(BaseSettings):
     escopo_empresa: str = Field(default="01", pattern=_CODIGO_DOIS_DIGITOS)
     escopo_orgaos: tuple[str, ...] = Field(default=("08", "34", "78", "90"), min_length=1)
 
-    # Arquivos e segurança
+    # Arquivos
     painel_diretorio: Path = Path(".")
-    hmac_cpf_chave: SecretStr | None = None
 
     # API HTTP: só em 127.0.0.1 nesta fase, sem login
     api_host: str = Field(default="127.0.0.1", min_length=1)
@@ -80,9 +78,7 @@ class Configuracao(BaseSettings):
     api_cors_origens: list[str] = Field(default_factory=list)
     operador_local: str = Field(default="operador-local@prefeitura.sp.gov.br", min_length=1)
 
-    @field_validator(
-        "db_escrita_senha", "db_leitura_senha", "sof_api_token", "hmac_cpf_chave", mode="before"
-    )
+    @field_validator("db_escrita_senha", "db_leitura_senha", "sof_api_token", mode="before")
     @classmethod
     def _segredo_vazio_vira_ausente(cls, valor: object) -> object:
         """Trata segredo vazio como não informado."""
@@ -149,14 +145,6 @@ class Configuracao(BaseSettings):
             ErroConfiguracao: se ``SMDHC_SOF_API_TOKEN`` não foi informado.
         """
         return _exigir(self.sof_api_token, "SOF_API_TOKEN")
-
-    def chave_hmac_cpf(self) -> str:
-        """Devolve a chave do HMAC-SHA512 usado em ``hash_cpf_portador``.
-
-        Raises:
-            ErroConfiguracao: se ``SMDHC_HMAC_CPF_CHAVE`` não foi informada.
-        """
-        return _exigir(self.hmac_cpf_chave, "HMAC_CPF_CHAVE")
 
 
 def _exigir(segredo: SecretStr | None, variavel: str) -> str:

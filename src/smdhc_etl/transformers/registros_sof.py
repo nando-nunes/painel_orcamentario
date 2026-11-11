@@ -275,37 +275,6 @@ class RegistroUnidadeSof(_RegistroSof):
     txt_descricao_unidade: str | None = Field(default=None, alias="txtDescricaoUnidade")
 
 
-class RegistroMovimentoCartaoDespesaSof(_RegistroSof):
-    """Item de ``movimentoCartoesDeDespesa``."""
-
-    nm_portador: str | None = Field(default=None, alias="nmPortador")
-    cnpj_estabelecimento: str | None = Field(default=None, alias="cnpjEstabelecimento")
-    nm_unidade_faturamento: str | None = Field(default=None, alias="nmUnidadeFaturamento")
-    dat_transacao: str | None = Field(default=None, alias="datTransacao")
-    tp_transacao: str | None = Field(default=None, alias="tpTransacao")
-    cod_convenio: str | None = Field(default=None, alias="codConvenio")
-    nm_centro_custo: str | None = Field(default=None, alias="nmCentroCusto")
-    nm_convenio: str | None = Field(default=None, alias="nmConvenio")
-    nm_estabelecimento: str | None = Field(default=None, alias="nmEstabelecimento")
-    vlr_transacao: str | None = Field(default=None, alias="vlrTransacao")
-    nm_moeda: str | None = Field(default=None, alias="nmMoeda")
-
-
-class RegistroCartaoDespesaSof(_RegistroSof):
-    """Item de ``cartoesDeDespesas``."""
-
-    nm_portador: str | None = Field(default=None, alias="nmPortador")
-    cnpj_estabelecimento: str | None = Field(default=None, alias="cnpjEstabelecimento")
-    nm_unidade_faturamento: str | None = Field(default=None, alias="nmUnidadeFaturamento")
-    cod_convenio: str | None = Field(default=None, alias="codConvenio")
-    nm_centro_custo: str | None = Field(default=None, alias="nmCentroCusto")
-    cod_centro_custo: str | None = Field(default=None, alias="codCentroCusto")
-    nm_convenio: str | None = Field(default=None, alias="nmConvenio")
-    nm_estabelecimento: str | None = Field(default=None, alias="nmEstabelecimento")
-    nm_orgao: str | None = Field(default=None, alias="nmOrgao")
-    cod_orgao: str | None = Field(default=None, alias="codOrgao")
-
-
 class RegistroCompromissoPagarSof(_RegistroSof):
     """Item de ``compromissosPagar``."""
 
@@ -354,8 +323,6 @@ MODELOS_REGISTRO_SOF: Final[Mapping[Endpoint, type[BaseModel]]] = MappingProxyTy
         Endpoint.ORGAOS: RegistroOrgaoSof,
         Endpoint.ITENS_DESPESA: RegistroItemDespesaSof,
         Endpoint.UNIDADES: RegistroUnidadeSof,
-        Endpoint.MOVIMENTO_CARTOES_DE_DESPESA: RegistroMovimentoCartaoDespesaSof,
-        Endpoint.CARTOES_DE_DESPESAS: RegistroCartaoDespesaSof,
         Endpoint.COMPROMISSOS_PAGAR: RegistroCompromissoPagarSof,
     }
 )

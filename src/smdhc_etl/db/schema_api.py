@@ -1,4 +1,4 @@
-"""As 24 views de ``api_smdhc`` em SQLAlchemy Core e o registro ``EspecView``.
+"""As 22 views de ``api_smdhc`` em SQLAlchemy Core e o registro ``EspecView``.
 
 Este módulo é declarativo e só descreve o que as consultas de leitura precisam: o nome de cada
 view, suas colunas, na ordem exata do DDL, e o tipo SQL de cada uma. O arquivo
@@ -33,9 +33,6 @@ expressões, e o tipo é o mais provável segundo as colunas de origem:
   ``VARCHAR`` (``Text``).
 * ``vw_compromisso_pagar_atual``: ``val_em_aberto`` é ``CASE`` com subtração de
   ``valor_monetario`` (``Numeric(18, 2)``).
-* ``vw_cartao_despesa`` e ``vw_movimento_cartao``: ``nome_unidade_faturamento`` (e ``cod_orgao``
-  em ``vw_movimento_cartao``) são ``COALESCE`` de ``VARCHAR`` de comprimentos diferentes
-  (``String``).
 * ``vw_catalogo_programatico``: ``tipo_classificador`` e ``tipo_pa`` são ``VARCHAR(30)``
   declarados por ``CAST``, e ``codigo`` une ``cod_funcao``, ``cod_subfuncao``, ``cod_programa`` e
   ``cod_projeto_atividade`` com ``UNION ALL`` (``String``).
@@ -90,7 +87,7 @@ SCHEMA_API: Final = "api_smdhc"
 """Nome do schema das views públicas."""
 
 METADATA: Final = MetaData(schema=SCHEMA_API)
-"""Metadados com as 24 views de ``api_smdhc`` (somente leitura, sem DDL)."""
+"""Metadados com as 22 views de ``api_smdhc`` (somente leitura, sem DDL)."""
 
 _PREFIXO_VIEW: Final = "vw_"
 _TIPOS_DECIMAIS: Final = (Numeric,)
@@ -838,51 +835,6 @@ VW_MOVIMENTO_RECEITA: Final = Table(
     Column("val_realizado", Numeric(18, 2)),
 )
 
-VW_CARTAO_DESPESA: Final = Table(
-    "vw_cartao_despesa",
-    METADATA,
-    Column("sk_cartao_despesa", BigInteger),
-    Column("nk_cartao", String),
-    Column("num_cartao_mascarado", String),
-    Column("ultimos_quatro_cartao", String),
-    Column("cpf_portador_mascarado", String),
-    Column("nome_portador", String),
-    Column("cod_convenio", String),
-    Column("nome_convenio", String),
-    Column("cod_centro_custo", String),
-    Column("nome_centro_custo", String),
-    Column("cod_unidade_faturamento", String),
-    Column("nome_unidade_faturamento", String),
-    Column("cod_orgao", String),
-    Column("nome_orgao", String),
-    Column("cnpj_estabelecimento", String),
-    Column("nome_estabelecimento", String),
-)
-
-VW_MOVIMENTO_CARTAO: Final = Table(
-    "vw_movimento_cartao",
-    METADATA,
-    Column("sk_movimento_cartao", BigInteger),
-    Column("nk_movimento", String),
-    Column("data_transacao", Date),
-    Column("tipo_transacao", String),
-    Column("nome_portador", String),
-    Column("cpf_portador_mascarado", String),
-    Column("num_cartao_mascarado", String),
-    Column("cod_convenio", String),
-    Column("nome_convenio", String),
-    Column("cod_centro_custo", String),
-    Column("nome_centro_custo", String),
-    Column("cod_unidade_faturamento", String),
-    Column("nome_unidade_faturamento", String),
-    Column("cod_orgao", String),
-    Column("nome_orgao", String),
-    Column("cnpj_estabelecimento", String),
-    Column("nome_estabelecimento", String),
-    Column("moeda", String),
-    Column("valor_transacao", Numeric(18, 2)),
-)
-
 VW_CATALOGO_ORGAO_UNIDADE: Final = Table(
     "vw_catalogo_orgao_unidade",
     METADATA,
@@ -1043,8 +995,6 @@ _ESPECS: Final = (
         VW_MOVIMENTO_RECEITA,
         ("ano_exercicio", "mes_ate_movimento", "cod_receita", "cod_movimento_receita"),
     ),
-    _espec(VW_CARTAO_DESPESA, ("nk_cartao",)),
-    _espec(VW_MOVIMENTO_CARTAO, ("data_transacao", "nk_movimento")),
     _espec(VW_CATALOGO_ORGAO_UNIDADE, ("ano_exercicio", "cod_orgao", "cod_unidade")),
     _espec(VW_CATALOGO_PROGRAMATICO, ("tipo_classificador", "ano_exercicio", "codigo")),
     _espec(VW_CATALOGO_NATUREZA_DESPESA, ("ano_exercicio", "nk_natureza")),
@@ -1059,4 +1009,4 @@ _ESPECS: Final = (
 )
 
 VIEWS_API: Final[Mapping[str, EspecView]] = MappingProxyType({e.nome: e for e in _ESPECS})
-"""As 24 views de ``api_smdhc`` por nome (``vw_...``), na ordem do DDL; somente leitura."""
+"""As 22 views de ``api_smdhc`` por nome (``vw_...``), na ordem do DDL; somente leitura."""

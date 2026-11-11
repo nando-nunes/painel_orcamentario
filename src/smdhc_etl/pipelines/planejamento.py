@@ -30,7 +30,7 @@ Os valores são sempre texto. Os códigos são enviados como inteiro sem zeros �
 (``"1"``, não ``"01"``), porque o manual os tipa como ``Inteiro``. Pendência: confirmar o formato
 com a API real; ele entra em ``hash_parametros`` e, portanto, na identidade da requisição.
 
-Tabela endpoint → fonte dos parâmetros (os 26 endpoints SOF_API)
+Tabela endpoint → fonte dos parâmetros (os 24 endpoints SOF_API)
 ----------------------------------------------------------------
 Notação: ``[C]`` catálogo (obrigatórios do DDL), ``[T]`` competência, ``[E]`` escopo, ``[B]``
 banco. ``ano`` e ``mes`` são os da competência. Linhas continuadas começam com recuo.
@@ -59,12 +59,6 @@ Fatos e movimentos::
     credoresDeContrato
                     [C] anoExercicio, codEmpresa, codContrato: [B] uma requisição por contrato
                         carregado (anoExercicio = anoContrato do contrato; codEmpresa do contrato)
-    movimentoCartoesDeDespesa
-                    [C] dataInicio ← [T] primeiro dia do mês; dataFinal ← [T] último dia do mês
-                        (texto ``dd/mm/aaaa``, formato de datas da API-SOF)
-    cartoesDeDespesas
-                    [C] ao menos um de cpfPortador, nmPortador, numCartao: [B] nmPortador, um
-                        por portador distinto dos movimentos de cartão carregados
     credores        [C] nenhum obrigatório; sem [T]. [B] numCpfCnpj: um por CNPJ (14 dígitos)
                         de ``d_credor`` ainda só inferido. Nunca CPF
 
@@ -103,7 +97,6 @@ precisam ler dados que outra carga já gravou. A origem de cada um e o endpoint 
   (``PAINEL_EMPENHOS`` ou ``empenhos``). É uma requisição por empenho. Para a ordem, ver o
   Ajuste 2 do plano: ``liquidacoes`` e ``compromissosPagar`` dependem de ``empenhos``.
 - ``credoresDeContrato``: os contratos carregados (``contratos``).
-- ``cartoesDeDespesas``: os portadores dos movimentos (``movimentoCartoesDeDespesa``).
 - ``credores``: os credores inferidos (todos os endpoints que gravam ``d_credor``).
 - ``grupos``, ``modalidades``, ``elementos``, ``subElementos`` e ``itensDespesa``: o nível
   anterior da hierarquia.
@@ -123,11 +116,11 @@ extrator precisa de espaçamento entre chamadas. Os demais endpoints fazem uma c
 Competência ausente
 -------------------
 ``planejar`` exige uma ``Competencia``. Os endpoints cujos parâmetros obrigatórios incluem ano ou
-mês (todos, menos ``credores`` e ``cartoesDeDespesas``, que não têm ``chave_ano``) não admitem
+mês (todos, menos ``credores``, que não tem ``chave_ano``) não admitem
 competência ausente. A implementação levanta ``ErroIntegridadeInterna`` se receber ``None`` apesar
 da anotação: a competência obrigatória é validada antes, na borda (a CLI e o pipeline), então
 ``None`` aqui é erro de programação, e não de configuração nem de dado
-(``ErroConfiguracao`` fica para variáveis de ambiente). Em ``credores`` e ``cartoesDeDespesas`` o
+(``ErroConfiguracao`` fica para variáveis de ambiente). Em ``credores`` o
 valor é ignorado; um pipeline que só tenha ``PedidoCarga.competencia is None`` passa a competência
 do mês corrente para satisfazer a assinatura.
 
@@ -150,7 +143,7 @@ __all__ = ["PlanejadorRequisicoes", "PlanejadorRequisicoesSof"]
 class PlanejadorRequisicoes(Protocol):
     """Gera os pedidos de extração de um endpoint da API-SOF para uma competência.
 
-    A origem de cada parâmetro de cada um dos 26 endpoints SOF_API está na tabela da docstring do
+    A origem de cada parâmetro de cada um dos 24 endpoints SOF_API está na tabela da docstring do
     módulo: obrigatórios e "ao menos um" de ``ESPECIFICACOES``, ano e mês da competência
     (``chave_ano`` e ``chave_mes``), ``codEmpresa`` e ``codOrgao`` do escopo, a hierarquia da
     natureza da despesa e as chamadas dependentes de dados já carregados.
@@ -162,7 +155,7 @@ class PlanejadorRequisicoes(Protocol):
         Args:
             endpoint: endpoint da API-SOF (``origem`` ``SOF_API`` em ``ESPECIFICACOES``).
             competencia: mês da carga; fornece ``chave_ano`` e ``chave_mes`` quando o endpoint
-                tem esses parâmetros e é ignorada em ``credores`` e ``cartoesDeDespesas``.
+                tem esses parâmetros e é ignorada em ``credores``.
 
         Returns:
             Um ``PedidoExtracao`` por combinação de parâmetros, todos com todos os obrigatórios
@@ -185,7 +178,7 @@ class PlanejadorRequisicoesSof:
     ``Configuracao.escopo_orgaos``. O construtor não lê o banco, a rede nem o ambiente.
 
     Pendência para a implementação: injetar também uma fonte de leitura dos dados já carregados
-    (dotações, empenhos, contratos, portadores, credores e níveis da natureza da despesa).
+    (dotações, empenhos, contratos, credores e níveis da natureza da despesa).
     """
 
     def __init__(self, *, cod_empresa: str, orgaos: Sequence[str]) -> None:

@@ -1,4 +1,4 @@
-"""Registro dos transformadores: uma classe stub por endpoint em escopo (30 endpoints).
+"""Registro dos transformadores: uma classe stub por endpoint em escopo (28 endpoints).
 
 ``TRANSFORMADORES`` liga cada endpoint com ``escopo_fase1=True`` em ``ESPECIFICACOES`` à classe que
 o transforma. Ficam fora ``PAINEL_EXECUCAO``, ``PAINEL_CONTRATOS`` e ``CADASTRO_CONTRATOS``. Cada
@@ -87,7 +87,6 @@ from smdhc_etl.transformers.facts import (
     FDotacaoSofSnapshot,
     FEmpenhoSnapshotMensal,
     FLiquidacao,
-    FMovimentoCartao,
     FMovimentoReceitaSnapshot,
     FReservaSnapshot,
     LinhaFato,
@@ -520,26 +519,6 @@ class TransformadorMovimentosReceitaSof(_TransformadorStub[FMovimentoReceitaSnap
     )
 
 
-class TransformadorMovimentoCartoesSof(_TransformadorStub[FMovimentoCartao]):
-    """``movimentoCartoesDeDespesa`` → ``f_movimento_cartao``.
-
-    Entrada: ``RegistroMovimentoCartaoDespesaSof``. Uma ``FMovimentoCartao`` por item, com
-    ``data_transacao`` de ``datTransacao`` (``dd/mm/aaaa``), ``tipo_transacao`` de ``tpTransacao``
-    e ``valor_transacao`` de ``vlrTransacao`` (texto, por ``parsers.valor_monetario``).
-    ``sk_cartao_despesa = chave_cartao_despesa(nmPortador, codConvenio, nmUnidadeFaturamento,
-    cnpjEstabelecimento)`` (``None`` → -1 se faltar o portador). O item não traz o CPF nem o
-    número do cartão, então ``hash_cpf_portador`` e ``num_cartao_mascarado`` ficam ``None``.
-
-    Membros: ``d_cartao_despesa``, inferido (só a chave). Pendência: o formato de ``nk_movimento``
-    (a identidade do movimento) não está definido.
-    """
-
-    ENDPOINT: ClassVar[Endpoint] = Endpoint.MOVIMENTO_CARTOES_DE_DESPESA
-    TABELAS_SAIDA: ClassVar[frozenset[str]] = frozenset({"f_movimento_cartao"})
-    MODELOS_LINHA: ClassVar[tuple[type[LinhaFato] | type[LinhaPonte], ...]] = (FMovimentoCartao,)
-    DIMENSOES_SAIDA: ClassVar[frozenset[Dimensao]] = frozenset({Dimensao.CARTAO_DESPESA})
-
-
 class TransformadorCompromissosPagarSof(_TransformadorStub[FCompromissoPagarSnapshot]):
     """``compromissosPagar`` → ``f_compromisso_pagar_snapshot``.
 
@@ -848,24 +827,6 @@ class TransformadorUnidadesSof(_TransformadorStub[SemLinhas]):
     DIMENSOES_SAIDA: ClassVar[frozenset[Dimensao]] = frozenset({Dimensao.UNIDADE})
 
 
-class TransformadorCartoesDeDespesasSof(_TransformadorStub[SemLinhas]):
-    """``cartoesDeDespesas`` → membros de ``d_cartao_despesa``.
-
-    Entrada: ``RegistroCartaoDespesaSof``. Membro real por item:
-    ``chave_cartao_despesa(nmPortador, codConvenio, nmUnidadeFaturamento, cnpjEstabelecimento)``
-    com ``nome_portador``, ``cod_convenio``, ``nome_convenio``, ``cod_centro_custo``,
-    ``nome_centro_custo``, ``nome_unidade_faturamento``, ``cod_orgao``, ``nome_orgao``,
-    ``cnpj_estabelecimento`` e ``nome_estabelecimento``. O item não traz CPF nem número do cartão,
-    então ``hash_cpf_portador``, ``cpf_portador_mascarado`` e ``num_cartao_mascarado`` ficam
-    ausentes. Item sem ``nmPortador`` é rejeitado (``CHAVE_NATURAL_INVALIDA``).
-    """
-
-    ENDPOINT: ClassVar[Endpoint] = Endpoint.CARTOES_DE_DESPESAS
-    TABELAS_SAIDA: ClassVar[frozenset[str]] = frozenset({"d_cartao_despesa"})
-    MODELOS_LINHA: ClassVar[tuple[type[LinhaFato] | type[LinhaPonte], ...]] = _SEM_LINHAS
-    DIMENSOES_SAIDA: ClassVar[frozenset[Dimensao]] = frozenset({Dimensao.CARTAO_DESPESA})
-
-
 _CLASSES: Final[tuple[type[_TransformadorStub[Any]], ...]] = (
     TransformadorDotacoesPainel,
     TransformadorReservasPainel,
@@ -894,8 +855,6 @@ _CLASSES: Final[tuple[type[_TransformadorStub[Any]], ...]] = (
     TransformadorOrgaosSof,
     TransformadorItensDespesaSof,
     TransformadorUnidadesSof,
-    TransformadorMovimentoCartoesSof,
-    TransformadorCartoesDeDespesasSof,
     TransformadorCompromissosPagarSof,
 )
 
@@ -904,6 +863,6 @@ TRANSFORMADORES: Final[Mapping[Endpoint, type[Transformador[Any]]]] = MappingPro
 )
 """Transformador de cada endpoint em escopo, somente leitura, na ordem de ``cfg_endpoint``.
 
-Tem exatamente os 30 endpoints com ``escopo_fase1=True``. Cada classe se constrói sem argumentos
+Tem exatamente os 28 endpoints com ``escopo_fase1=True``. Cada classe se constrói sem argumentos
 (``TRANSFORMADORES[endpoint]()``); a empresa do escopo vem de ``contexto.cod_empresa_escopo``.
 """

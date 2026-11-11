@@ -1,8 +1,8 @@
 """Contrato de ``pipelines`` (orquestrador, base, planejador) e de ``audit`` (sem banco, sem rede).
 
-- ``PIPELINES``, ``DEPENDENCIAS`` e ``ORDEM_EXECUCAO`` cobrem exatamente os 30 endpoints com
+- ``PIPELINES``, ``DEPENDENCIAS`` e ``ORDEM_EXECUCAO`` cobrem exatamente os 28 endpoints com
   ``escopo_fase1=True`` de ``ESPECIFICACOES``; os três fora de escopo não aparecem.
-- As 9 classes de pipeline satisfazem o ``Protocol`` ``Pipeline`` (conferido pelo mypy em
+- As 8 classes de pipeline satisfazem o ``Protocol`` ``Pipeline`` (conferido pelo mypy em
   ``_como_pipeline``), herdam de ``PipelineBase`` e têm ``executar`` stub.
 - A ordem de execução respeita as dependências (fase estritamente anterior) e a estrutura das
   ondas do plano.
@@ -37,7 +37,6 @@ from smdhc_etl.domain.enums import FinalidadeRequisicao, MetodoRequisicao, Orige
 from smdhc_etl.domain.tipos import Competencia
 from smdhc_etl.extractors.base import Extrator
 from smdhc_etl.pipelines.base import PedidoCarga, Pipeline, PipelineBase
-from smdhc_etl.pipelines.cartoes import PipelineCartoes
 from smdhc_etl.pipelines.catalogos import PipelineCatalogos
 from smdhc_etl.pipelines.compromissos import PipelineCompromissos
 from smdhc_etl.pipelines.contratos import PipelineContratos
@@ -63,7 +62,6 @@ _CLASSES: Final[tuple[type[PipelineBase], ...]] = (
     PipelineCompromissos,
     PipelineContratos,
     PipelineReceitas,
-    PipelineCartoes,
 )
 _QUALQUER: Any = None
 """Argumento que os stubs nunca leem: eles levantam ``NotImplementedError`` antes de usá-lo."""
@@ -155,13 +153,13 @@ def _fecho_transitivo(endpoint: Endpoint) -> frozenset[Endpoint]:
 # --- PIPELINES e o escopo da fase 1 ---------------------------------------------------------------
 
 
-def test_catalogo_tem_30_endpoints_em_escopo_e_3_fora() -> None:
-    assert len(_EM_ESCOPO) == 30
+def test_catalogo_tem_28_endpoints_em_escopo_e_3_fora() -> None:
+    assert len(_EM_ESCOPO) == 28
     assert set(Endpoint) - set(_EM_ESCOPO) == FORA_DO_ESCOPO_FASE1
 
 
 def test_pipelines_cobre_exatamente_os_endpoints_em_escopo_na_ordem_de_endpoint() -> None:
-    assert len(PIPELINES) == 30
+    assert len(PIPELINES) == 28
     assert tuple(PIPELINES) == _EM_ESCOPO
 
 
@@ -182,23 +180,23 @@ def test_pipelines_e_dependencias_sao_somente_leitura() -> None:
         DEPENDENCIAS[Endpoint.EMPRESAS] = frozenset()  # type: ignore[index]
 
 
-def test_ha_nove_classes_de_pipeline_e_sao_as_do_mapa() -> None:
-    assert len(_CLASSES) == 9
-    assert len(set(_CLASSES)) == 9
+def test_ha_oito_classes_de_pipeline_e_sao_as_do_mapa() -> None:
+    assert len(_CLASSES) == 8
+    assert len(set(_CLASSES)) == 8
     assert _como_objetos(PIPELINES.values()) == _como_objetos(_CLASSES)
 
 
 # --- Classes: endpoints, Protocol, base, stub e repr ----------------------------------------------
 
 
-def test_endpoints_das_classes_sao_disjuntos_e_a_uniao_sao_os_30() -> None:
+def test_endpoints_das_classes_sao_disjuntos_e_a_uniao_sao_os_28() -> None:
     uniao: set[Endpoint] = set()
     for classe in _CLASSES:
         assert classe.endpoints, f"{classe.__name__} não declara endpoints"
         assert uniao.isdisjoint(classe.endpoints), f"{classe.__name__} repete endpoints"
         uniao |= classe.endpoints
     assert uniao == set(_EM_ESCOPO)
-    assert sum(len(classe.endpoints) for classe in _CLASSES) == 30
+    assert sum(len(classe.endpoints) for classe in _CLASSES) == 28
 
 
 @pytest.mark.parametrize("classe", _CLASSES, ids=lambda c: c.__name__)
@@ -239,10 +237,6 @@ def test_distribuicao_dos_endpoints_pelas_classes_segue_a_tabela_do_plano() -> N
         PipelineCompromissos: {Endpoint.COMPROMISSOS_PAGAR},
         PipelineContratos: {Endpoint.CONTRATOS, Endpoint.CREDORES_DE_CONTRATO},
         PipelineReceitas: {Endpoint.MOVIMENTOS_RECEITA},
-        PipelineCartoes: {
-            Endpoint.MOVIMENTO_CARTOES_DE_DESPESA,
-            Endpoint.CARTOES_DE_DESPESAS,
-        },
     }
     assert set(esperado) == set(_CLASSES)
     for classe, endpoints in esperado.items():
@@ -250,7 +244,7 @@ def test_distribuicao_dos_endpoints_pelas_classes_segue_a_tabela_do_plano() -> N
 
 
 def test_cada_classe_satisfaz_o_protocol_pipeline() -> None:
-    """Conformidade estática (mypy) das nove classes, sem passar pelo orquestrador."""
+    """Conformidade estática (mypy) das oito classes, sem passar pelo orquestrador."""
     classes = (
         _como_pipeline(PipelineCatalogos),
         _como_pipeline(PipelineDotacoes),
@@ -260,7 +254,6 @@ def test_cada_classe_satisfaz_o_protocol_pipeline() -> None:
         _como_pipeline(PipelineCompromissos),
         _como_pipeline(PipelineContratos),
         _como_pipeline(PipelineReceitas),
-        _como_pipeline(PipelineCartoes),
     )
     assert _como_objetos(classes) == _como_objetos(_CLASSES)
 
@@ -318,8 +311,8 @@ def test_repr_do_pipeline_mostra_so_a_classe_e_a_quantidade_de_endpoints(
 # --- DEPENDENCIAS ---------------------------------------------------------------------------------
 
 
-def test_dependencias_tem_30_entradas_na_ordem_de_endpoint() -> None:
-    assert len(DEPENDENCIAS) == 30
+def test_dependencias_tem_28_entradas_na_ordem_de_endpoint() -> None:
+    assert len(DEPENDENCIAS) == 28
     assert tuple(DEPENDENCIAS) == _EM_ESCOPO
     assert all(isinstance(deps, frozenset) for deps in DEPENDENCIAS.values())
 
@@ -348,8 +341,8 @@ def test_dependencias_nao_tem_ciclos() -> None:
 
 def test_ordem_contem_cada_endpoint_em_escopo_exatamente_uma_vez() -> None:
     todos = [ep for fase in ORDEM_EXECUCAO for ep in fase]
-    assert len(todos) == 30
-    assert len(set(todos)) == 30
+    assert len(todos) == 28
+    assert len(set(todos)) == 28
     assert set(todos) == set(_EM_ESCOPO)
 
 
@@ -394,8 +387,8 @@ def test_jsons_do_painel_ocupam_as_fases_6_a_8() -> None:
 def test_catalogos_do_exercicio_vem_antes_de_todo_painel() -> None:
     """Catálogo do exercício = endpoint SOF_API com ``chave_ano`` e só dimensões ``d_*`` de destino.
 
-    ``credores`` e ``cartoesDeDespesas`` também gravam só ``d_*``, mas não têm ``chave_ano`` (não
-    são do exercício); ``credores`` fica na última fase, tratada no teste seguinte.
+    ``credores`` também grava só ``d_*``, mas não tem ``chave_ano`` (não é do exercício) e fica na
+    última fase, tratada no teste seguinte.
     """
     catalogos = {
         ep
@@ -406,7 +399,6 @@ def test_catalogos_do_exercicio_vem_antes_de_todo_painel() -> None:
     }
     assert len(catalogos) == 15
     assert Endpoint.CREDORES not in catalogos
-    assert Endpoint.CARTOES_DE_DESPESAS not in catalogos
     primeira_fase_painel = min(_fase(ep) for ep in _PAINEL)
     assert max(_fase(ep) for ep in catalogos) < primeira_fase_painel
 
@@ -633,9 +625,9 @@ def _endpoints_sof_api() -> Iterator[Endpoint]:
     return (ep for ep in Endpoint if ESPECIFICACOES[ep].origem is OrigemDado.SOF_API)
 
 
-def test_a_tabela_do_planejador_cobre_os_26_endpoints_sof_api() -> None:
+def test_a_tabela_do_planejador_cobre_os_24_endpoints_sof_api() -> None:
     sof_api = list(_endpoints_sof_api())
-    assert len(sof_api) == 26
+    assert len(sof_api) == 24
     documentacao = modulo_planejamento.__doc__
     assert documentacao is not None
     for endpoint in sof_api:

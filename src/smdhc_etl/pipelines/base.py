@@ -15,9 +15,9 @@ Decisões que o plano ou o DDL não fixam
   (por exemplo do nome ou do conteúdo) antes de transformar; essa derivação não é feita aqui.
   Em endpoints ``GET`` o campo é aceito e ignorado.
 - **Competência obrigatória**: **não** é imposta aqui. Os endpoints de ``ESPECIFICACOES`` não
-  permitem uma regra única: 30 dos 33 têm ``chave_ano``, mas só 7 têm também ``chave_mes``;
-  três (``credores``, ``movimentoCartoesDeDespesa`` e ``cartoesDeDespesas``) não têm ``chave_ano``
-  e não dependem de competência; e nos JSONs do PAINEL a competência pode vir da data de extração.
+  permitem uma regra única: 30 dos 31 têm ``chave_ano``, mas só 7 têm também ``chave_mes``;
+  ``credores`` não tem ``chave_ano`` e não depende de competência; e nos JSONs do PAINEL a
+  competência pode vir da data de extração.
   Pendência: quem planeja as requisições (``PlanejadorRequisicoes``, Task 10.2) deve recusar
   ``competencia is None`` nos endpoints cujos parâmetros obrigatórios incluem ano ou mês, e o
   pipeline deve recusá-la quando não puder derivá-la de ``data_extracao``.

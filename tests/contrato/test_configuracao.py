@@ -23,7 +23,6 @@ SEGREDOS = {
     "SMDHC_DB_ESCRITA_SENHA": "sentinela-escrita-7f3a91",
     "SMDHC_DB_LEITURA_SENHA": "sentinela-leitura-2c8d04",
     "SMDHC_SOF_API_TOKEN": "sentinela-token-9b1e65",
-    "SMDHC_HMAC_CPF_CHAVE": "sentinela-hmac-4d7a20",
 }
 
 
@@ -85,7 +84,6 @@ def test_segredos_sao_none_por_default() -> None:
     assert cfg.db_escrita_senha is None
     assert cfg.db_leitura_senha is None
     assert cfg.sof_api_token is None
-    assert cfg.hmac_cpf_chave is None
 
 
 # --- Leitura de listas do ambiente ----------------------------------------------------------
@@ -159,7 +157,6 @@ def _acessores(cfg: Configuracao) -> dict[str, object]:
         "SMDHC_DB_ESCRITA_SENHA": cfg.credenciais_escrita,
         "SMDHC_DB_LEITURA_SENHA": cfg.credenciais_leitura,
         "SMDHC_SOF_API_TOKEN": cfg.token_sof,
-        "SMDHC_HMAC_CPF_CHAVE": cfg.chave_hmac_cpf,
     }
 
 
@@ -195,7 +192,6 @@ def test_com_senhas_devolve_os_valores(com_segredos: dict[str, str]) -> None:
         com_segredos["SMDHC_DB_LEITURA_SENHA"],
     )
     assert cfg.token_sof() == com_segredos["SMDHC_SOF_API_TOKEN"]
-    assert cfg.chave_hmac_cpf() == com_segredos["SMDHC_HMAC_CPF_CHAVE"]
 
 
 def test_senha_vazia_conta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -208,9 +204,9 @@ def test_senha_vazia_conta_como_ausente(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 def test_segredo_vazio_passado_ao_construtor_conta_como_ausente() -> None:
-    cfg = Configuracao(_env_file=None, hmac_cpf_chave="")
+    cfg = Configuracao(_env_file=None, sof_api_token="")
 
-    assert cfg.hmac_cpf_chave is None
+    assert cfg.sof_api_token is None
 
 
 # --- .env.example ---------------------------------------------------------------------------
@@ -241,7 +237,6 @@ def test_env_example_carregado_reproduz_os_defaults() -> None:
     assert do_arquivo.db_escrita_senha is None
     assert do_arquivo.db_leitura_senha is None
     assert do_arquivo.sof_api_token is None
-    assert do_arquivo.hmac_cpf_chave is None
 
 
 # --- Validações -----------------------------------------------------------------------------

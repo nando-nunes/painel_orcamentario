@@ -1,9 +1,9 @@
 """Contrato de ``transformers.facts`` e ``transformers.dimensions`` com o DDL.
 
-Para cada uma das 14 tabelas de fato e das 5 pontes, ``set(model_fields) | COLUNAS_CONTEXTO |
+Para cada uma das 13 tabelas de fato e das 5 pontes, ``set(model_fields) | COLUNAS_CONTEXTO |
 COLUNAS_GERENCIADAS`` tem de ser o conjunto de colunas do DDL, sem sobreposição. A nulabilidade,
 os tamanhos, os tipos e as chaves ``sk_*`` dos campos também saem do DDL (oráculo estático em
-``apoio.ddl_catalogo``). No fim, a cobertura dos 31 construtores de chave natural.
+``apoio.ddl_catalogo``). No fim, a cobertura dos 30 construtores de chave natural.
 """
 
 import inspect
@@ -44,7 +44,6 @@ from smdhc_etl.transformers.facts import (
     FEmpenhoSnapshotMensal,
     FExecucaoPainelSnapshot,
     FLiquidacao,
-    FMovimentoCartao,
     FMovimentoReceitaSnapshot,
     FReservaSnapshot,
     LinhaFato,
@@ -160,11 +159,6 @@ _MINIMOS: dict[_Modelo, dict[str, Any]] = {
     FMovimentoReceitaSnapshot: {
         "ano_exercicio": 2026,
         "cod_movimento_receita": "1",
-        "hash_registro": _HASH,
-    },
-    FMovimentoCartao: {
-        "nk_movimento": "movimento-1",
-        "data_transacao": date(2026, 1, 15),
         "hash_registro": _HASH,
     },
     FExecucaoPainelSnapshot: {
@@ -317,8 +311,8 @@ def test_identity_e_colunas_geradas_estao_entre_as_gerenciadas(
     assert gerenciadas <= permitidas
 
 
-def test_as_14_fatos_sao_as_tabelas_com_o_trigger_de_contexto(catalogo: Catalogo) -> None:
-    assert len(MODELOS_FATO) == 14
+def test_as_13_fatos_sao_as_tabelas_com_o_trigger_de_contexto(catalogo: Catalogo) -> None:
+    assert len(MODELOS_FATO) == 13
     assert {m.TABELA for m in MODELOS_FATO} == {t.tabela for t in catalogo.triggers_fato}
     assert all(issubclass(m, LinhaFato) for m in MODELOS_FATO)
 
@@ -639,7 +633,7 @@ def test_mapa_de_dimensao_e_o_derivado_das_fks_do_ddl(catalogo: Catalogo, modelo
 def test_mapa_central_nao_tem_entrada_sem_uso_nem_nome_de_campo_repetido() -> None:
     usados = {nome for modelo in _TODOS for nome in _campos_sk(modelo)}
     assert set(DIMENSAO_DA_SK) == usados
-    assert len(_TODOS) == 19
+    assert len(_TODOS) == 18
 
 
 def test_nomes_divergentes_seguem_a_dimensao_da_fk() -> None:
@@ -768,7 +762,6 @@ def test_f_contrato_mensal_exige_o_primeiro_dia_do_mes() -> None:
         (FContratoIndiceAnual, "ano_referencia", 1999),
         (FContratoIndiceAnual, "ano_referencia", 2101),
         (FContratoEvento, "tipo_evento", "INVALIDO"),
-        (FMovimentoCartao, "cnpj_estabelecimento", "123"),
         (BDotacaoCoordenacao, "percentual_alocacao", Decimal("1.000001")),
         (BDotacaoPolitica, "percentual_alocacao", Decimal("-0.1")),
     ],
@@ -817,12 +810,11 @@ _ARGUMENTOS_VALIDOS: dict[Dimensao, tuple[tuple[Any, ...], dict[str, Any]]] = {
     Dimensao.EMPENHO: ((2024, "01", 1234), {}),
     Dimensao.CONTRATO: ((2024, "01", 9), {}),
     Dimensao.COMPROMISSO_PAGAR: ((2024, "01", 1234), {"numero_documento": 567}),
-    Dimensao.CARTAO_DESPESA: (("PORTADOR EXEMPLO", "123", "UNIDADE EXEMPLO", "12345678000195"), {}),
 }
 
 
-def test_construtores_de_chave_cobrem_exatamente_as_31_dimensoes(catalogo: Catalogo) -> None:
-    assert len(CONSTRUTORES_CHAVE) == 31
+def test_construtores_de_chave_cobrem_exatamente_as_30_dimensoes(catalogo: Catalogo) -> None:
+    assert len(CONSTRUTORES_CHAVE) == 30
     assert tuple(CONSTRUTORES_CHAVE) == tuple(Dimensao)
     assert {DIMENSOES[d].tabela for d in CONSTRUTORES_CHAVE} == set(
         catalogo.dimensoes_nao_informado
@@ -843,7 +835,7 @@ def test_construtores_de_chave_sao_somente_leitura() -> None:
         CONSTRUTORES_CHAVE[Dimensao.EMPRESA] = CONSTRUTORES_CHAVE[Dimensao.ORGAO]  # type: ignore[index]
 
 
-def test_argumentos_de_teste_cobrem_as_31_dimensoes() -> None:
+def test_argumentos_de_teste_cobrem_as_30_dimensoes() -> None:
     assert set(_ARGUMENTOS_VALIDOS) == set(Dimensao)
 
 

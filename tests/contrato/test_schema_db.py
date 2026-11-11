@@ -3,11 +3,11 @@
 O oráculo é ``apoio.ddl_catalogo`` (leitura estática de ``referencias/ddl/dw_smdhc_v5.1.0.sql``).
 Nenhum teste abre conexão: os módulos só declaram metadados do SQLAlchemy Core.
 
-- ``schema_dw``: as 57 tabelas, com as mesmas colunas na mesma ordem, ``nullable``, tipo base,
+- ``schema_dw``: as 55 tabelas, com as mesmas colunas na mesma ordem, ``nullable``, tipo base,
   comprimento, precisão e escala, chave primária, ``Identity`` e ``Computed``. A view
   ``vw_qualidade_carga`` não está no oráculo (ele só expõe as views de ``api_smdhc``); suas
   colunas saem do ``CREATE VIEW`` por uma regex mínima neste arquivo.
-- ``schema_api``: as 24 views, com os mesmos nomes e colunas, e o registro ``VIEWS_API``.
+- ``schema_api``: as 22 views, com os mesmos nomes e colunas, e o registro ``VIEWS_API``.
 - ``valor_sk_ausente``: ``-1`` para ``sk_*`` ``NOT NULL`` e ``None`` para ``sk_*`` anulável, sempre
   derivado do oráculo.
 """
@@ -125,17 +125,17 @@ def _conferir_tipo(real: Column[Any], esperada: Coluna, catalogo: Catalogo) -> N
 # --- schema_dw: tabelas e colunas -----------------------------------------------------------
 
 
-def test_schema_dw_tem_as_mesmas_57_tabelas_do_ddl(catalogo: Catalogo) -> None:
+def test_schema_dw_tem_as_mesmas_55_tabelas_do_ddl(catalogo: Catalogo) -> None:
     nomes_ddl = {t.nome for t in catalogo.tabelas}
     nomes_metadata = {t.name for t in METADATA.tables.values()}
-    assert len(nomes_ddl) == 57
+    assert len(nomes_ddl) == 55
     assert nomes_metadata == nomes_ddl
     assert set(TABELAS) == nomes_ddl
     assert all(t.schema == "dw_smdhc" for t in METADATA.tables.values())
     assert all(TABELAS[n] is METADATA.tables[f"dw_smdhc.{n}"] for n in TABELAS)
 
 
-def test_metadata_views_so_tem_vw_qualidade_carga_fora_das_57(catalogo: Catalogo) -> None:
+def test_metadata_views_so_tem_vw_qualidade_carga_fora_das_55(catalogo: Catalogo) -> None:
     assert {t.name for t in METADATA_VIEWS.tables.values()} == {"vw_qualidade_carga"}
     assert VIEW_QUALIDADE_CARGA is METADATA_VIEWS.tables["dw_smdhc.vw_qualidade_carga"]
     assert "vw_qualidade_carga" not in TABELAS
@@ -277,12 +277,12 @@ def test_vw_qualidade_carga_herda_tipos_de_controle_carga_e_conta_em_bigint(
 # --- schema_api -----------------------------------------------------------------------------
 
 
-def test_schema_api_tem_as_24_views_do_oraculo_na_mesma_ordem(catalogo: Catalogo) -> None:
+def test_schema_api_tem_as_22_views_do_oraculo_na_mesma_ordem(catalogo: Catalogo) -> None:
     nomes_ddl = [v.nome for v in catalogo.views_api]
-    assert len(nomes_ddl) == 24
+    assert len(nomes_ddl) == 22
     assert list(VIEWS_API) == nomes_ddl
     assert {t.name for t in METADATA_API.tables.values()} == set(nomes_ddl)
-    assert len(METADATA_API.tables) == 24
+    assert len(METADATA_API.tables) == 22
 
 
 @pytest.mark.parametrize("nome", list(VIEWS_API), ids=str)
@@ -320,7 +320,7 @@ def test_colunas_filtraveis_sao_exatamente_as_nao_numeric(nome: str) -> None:
 
 def test_recursos_sao_unicos() -> None:
     recursos = [e.recurso for e in VIEWS_API.values()]
-    assert len(recursos) == len(set(recursos)) == 24
+    assert len(recursos) == len(set(recursos)) == 22
 
 
 def test_filtraveis_cobrem_tipos_nao_numeric_e_excluem_os_numeric() -> None:
@@ -427,7 +427,7 @@ def _esperado(tabela: Tabela, coluna: str) -> int | None:
 def test_pares_sk_do_schema_sao_os_do_oraculo(catalogo: Catalogo) -> None:
     do_ddl = {(t.nome, c.nome) for t in catalogo.tabelas for c in t.colunas if c.nome[:3] == "sk_"}
     assert set(_PARES_TODAS) == do_ddl
-    assert len(_PARES_TODAS) == len(do_ddl) == 187
+    assert len(_PARES_TODAS) == len(do_ddl) == 183
 
 
 @pytest.mark.parametrize(("tabela", "coluna"), _PARES_FATO_E_PONTE, ids=lambda p: str(p))
@@ -449,8 +449,8 @@ def test_valor_sk_ausente_de_dimensoes_vem_do_nullable_do_ddl(
     assert valor_sk_ausente(tabela, coluna) == _esperado(catalogo.tabela(tabela), coluna)
 
 
-def test_fatos_e_pontes_cobrem_as_14_fatos_e_5_pontes() -> None:
-    assert len(MODELOS_FATO) == 14
+def test_fatos_e_pontes_cobrem_as_13_fatos_e_5_pontes() -> None:
+    assert len(MODELOS_FATO) == 13
     assert len(MODELOS_PONTE) == 5
     assert {t for t, _ in _PARES_FATO_E_PONTE} == set(_TABELAS_FATO_E_PONTE)
 

@@ -28,12 +28,12 @@ FUNCAO_ORIGEM_REQUISICAO = "dw_smdhc.validar_origem_requisicao"
 Valor = str | int | bool | Decimal | None
 
 CONTAGENS_ESPERADAS: dict[str, int] = {
-    "tabelas": 57,
-    "views_api": 24,
+    "tabelas": 55,
+    "views_api": 22,
     "origens": 3,
-    "endpoints": 33,
-    "dimensoes_nao_informado": 31,
-    "triggers_fato": 14,
+    "endpoints": 31,
+    "dimensoes_nao_informado": 30,
+    "triggers_fato": 13,
 }
 
 

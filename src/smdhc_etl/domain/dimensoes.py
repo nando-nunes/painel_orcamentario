@@ -1,4 +1,4 @@
-"""Registro das 31 dimensões que têm o membro -1 ``Nao Informado``.
+"""Registro das 30 dimensões que têm o membro -1 ``Nao Informado``.
 
 ``Dimensao``, ``ChaveNatural`` (com o pai aninhado), ``MembroDimensao`` (o membro inferido nunca
 sobrescreve atributo já gravado), ``EspecDimensao`` e ``DIMENSOES``.
@@ -14,8 +14,8 @@ Escolhas que o DDL não declara
   ativa (``uq_credor_ativo`` e ``uq_dotacao_ativa``): a chave identifica a entidade, e a versão
   corrente é resolvida pelo repositório.
 - **Chave natural** das demais: o UNIQUE que o DDL declara para os valores da fonte. Onde só
-  existe ``nk_*`` (``d_natureza_despesa``, ``d_contrato``, ``d_compromisso_pagar`` e
-  ``d_cartao_despesa``), a chave natural é essa coluna, e o transformador monta o texto.
+  existe ``nk_*`` (``d_natureza_despesa``, ``d_contrato`` e ``d_compromisso_pagar``),
+  a chave natural é essa coluna, e o transformador monta o texto.
   Onde existe ``nk_*`` e também um UNIQUE sobre os valores da fonte (``d_reserva`` e
   ``d_empenho``), vale o UNIQUE sobre os valores, e o repositório monta ``nk_*`` a partir dele.
   Assim o membro inferido e o registro real caem na mesma linha.
@@ -23,8 +23,7 @@ Escolhas que o DDL não declara
   outra dimensão (``sk_*``), auditoria (``id_carga_*``, ``criado_em``, ``atualizado_em``,
   ``hash_atributos``), vigência (``versao``, ``valido_*``, ``versao_ativa``) nem ``nk_*``.
   ``cod_origem_principal`` (``d_dotacao`` e ``d_contrato``) também fica fora: o repositório a
-  preenche com a origem da carga. ``hash_cpf_portador`` (``d_cartao_despesa``) é dado do
-  portador, calculado por ``hmac_documento``, e por isso entra nos atributos.
+  preenche com a origem da carga.
 """
 
 from __future__ import annotations
@@ -41,7 +40,7 @@ from smdhc_etl.domain.tipos import ValorJson
 
 
 class Dimensao(StrEnum):
-    """Tabelas de dimensão que têm o membro -1 ``Nao Informado`` (31 tabelas de ``dw_smdhc``).
+    """Tabelas de dimensão que têm o membro -1 ``Nao Informado`` (30 tabelas de ``dw_smdhc``).
 
     O valor é o nome da tabela. O nome do membro é o da tabela sem o prefixo ``d_``.
     """
@@ -76,7 +75,6 @@ class Dimensao(StrEnum):
     EMPENHO = "d_empenho"
     CONTRATO = "d_contrato"
     COMPROMISSO_PAGAR = "d_compromisso_pagar"
-    CARTAO_DESPESA = "d_cartao_despesa"
 
 
 class ChaveNatural(BaseModel):
@@ -555,33 +553,6 @@ _ESPECIFICACOES: Final[tuple[tuple[Dimensao, EspecDimensao], ...]] = (
                 "data_vencimento",
                 "tipo_documento",
                 "tipo_pagamento",
-            ),
-            scd2=False,
-        ),
-    ),
-    (
-        Dimensao.CARTAO_DESPESA,
-        EspecDimensao(
-            tabela="d_cartao_despesa",
-            coluna_sk="sk_cartao_despesa",
-            chave_natural=("nk_cartao",),
-            colunas_atributo=(
-                "num_cartao_mascarado",
-                "ultimos_quatro_cartao",
-                "cpf_portador_mascarado",
-                "hash_cpf_portador",
-                "nome_portador",
-                "cod_convenio",
-                "nome_convenio",
-                "cod_centro_custo",
-                "nome_centro_custo",
-                "cod_unidade_faturamento",
-                "nome_unidade_faturamento",
-                "num_unidade_faturamento",
-                "cod_orgao",
-                "nome_orgao",
-                "cnpj_estabelecimento",
-                "nome_estabelecimento",
             ),
             scd2=False,
         ),

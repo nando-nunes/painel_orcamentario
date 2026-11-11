@@ -1,25 +1,23 @@
-"""Especificação de ``utils.hashes``, com os valores esperados calculados por hashlib e hmac.
+"""Especificação de ``utils.hashes``, com os valores esperados calculados por hashlib.
 
-Os valores esperados saem de bytes literais (o JSON canônico escrito à mão) e de ``hashlib`` e
-``hmac``, nunca da implementação. Os stubs levantam ``NotImplementedError``; por isso cada caso é
-um ``xfail`` estrito que vira backlog da fase seguinte.
+Os valores esperados saem de bytes literais (o JSON canônico escrito à mão) e de ``hashlib``,
+nunca da implementação. Os stubs levantam ``NotImplementedError``; por isso cada caso é um
+``xfail`` estrito que vira backlog da fase seguinte.
 """
 
 import hashlib
-import hmac
 from decimal import Decimal
 from typing import Any
 
 import pytest
 
 from smdhc_etl.domain.dimensoes import ChaveNatural, Dimensao
-from smdhc_etl.errors import ErroConfiguracao, ErroNormalizacao
+from smdhc_etl.errors import ErroNormalizacao
 from smdhc_etl.utils.hashes import (
     hash_atributos,
     hash_parametros,
     hash_payload,
     hash_registro,
-    hmac_documento,
     json_canonico,
     sha512_hex,
 )
@@ -176,33 +174,3 @@ def test_hash_atributos_valor_diferente_muda_hash() -> None:
     assert hash_atributos({"txt_razao_social": "ACME"}) != hash_atributos(
         {"txt_razao_social": "ACME LTDA"}
     )
-
-
-# --- hmac_documento ----------------------------------------------------------------------------
-
-_DOC = "12345678909"
-
-
-@AINDA_NAO_IMPLEMENTADO
-def test_hmac_documento_segredo() -> None:
-    esperado = hmac.new(b"segredo", b"12345678909", hashlib.sha512).hexdigest()
-    assert hmac_documento(_DOC, "segredo") == esperado
-
-
-@AINDA_NAO_IMPLEMENTADO
-def test_hmac_documento_chave_diferente_muda_hash() -> None:
-    esperado = hmac.new(b"outro", b"12345678909", hashlib.sha512).hexdigest()
-    resultado = hmac_documento(_DOC, "outro")
-    assert resultado == esperado
-    assert resultado != hmac_documento(_DOC, "segredo")
-
-
-@AINDA_NAO_IMPLEMENTADO
-def test_hmac_documento_difere_do_sha512_puro() -> None:
-    assert hmac_documento(_DOC, "segredo") != _sha512(b"12345678909")
-
-
-@AINDA_NAO_IMPLEMENTADO
-def test_hmac_documento_chave_vazia() -> None:
-    with pytest.raises(ErroConfiguracao):
-        hmac_documento(_DOC, "")

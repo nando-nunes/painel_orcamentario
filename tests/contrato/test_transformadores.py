@@ -1,6 +1,6 @@
 """Contrato de ``transformers.registro`` com o catálogo de endpoints e com ``Transformador``.
 
-``TRANSFORMADORES`` tem uma classe para cada endpoint em escopo (30). Cada classe é um stub que
+``TRANSFORMADORES`` tem uma classe para cada endpoint em escopo (28). Cada classe é um stub que
 satisfaz o ``Protocol`` ``Transformador`` e declara o endpoint, as tabelas, os modelos de linha e as
 dimensões que produz, tudo conferido contra ``ESPECIFICACOES`` (que já é conferida com o DDL).
 """
@@ -45,8 +45,8 @@ def _contexto(endpoint: Endpoint) -> ContextoTransformacao:
     return ContextoTransformacao(id_carga=1, endpoint=endpoint, competencia=None)
 
 
-def test_transformadores_tem_os_30_endpoints_em_escopo_na_ordem_do_catalogo() -> None:
-    assert len(TRANSFORMADORES) == 30
+def test_transformadores_tem_os_28_endpoints_em_escopo_na_ordem_do_catalogo() -> None:
+    assert len(TRANSFORMADORES) == 28
     assert set(TRANSFORMADORES) == set(Endpoint) - FORA_DO_ESCOPO_FASE1
     assert tuple(TRANSFORMADORES) == _EM_ESCOPO
 

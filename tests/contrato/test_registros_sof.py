@@ -41,7 +41,10 @@ def _aliases_por_endpoint_derivados_do_manual() -> dict[Endpoint, set[str]]:
     for cabecalho_retorno in _CABECALHO_RETORNO.finditer(texto):
         rotas_anteriores = list(_ROTA_API.finditer(texto, 0, cabecalho_retorno.start()))
         assert rotas_anteriores, "seção de retorno sem URL de endpoint anterior"
-        endpoint = Endpoint(rotas_anteriores[-1].group(1))
+        cod_rota = rotas_anteriores[-1].group(1)
+        if cod_rota not in Endpoint._value2member_map_:
+            continue
+        endpoint = Endpoint(cod_rota)
 
         restante = texto[cabecalho_retorno.end() :]
         cabecalho_campos = _CABECALHO_CAMPOS.search(restante)
@@ -72,7 +75,7 @@ def _aliases_por_endpoint_derivados_do_manual() -> dict[Endpoint, set[str]]:
 def test_mapeamento_cobre_exatamente_os_endpoints_sof_do_catalogo() -> None:
     endpoints_sof = _endpoints_sof_do_catalogo()
 
-    assert len(endpoints_sof) == 26
+    assert len(endpoints_sof) == 24
     assert set(MODELOS_REGISTRO_SOF) == endpoints_sof
 
 

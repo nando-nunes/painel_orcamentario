@@ -77,18 +77,18 @@ def test_origens_dado_secao14(catalogo: Catalogo, secao14: str) -> None:
 
 
 def test_endpoints_secao14(catalogo: Catalogo, secao14: str) -> None:
-    assert _limite_secao14(secao14, "v_endpoints") == 33
-    assert len(catalogo.endpoints) == 33
+    assert _limite_secao14(secao14, "v_endpoints") == 31
+    assert len(catalogo.endpoints) == 31
 
 
 def test_views_api_secao14(catalogo: Catalogo, secao14: str) -> None:
-    assert _limite_secao14(secao14, "v_views_api") == 24
-    assert len(catalogo.views_api) == 24
+    assert _limite_secao14(secao14, "v_views_api") == 22
+    assert len(catalogo.views_api) == 22
 
 
 def test_ghost_members_secao14(catalogo: Catalogo, secao14: str) -> None:
-    assert _limite_secao14(secao14, "v_ghosts") == 31
-    assert len(catalogo.dimensoes_nao_informado) == 31
+    assert _limite_secao14(secao14, "v_ghosts") == 30
+    assert len(catalogo.dimensoes_nao_informado) == 30
 
 
 def test_dimensoes_com_membro_menos_um_sao_as_da_secao14(catalogo: Catalogo, secao14: str) -> None:
@@ -96,7 +96,7 @@ def test_dimensoes_com_membro_menos_um_sao_as_da_secao14(catalogo: Catalogo, sec
     consultadas = re.findall(
         r"SELECT COUNT\(\*\) FROM dw_smdhc\.(\w+) WHERE (\w+) = -1", secao14, re.IGNORECASE
     )
-    assert len(consultadas) == 31
+    assert len(consultadas) == 30
     assert tuple(tabela for tabela, _ in consultadas) == catalogo.dimensoes_nao_informado
     for tabela, chave in consultadas:
         assert catalogo.tabela(tabela).chave_primaria == (chave,)
@@ -125,16 +125,16 @@ def test_d_tempo_secao14(ddl: str, secao14: str) -> None:
 
 def test_total_de_tabelas_dw_smdhc(catalogo: Catalogo, ddl: str) -> None:
     nomes = re.findall(r"^CREATE TABLE dw_smdhc\.(\w+)", ddl, re.MULTILINE)
-    assert len(nomes) == 57
+    assert len(nomes) == 55
     assert [t.nome for t in catalogo.tabelas] == nomes
     assert {t.schema for t in catalogo.tabelas} == {"dw_smdhc"}
-    assert len({t.nome for t in catalogo.tabelas}) == 57
+    assert len({t.nome for t in catalogo.tabelas}) == 55
 
 
 def test_total_de_triggers_de_fato(catalogo: Catalogo, ddl: str) -> None:
     chamadas = re.findall(r"EXECUTE FUNCTION dw_smdhc\.validar_contexto_fato\(", ddl)
-    assert len(chamadas) == 14
-    assert len(catalogo.triggers_fato) == 14
+    assert len(chamadas) == 13
+    assert len(catalogo.triggers_fato) == 13
 
 
 def test_views_api_sao_as_declaradas_no_ddl(catalogo: Catalogo, ddl: str) -> None:
@@ -145,18 +145,18 @@ def test_views_api_sao_as_declaradas_no_ddl(catalogo: Catalogo, ddl: str) -> Non
 
 def test_contagens_esperadas_e_obtidas(catalogo: Catalogo) -> None:
     assert CONTAGENS_ESPERADAS == {
-        "tabelas": 57,
-        "views_api": 24,
+        "tabelas": 55,
+        "views_api": 22,
         "origens": 3,
-        "endpoints": 33,
-        "dimensoes_nao_informado": 31,
-        "triggers_fato": 14,
+        "endpoints": 31,
+        "dimensoes_nao_informado": 30,
+        "triggers_fato": 13,
     }
     assert contagens(catalogo) == CONTAGENS_ESPERADAS
 
 
 def test_todos_os_triggers_do_ddl_foram_lidos(catalogo: Catalogo, ddl: str) -> None:
-    assert len(re.findall(r"^CREATE TRIGGER ", ddl, re.MULTILINE)) == len(catalogo.triggers) == 44
+    assert len(re.findall(r"^CREATE TRIGGER ", ddl, re.MULTILINE)) == len(catalogo.triggers) == 43
 
 
 # ---------------------------------------------------------------------------
@@ -186,7 +186,7 @@ def _endpoint(catalogo: Catalogo, codigo: str) -> LinhaInsert:
 
 def test_endpoints_codigos_unicos_e_origens_validas(catalogo: Catalogo) -> None:
     codigos = [e["cod_endpoint"] for e in catalogo.endpoints]
-    assert len(set(codigos)) == 33
+    assert len(set(codigos)) == 31
     assert codigos[:7] == [
         "PAINEL_EXECUCAO",
         "PAINEL_DOTACOES",
@@ -203,7 +203,7 @@ def test_endpoints_codigos_unicos_e_origens_validas(catalogo: Catalogo) -> None:
         origem = endpoint["cod_origem_dado"]
         assert isinstance(origem, str)
         por_origem[origem] += 1
-    assert por_origem == {"SOF_API": 26, "PAINEL": 6, "CADASTRO": 1}
+    assert por_origem == {"SOF_API": 24, "PAINEL": 6, "CADASTRO": 1}
 
 
 def test_endpoint_painel_execucao(catalogo: Catalogo) -> None:
@@ -232,13 +232,6 @@ def test_endpoint_compromissos_pagar(catalogo: Catalogo) -> None:
         "parametros_ao_menos_um": "[]",
         "paginado": True,
     }
-
-
-def test_endpoint_cartoes_de_despesas_exige_ao_menos_um_parametro(catalogo: Catalogo) -> None:
-    linha = _endpoint(catalogo, "cartoesDeDespesas")
-    assert linha["parametros_obrigatorios"] == "[]"
-    assert linha["parametros_ao_menos_um"] == '["cpfPortador","nmPortador","numCartao"]'
-    assert linha["nome_lista_retorno"] == "lstCartoes"
 
 
 # ---------------------------------------------------------------------------
@@ -336,7 +329,7 @@ def test_identities_coincidem_com_o_texto_do_ddl(catalogo: Catalogo, ddl: str) -
     por_padrao = len(re.findall(r"GENERATED BY DEFAULT AS IDENTITY", ddl))
     assert sempre == sum(c.identidade and c.geracao == "ALWAYS" for c in colunas)
     assert por_padrao == sum(c.identidade and c.geracao == "BY DEFAULT" for c in colunas)
-    assert (sempre, por_padrao) == (23, 31)
+    assert (sempre, por_padrao) == (22, 30)
     for coluna in colunas:
         assert coluna.identidade == (
             coluna.geracao is not None and coluna.expressao_geracao is None
@@ -586,9 +579,6 @@ PADROES_REGEX_ESPERADOS = [
     ("d_natureza_despesa", "chk_nat_codigo_sof", "cod_cta_desp_sof", "^[0-9]{6,8}$"),
     ("d_fonte_recurso", "chk_fonte_codigo", "cod_fonte_recurso", r"^[0-9]+(\.[0-9]+)*$"),
     ("d_credor", "chk_credor_documento", "num_cpf_cnpj", "^([0-9]{11}|[0-9]{14})$"),
-    ("d_cartao_despesa", "chk_cartao_ultimos4", "ultimos_quatro_cartao", "^[0-9xX*]{4}$"),
-    ("d_cartao_despesa", "chk_cartao_cnpj_estab", "cnpj_estabelecimento", "^[0-9]{14}$"),
-    ("f_movimento_cartao", "chk_fmc_cnpj", "cnpj_estabelecimento", "^[0-9]{14}$"),
 ]
 
 
@@ -606,7 +596,7 @@ def test_padroes_regex_coincidem_com_o_texto_do_ddl(catalogo: Catalogo, ddl: str
     padroes = [p for t in catalogo.tabelas for c in t.checks for p in c.padroes_regex]
     padroes += [p for d in catalogo.dominios for p in d.padroes_regex]
     assert Counter((p.expressao, p.padrao) for p in padroes) == no_texto
-    assert sum(no_texto.values()) == 20
+    assert sum(no_texto.values()) == 17
 
 
 def test_padrao_regex_por_coluna(catalogo: Catalogo) -> None:
@@ -844,7 +834,6 @@ TRIGGERS_FATO_ESPERADOS = [
     ),
     ("trg_fcia_contexto", "f_contrato_indice_anual", ("PAINEL_CONTRATOS", "CADASTRO_CONTRATOS")),
     ("trg_fmr_contexto", "f_movimento_receita_snapshot", ("movimentosReceita",)),
-    ("trg_fmc_contexto", "f_movimento_cartao", ("movimentoCartoesDeDespesa",)),
     ("trg_fep_contexto", "f_execucao_painel_snapshot", ("PAINEL_EXECUCAO",)),
 ]
 
@@ -862,7 +851,7 @@ def test_triggers_de_fato_apontam_para_tabelas_e_endpoints_existentes(catalogo: 
         assert trigger.tabela in tabelas
         assert trigger.argumentos
         assert set(trigger.argumentos) <= endpoints
-    assert len({t.tabela for t in catalogo.triggers_fato}) == 14
+    assert len({t.tabela for t in catalogo.triggers_fato}) == 13
 
 
 def test_triggers_sem_argumentos_nao_sao_de_fato(catalogo: Catalogo) -> None:
@@ -944,7 +933,6 @@ def test_mapeamentos_usam_endpoints_do_catalogo_e_ramo_else_nulo(catalogo: Catal
     assert set(catalogo.chave_mes.por_endpoint()) <= set(catalogo.chave_ano.por_endpoint())
     # Endpoints fora dos CASEs caem no ELSE NULL.
     assert catalogo.chave_ano.chave_para("credores") is None
-    assert catalogo.chave_ano.chave_para("cartoesDeDespesas") is None
     assert catalogo.chave_mes.chave_para("contratos") is None
     assert catalogo.chave_mes.chave_para("despesas") == "mesDotacao"
     assert len(catalogo.chave_ano.pares) == 30

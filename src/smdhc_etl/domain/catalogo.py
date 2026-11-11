@@ -1,4 +1,4 @@
-"""Catálogo dos 33 endpoints de ``cfg_endpoint``.
+"""Catálogo dos 31 endpoints de ``cfg_endpoint``.
 
 ``Endpoint``, ``EspecificacaoEndpoint`` (origem, método, caminho, listas de retorno, parâmetros,
 paginação, chaves de ano e mês, tabelas de destino e escopo da fase 1) e ``ESPECIFICACOES``.
@@ -6,7 +6,7 @@ paginação, chaves de ano e mês, tabelas de destino e escopo da fase 1) e ``ES
 Fonte única: ``referencias/ddl/dw_smdhc_v5.1.0.sql``. Cada especificação repete a linha do
 ``INSERT INTO dw_smdhc.cfg_endpoint`` (os parâmetros, que no DDL são texto JSON, aparecem aqui
 como tuplas), as chaves ``v_chave_ano`` e ``v_chave_mes`` de ``validar_origem_requisicao()`` e os
-argumentos dos 14 triggers ``validar_contexto_fato``. Os membros de ``Endpoint`` e as entradas de
+argumentos dos 13 triggers ``validar_contexto_fato``. Os membros de ``Endpoint`` e as entradas de
 ``ESPECIFICACOES`` seguem a ordem das linhas de ``cfg_endpoint``.
 
 Os valores de ``Endpoint`` são os códigos do DDL, com a grafia do manual da API-SOF (por exemplo
@@ -27,8 +27,6 @@ A lista alternativa ``lstMonvimentosReceita`` mantém a grafia do DDL.
     (SCD2) e por isso aceita as duas fontes.
   - ``fonteRecursos``: ``d_fonte_recurso``. A dimensão guarda os componentes da fonte (exercício,
     referência, destinação, vinculação e código reduzido) em colunas separadas.
-  - ``cartoesDeDespesas``: ``d_cartao_despesa``. O movimento do cartão
-    (``movimentoCartoesDeDespesa``) vai para ``f_movimento_cartao`` e não para a dimensão.
   - ``contasReceita``: ``d_conta_receita``.
   - ``categorias``, ``grupos``, ``modalidades``, ``elementos``, ``subElementos`` e
     ``itensDespesa``: ``d_categoria_despesa``, ``d_grupo_despesa``, ``d_modalidade``,
@@ -49,7 +47,7 @@ from smdhc_etl.domain.enums import MetodoRequisicao, OrigemDado
 class Endpoint(StrEnum):
     """Códigos de ``dw_smdhc.cfg_endpoint.cod_endpoint``, na ordem das linhas do DDL.
 
-    Sete fontes de arquivo (painel e cadastro) e 26 endpoints da API-SOF v4.
+    Sete fontes de arquivo (painel e cadastro) e 24 endpoints da API-SOF v4.
     """
 
     PAINEL_EXECUCAO = "PAINEL_EXECUCAO"
@@ -82,8 +80,6 @@ class Endpoint(StrEnum):
     ORGAOS = "orgaos"
     ITENS_DESPESA = "itensDespesa"
     UNIDADES = "unidades"
-    MOVIMENTO_CARTOES_DE_DESPESA = "movimentoCartoesDeDespesa"
-    CARTOES_DE_DESPESAS = "cartoesDeDespesas"
     COMPROMISSOS_PAGAR = "compromissosPagar"
 
 
@@ -416,18 +412,6 @@ _ESPECIFICACOES: Final[tuple[EspecificacaoEndpoint, ...]] = (
         parametros_obrigatorios=("codOrgao", "anoExercicio"),
         chave_ano="anoExercicio",
         tabelas_destino=("d_unidade",),
-    ),
-    _api_sof(
-        Endpoint.MOVIMENTO_CARTOES_DE_DESPESA,
-        lista_retorno="lstConsultaMovimentoCartao",
-        parametros_obrigatorios=("dataInicio", "dataFinal"),
-        tabelas_destino=("f_movimento_cartao",),
-    ),
-    _api_sof(
-        Endpoint.CARTOES_DE_DESPESAS,
-        lista_retorno="lstCartoes",
-        parametros_ao_menos_um=("cpfPortador", "nmPortador", "numCartao"),
-        tabelas_destino=("d_cartao_despesa",),
     ),
     _api_sof(
         Endpoint.COMPROMISSOS_PAGAR,

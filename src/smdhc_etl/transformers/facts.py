@@ -1,4 +1,4 @@
-"""Modelos das linhas das 14 tabelas fato e das 5 pontes de ``dw_smdhc``.
+"""Modelos das linhas das 13 tabelas fato e das 5 pontes de ``dw_smdhc``.
 
 Fonte única: ``referencias/ddl/dw_smdhc_v5.1.0.sql``. Cada modelo concreto corresponde a uma tabela,
 tem campos com o nome exato da coluna e declara três ``ClassVar``:
@@ -14,7 +14,7 @@ tem campos com o nome exato da coluna e declara três ``ClassVar``:
   constraints ``chk_*_ativo`` e ``chk_*_carga_fim`` mantêm coerentes entre si.
 
 Para cada tabela, ``set(model_fields) | COLUNAS_CONTEXTO | COLUNAS_GERENCIADAS`` é exatamente o
-conjunto de colunas do DDL, e os três conjuntos são disjuntos. As 14 fatos são as tabelas com o
+conjunto de colunas do DDL, e os três conjuntos são disjuntos. As 13 fatos são as tabelas com o
 trigger ``validar_contexto_fato``; as pontes são as tabelas ``b_*``. ``MODELOS_FATO`` e
 ``MODELOS_PONTE`` listam os modelos na ordem do DDL.
 
@@ -35,7 +35,7 @@ Toda FK para dimensão é ``ChaveNatural``, nunca ``int``: a chave substituta s�
   Quando o nome do campo difere do da dimensão, vale a tabela da FK: ``sk_orgao_executor`` →
   ``ORGAO``, ``sk_unidade_executora`` → ``UNIDADE``, ``sk_fonte_recurso_exec`` →
   ``FONTE_RECURSO``, ``sk_natureza_despesa`` → ``NATUREZA_DESPESA``, ``sk_compromisso`` →
-  ``COMPROMISSO_PAGAR``, ``sk_cartao_despesa`` → ``CARTAO_DESPESA``, ``sk_conta_receita`` →
+  ``COMPROMISSO_PAGAR``, ``sk_conta_receita`` →
   ``CONTA_RECEITA``. O mesmo nome de campo aponta para a mesma dimensão em todas as tabelas.
 - **Obrigatórias** (``ChaveNatural``, sem ``None`` nem default), por definirem o grão da linha:
   ``sk_dotacao`` (``f_dotacao_sof_snapshot`` e as pontes ``b_dotacao_coordenacao``,
@@ -168,7 +168,6 @@ DIMENSAO_DA_SK: Final[Mapping[str, Dimensao]] = MappingProxyType(
         "sk_empenho": Dimensao.EMPENHO,
         "sk_compromisso": Dimensao.COMPROMISSO_PAGAR,
         "sk_contrato": Dimensao.CONTRATO,
-        "sk_cartao_despesa": Dimensao.CARTAO_DESPESA,
         "sk_emenda": Dimensao.EMENDA,
         "sk_coordenacao": Dimensao.COORDENACAO,
         "sk_politica": Dimensao.POLITICA,
@@ -219,7 +218,7 @@ class _LinhaDw(BaseModel):
 
 
 class LinhaFato(_LinhaDw):
-    """Base das 14 linhas de fato (tabelas com o trigger ``validar_contexto_fato``).
+    """Base das 13 linhas de fato (tabelas com o trigger ``validar_contexto_fato``).
 
     Cada subclasse declara ``TABELA``, ``COLUNAS_CONTEXTO`` e ``COLUNAS_GERENCIADAS``.
     """
@@ -705,41 +704,6 @@ class FMovimentoReceitaSnapshot(LinhaFato):
     hash_registro: HashSha512
 
 
-class FMovimentoCartao(LinhaFato):
-    """Transação de cartão de despesa (``movimentoCartoesDeDespesa``).
-
-    Grão: ``(id_carga, nk_movimento)``. As ``sk_*`` são ``NOT NULL DEFAULT -1``: ``None``
-    vira -1.
-    """
-
-    TABELA: ClassVar[str] = "f_movimento_cartao"
-    COLUNAS_CONTEXTO: ClassVar[frozenset[str]] = frozenset(
-        {"id_carga", "id_requisicao", "cod_origem_dado", "extraido_em"}
-    )
-    COLUNAS_GERENCIADAS: ClassVar[frozenset[str]] = frozenset({"sk_movimento_cartao"})
-
-    sk_cartao_despesa: ChaveNatural | None = None
-    sk_orgao: ChaveNatural | None = None
-    nk_movimento: str = Field(max_length=240)
-    data_transacao: date
-    tipo_transacao: str | None = Field(default=None, max_length=40)
-    nome_portador: str | None = Field(default=None, max_length=255)
-    cpf_portador_mascarado: str | None = Field(default=None, max_length=20)
-    hash_cpf_portador: HashSha512 | None = None
-    num_cartao_mascarado: str | None = Field(default=None, max_length=40)
-    cod_convenio: str | None = Field(default=None, max_length=40)
-    nome_convenio: str | None = Field(default=None, max_length=255)
-    cod_centro_custo: str | None = Field(default=None, max_length=60)
-    nome_centro_custo: str | None = Field(default=None, max_length=255)
-    cod_unidade_faturamento: str | None = Field(default=None, max_length=40)
-    nome_unidade_faturamento: str | None = Field(default=None, max_length=255)
-    cnpj_estabelecimento: str | None = Field(default=None, max_length=14, pattern=r"^[0-9]{14}$")
-    nome_estabelecimento: str | None = Field(default=None, max_length=255)
-    moeda: str | None = Field(default=None, max_length=10)
-    valor_transacao: ValorMonetario | None = None
-    hash_registro: HashSha512
-
-
 class FExecucaoPainelSnapshot(LinhaFato):
     """Execução orçamentária do PAINEL por órgão, coordenação, política e PA.
 
@@ -889,10 +853,9 @@ MODELOS_FATO: Final[tuple[type[LinhaFato], ...]] = (
     FContratoEvento,
     FContratoIndiceAnual,
     FMovimentoReceitaSnapshot,
-    FMovimentoCartao,
     FExecucaoPainelSnapshot,
 )
-"""Os 14 modelos de fato, na ordem do DDL."""
+"""Os 13 modelos de fato, na ordem do DDL."""
 
 MODELOS_PONTE: Final[tuple[type[LinhaPonte], ...]] = (
     BDotacaoCoordenacao,
