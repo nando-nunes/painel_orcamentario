@@ -71,7 +71,7 @@ class Configuracao(BaseSettings):
     escopo_orgaos: tuple[str, ...] = Field(default=("08", "34", "78", "90"), min_length=1)
 
     # Arquivos e segurança
-    painel_diretorio: Path = Path("/home/ubuntu")
+    painel_diretorio: Path = Path(".")
     hmac_cpf_chave: SecretStr | None = None
 
     # API HTTP: só em 127.0.0.1 nesta fase, sem login

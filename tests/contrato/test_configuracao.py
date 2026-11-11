@@ -73,7 +73,7 @@ def test_defaults_batem_com_tunel_ssh_e_plano() -> None:
     assert cfg.sof_api_concorrencia == 4
     assert cfg.escopo_empresa == "01"
     assert cfg.escopo_orgaos == ("08", "34", "78", "90")
-    assert cfg.painel_diretorio == Path("/home/ubuntu")
+    assert cfg.painel_diretorio == Path(".")
     assert (cfg.api_host, cfg.api_porta) == ("127.0.0.1", 8000)
     assert cfg.api_cors_origens == []
     assert cfg.operador_local == "operador-local@prefeitura.sp.gov.br"
@@ -222,6 +222,15 @@ def test_env_example_tem_exatamente_os_campos_de_configuracao() -> None:
 
     assert len(chaves) == len(set(chaves)), "chave repetida no .env.example"
     assert set(chaves) == esperadas
+
+
+def test_env_example_documenta_o_diretorio_da_ec2_so_em_comentario() -> None:
+    linhas = ENV_EXEMPLO.read_text(encoding="utf-8").splitlines()
+    assert "SMDHC_PAINEL_DIRETORIO=." in linhas
+    assert any(linha.startswith("#") and "/home/ubuntu" in linha for linha in linhas), (
+        "o /home/ubuntu deve estar documentado em comentário"
+    )
+    assert not any(not linha.startswith("#") and "/home/ubuntu" in linha for linha in linhas)
 
 
 def test_env_example_carregado_reproduz_os_defaults() -> None:

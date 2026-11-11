@@ -1162,3 +1162,66 @@ def test_sintetico_triggers_e_mapeamentos(sintetico: Catalogo) -> None:
 def test_ddl_sem_funcao_validar_origem_requisicao_falha() -> None:
     with pytest.raises(ValueError, match="validar_origem_requisicao"):
         analisar_ddl("CREATE TABLE dw_smdhc.t (a INT);")
+
+
+# ---------------------------------------------------------------------------
+# Chaves estrangeiras
+# ---------------------------------------------------------------------------
+
+
+def test_chaves_estrangeiras_simples_e_compostas_de_f_dotacao_sof_snapshot(
+    catalogo: Catalogo,
+) -> None:
+    por_nome = {fk.nome: fk for fk in catalogo.tabela("f_dotacao_sof_snapshot").chaves_estrangeiras}
+    simples = por_nome["fk_fds_dotacao"]
+    assert (simples.colunas, simples.tabela_referenciada, simples.colunas_referenciadas) == (
+        ("sk_dotacao",),
+        "d_dotacao",
+        ("sk_dotacao",),
+    )
+    composta = por_nome["fk_fds_dotacao_ano"]
+    assert composta.colunas == ("sk_dotacao", "ano_exercicio")
+    assert composta.colunas_referenciadas == ("sk_dotacao", "ano_exercicio")
+    assert por_nome["fk_fds_competencia"].colunas_referenciadas == ("data",)
+
+
+def test_toda_references_do_ddl_virou_chave_estrangeira(catalogo: Catalogo, ddl: str) -> None:
+    """Conta ``REFERENCES`` em ``CREATE``/``ALTER TABLE dw_smdhc`` (ignora os ``GRANT``)."""
+    esperado = sum(
+        len(re.findall(r"\bREFERENCES\b", instrucao.m, re.IGNORECASE))
+        for instrucao in _instrucoes(_normalizar(ddl))
+        if re.match(r"(?:CREATE|ALTER)\s+TABLE\s+dw_smdhc\.", instrucao.m, re.IGNORECASE)
+    )
+    assert esperado > 0
+    assert sum(len(t.chaves_estrangeiras) for t in catalogo.tabelas) == esperado
+
+
+def test_sintetico_chaves_estrangeiras_inline_nomeadas_sem_nome_e_por_alter_table() -> None:
+    catalogo = analisar_ddl(
+        DDL_SINTETICO
+        + """
+CREATE TABLE dw_smdhc.pai (id INT PRIMARY KEY, ano INT NOT NULL, UNIQUE (id, ano));
+CREATE TABLE dw_smdhc.filho (
+    id INT PRIMARY KEY,
+    pai_id INT NOT NULL REFERENCES dw_smdhc.pai (id),
+    ano INT NOT NULL,
+    outro INT,
+    CONSTRAINT fk_filho_pai_ano FOREIGN KEY (pai_id, ano)
+        REFERENCES dw_smdhc.pai (id, ano) ON DELETE CASCADE,
+    FOREIGN KEY (outro) REFERENCES dw_smdhc.pai (id)
+);
+ALTER TABLE dw_smdhc.filho
+    ADD CONSTRAINT fk_extra FOREIGN KEY (outro, ano) REFERENCES dw_smdhc.pai (id, ano);
+"""
+    )
+    obtido = {
+        fk.nome: (fk.colunas, fk.tabela_referenciada, fk.colunas_referenciadas)
+        for fk in catalogo.tabela("filho").chaves_estrangeiras
+    }
+    assert obtido == {
+        "filho_pai_id_fkey": (("pai_id",), "pai", ("id",)),
+        "fk_filho_pai_ano": (("pai_id", "ano"), "pai", ("id", "ano")),
+        "filho_outro_fkey": (("outro",), "pai", ("id",)),
+        "fk_extra": (("outro", "ano"), "pai", ("id", "ano")),
+    }
+    assert catalogo.tabela("pai").chaves_estrangeiras == ()

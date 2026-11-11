@@ -56,7 +56,9 @@ def test_especificacao_igual_a_linha_de_cfg_endpoint(
 ) -> None:
     linha = _linhas(catalogo)[endpoint.value]
     spec = ESPECIFICACOES[endpoint]
-    assert spec.origem is OrigemDado(linha["cod_origem_dado"])
+    cod_origem = linha["cod_origem_dado"]
+    assert isinstance(cod_origem, str)
+    assert spec.origem is OrigemDado(cod_origem)
     assert spec.caminho == linha["caminho"]
     assert spec.lista_retorno == linha["nome_lista_retorno"]
     assert spec.lista_alternativa == linha["nome_lista_alternativo"]
@@ -139,12 +141,12 @@ def test_trinta_endpoints_no_escopo_da_fase_1() -> None:
 
 def test_especificacoes_e_somente_leitura() -> None:
     with pytest.raises(TypeError):
-        ESPECIFICACOES[Endpoint.DESPESAS] = ESPECIFICACOES[Endpoint.EMPENHOS]
+        ESPECIFICACOES[Endpoint.DESPESAS] = ESPECIFICACOES[Endpoint.EMPENHOS]  # type: ignore[index]
     with pytest.raises(TypeError):
-        del ESPECIFICACOES[Endpoint.DESPESAS]
+        del ESPECIFICACOES[Endpoint.DESPESAS]  # type: ignore[attr-defined]
 
 
 def test_especificacao_e_imutavel() -> None:
     spec: EspecificacaoEndpoint = ESPECIFICACOES[Endpoint.DESPESAS]
     with pytest.raises(FrozenInstanceError):
-        spec.paginado = False
+        spec.paginado = False  # type: ignore[misc]  # dataclass congelada

@@ -281,6 +281,21 @@ class RestricaoCheck:
 
 
 @dataclass(frozen=True, slots=True)
+class ChaveEstrangeira:
+    """``FOREIGN KEY (colunas) REFERENCES schema.tabela (colunas_referenciadas)``.
+
+    ``tabela_referenciada`` vem sem o schema. Uma FK sem ``CONSTRAINT`` recebe o nome que o
+    PostgreSQL daria (``<tabela>_<colunas>_fkey``).
+    """
+
+    tabela: str
+    nome: str
+    colunas: tuple[str, ...]
+    tabela_referenciada: str
+    colunas_referenciadas: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Dominio:
     """``CREATE DOMAIN``: tipo base e CHECKs sobre ``VALUE``."""
 
@@ -300,6 +315,7 @@ class Tabela:
     chave_primaria: tuple[str, ...]
     uniques: tuple[RestricaoUnique, ...]
     checks: tuple[RestricaoCheck, ...]
+    chaves_estrangeiras: tuple[ChaveEstrangeira, ...] = ()
 
     def coluna(self, nome: str) -> Coluna:
         for col in self.colunas:
@@ -470,11 +486,15 @@ def _colunas_entre_parenteses(x: _Txt, pos: int) -> tuple[str, ...]:
     return tuple(_compacto(c.t) for c in _dividir(_interior(x, abre)))
 
 
+_RE_REFERENCES = re.compile(r"\bREFERENCES\s+(\w+)\.(\w+)\s*\(", re.IGNORECASE)
+
+
 @dataclass(slots=True)
 class _Restricoes:
     pk: tuple[str, ...] | None = None
     uniques: list[RestricaoUnique] = field(default_factory=list)
     checks: list[RestricaoCheck] = field(default_factory=list)
+    fks: list[ChaveEstrangeira] = field(default_factory=list)
 
 
 def _ler_restricao(tabela: str, item: _Txt, destino: _Restricoes) -> None:
@@ -510,7 +530,20 @@ def _ler_restricao(tabela: str, item: _Txt, destino: _Restricoes) -> None:
                 padroes_regex=_padroes_regex(expr),
             )
         )
-    # FOREIGN KEY nao faz parte do oraculo desta tarefa.
+    elif tipo == "FOREIGN KEY":
+        colunas = _colunas_entre_parenteses(item, achado.end())
+        referencia = _RE_REFERENCES.search(item.m, achado.end())
+        if referencia is None:
+            raise ValueError(f"FOREIGN KEY sem REFERENCES em {tabela}: {item.t!r}")
+        destino.fks.append(
+            ChaveEstrangeira(
+                tabela=tabela,
+                nome=nome or f"{tabela}_{'_'.join(colunas)}_fkey",
+                colunas=colunas,
+                tabela_referenciada=referencia.group(2),
+                colunas_referenciadas=_colunas_entre_parenteses(item, referencia.end() - 1),
+            )
+        )
 
 
 def _ler_coluna(tabela: str, item: _Txt, destino: _Restricoes) -> Coluna:
@@ -558,6 +591,19 @@ def _ler_coluna(tabela: str, item: _Txt, destino: _Restricoes) -> Coluna:
         padrao = _compacto((apos_default[: fim.start()] if fim else apos_default).t)
         break
 
+    referencia = next(_topo(resto, r"\bREFERENCES\s+(\w+)\.(\w+)\s*\("), None)
+    if referencia is not None:
+        destino.fks.append(
+            ChaveEstrangeira(
+                tabela=tabela,
+                nome=f"{tabela}_{nome}_fkey",
+                colunas=(nome,),
+                tabela_referenciada=referencia.group(2),
+                colunas_referenciadas=tuple(
+                    _compacto(c.t) for c in _dividir(_interior(resto, referencia.end() - 1))
+                ),
+            )
+        )
     if pk:
         destino.pk = (nome,)
     if unica:
@@ -957,6 +1003,7 @@ def analisar_ddl(sql: str) -> Catalogo:
                 chave_primaria=restricoes.pk or (),
                 uniques=tuple(restricoes.uniques + adicionais.uniques),
                 checks=tuple(restricoes.checks + adicionais.checks),
+                chaves_estrangeiras=tuple(restricoes.fks + adicionais.fks),
             )
         )
     tabelas_dw = [t for t in tabelas if t.schema == SCHEMA_DW]

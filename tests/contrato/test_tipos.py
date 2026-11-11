@@ -1,5 +1,6 @@
 """Contrato de ``smdhc_etl.domain.tipos`` com os CHECKs, domínios e ``d_tempo`` do DDL."""
 
+import json
 import re
 from datetime import date
 from decimal import Decimal
@@ -24,6 +25,7 @@ from smdhc_etl.domain.tipos import (
     Competencia,
     HashSha512,
     TipoCodigo,
+    ValorJson,
     ValorMonetario,
 )
 
@@ -64,6 +66,7 @@ def _metadados(anotado: Any, tipo: type) -> list[Any]:
 
 def _restricoes_de_texto(anotado: Any) -> StringConstraints:
     (restricao,) = _metadados(anotado, StringConstraints)
+    assert isinstance(restricao, StringConstraints)
     return restricao
 
 
@@ -160,7 +163,7 @@ def test_conta_despesa_igual_ao_ddl(catalogo: Catalogo) -> None:
     assert restricao.pattern == tabela.padrao_regex("cod_cta_desp_sof")
     assert restricao.strict is True
     limite = _tamanho_varchar(catalogo, "d_natureza_despesa", "cod_cta_desp_sof")
-    assert restricao.pattern is not None
+    assert isinstance(restricao.pattern, str)
     assert restricao.pattern.endswith(f",{limite}}}$")
     adaptador = TypeAdapter(CodigoContaDespesa)
     assert adaptador.validate_python("9" * limite) == "9" * limite
@@ -433,8 +436,65 @@ def test_competencia_inicio_e_o_primeiro_dia_do_mes(ano: int, mes: int) -> None:
 def test_competencia_e_imutavel_comparavel_e_hashable() -> None:
     competencia = Competencia(ano=2026, mes=7)
     with pytest.raises(ValidationError):
-        competencia.mes = 8
+        competencia.mes = 8  # type: ignore[misc]  # modelo congelado
     assert competencia == Competencia(ano=2026, mes=7)
     assert competencia != Competencia(ano=2026, mes=8)
     assert {competencia: 1}[Competencia(ano=2026, mes=7)] == 1
     assert isinstance(competencia, BaseModel)
+
+
+# --- ValorJson -------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [
+        "texto",
+        "",
+        0,
+        -7,
+        True,
+        False,
+        None,
+        Decimal("1.50"),
+        Decimal("0"),
+        [],
+        {},
+        [1, "a", None, Decimal("2.5"), [True, [None]]],
+        {"a": {"b": [Decimal("0.10"), {"c": None}]}, "d": 1},
+    ],
+)
+def test_valor_json_aceita_o_que_json_loads_produz_com_parse_float_decimal(valor: object) -> None:
+    resultado = TypeAdapter(ValorJson).validate_python(valor)
+    assert resultado == valor
+    assert type(resultado) is type(valor)
+
+
+def test_valor_json_equivale_a_json_loads_com_parse_float_decimal() -> None:
+    texto = '{"v": 61511.59, "n": 90000, "l": [0.1, "x", null, true], "o": {"k": -2.50}}'
+    lido = json.loads(texto, parse_float=Decimal)
+    assert TypeAdapter(ValorJson).validate_python(lido) == lido
+
+
+@pytest.mark.parametrize(
+    "valor",
+    [1.5, 2.0, 0.0, float("nan"), float("inf"), [1.5], {"a": 1.5}, {"a": [{"b": 0.1}]}],
+)
+def test_valor_json_rejeita_float_nativo(valor: object) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(ValorJson).validate_python(valor)
+
+
+@pytest.mark.parametrize("valor", [Decimal("NaN"), Decimal("Infinity"), {1: "a"}, object()])
+def test_valor_json_rejeita_nao_json(valor: object) -> None:
+    with pytest.raises(ValidationError):
+        TypeAdapter(ValorJson).validate_python(valor)
+
+
+def test_valor_json_dentro_de_modelo_pydantic_recusa_float() -> None:
+    class Carga(BaseModel):
+        dados: dict[str, ValorJson]
+
+    assert Carga(dados={"v": Decimal("1.5")}).dados == {"v": Decimal("1.5")}
+    with pytest.raises(ValidationError):
+        Carga(dados={"v": 1.5})

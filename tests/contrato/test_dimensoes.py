@@ -1,5 +1,7 @@
 """Contrato de ``smdhc_etl.domain.dimensoes`` com as tabelas de dimensão do DDL."""
 
+from decimal import Decimal
+
 import pytest
 from apoio.ddl_catalogo import Catalogo, Tabela, carregar_catalogo
 from pydantic import ValidationError
@@ -149,7 +151,7 @@ def test_chave_natural_aninhada_serve_de_chave_de_dicionario() -> None:
 def test_chave_natural_e_imutavel_e_nao_aceita_coercao() -> None:
     chave = _orgao(2026, "01", "08")
     with pytest.raises(ValidationError):
-        chave.dimensao = Dimensao.EMPRESA
+        chave.dimensao = Dimensao.EMPRESA  # type: ignore[misc]  # modelo congelado
     with pytest.raises(ValidationError):
         ChaveNatural(dimensao=Dimensao.EMPRESA, valores=(2026, 1.5))  # type: ignore[arg-type]
     with pytest.raises(ValidationError):
@@ -173,3 +175,20 @@ def test_membro_dimensao_exige_inferido_e_aceita_chave_natural_nos_atributos() -
     pai = ChaveNatural(dimensao=Dimensao.EMPRESA, valores=(2026, "01"))
     membro = MembroDimensao(chave=chave, atributos={"sk_empresa": pai}, inferido=False)
     assert membro.atributos["sk_empresa"] == pai
+
+
+def test_membro_dimensao_atributos_aceitam_valor_json_com_decimal_e_recusam_float() -> None:
+    chave = _orgao(2026, "01", "08")
+    atributos = {
+        "valor": Decimal("1.50"),
+        "n": 2,
+        "ativo": True,
+        "sigla": "SMDHC",
+        "vazio": None,
+        "lista": [Decimal("0.10"), {"a": [None]}],
+    }
+    membro = MembroDimensao(chave=chave, atributos=atributos, inferido=False)
+    assert membro.atributos == atributos
+    for invalido in (1.5, 2.0, [1.5], {"a": {"b": 0.1}}):
+        with pytest.raises(ValidationError):
+            MembroDimensao(chave=chave, atributos={"x": invalido}, inferido=False)

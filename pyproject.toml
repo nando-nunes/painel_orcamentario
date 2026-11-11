@@ -50,6 +50,7 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "DTZ", "RUF"]
 python_version = "3.12"
 strict = true
 plugins = ["pydantic.mypy"]
+mypy_path = ["src", "tests"]
 
 [tool.importlinter]
 root_package = "smdhc_etl"

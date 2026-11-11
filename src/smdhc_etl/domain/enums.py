@@ -129,9 +129,23 @@ class TipoNaturezaCredor(StrEnum):
 class CategoriaErro(StrEnum):
     """Categoria de um registro rejeitado (``erro_registro_carga.categoria_erro``).
 
-    Lacuna: a coluna é ``VARCHAR(40)`` sem ``CHECK`` e o DDL não menciona nenhum valor, nem em
-    comentário. Por isso o enum fica sem membros até o DDL (ou uma decisão explícita do projeto)
-    definir a lista.
+    A coluna é ``VARCHAR(40)`` e **não tem ``CHECK`` no DDL** (nem comentário com valores): a lista
+    abaixo é uma decisão do projeto, e o banco aceita qualquer texto de até 40 caracteres. Se o DDL
+    ganhar uma constraint, este enum deve ser alinhado a ela.
+
+    - ``VALIDACAO_SCHEMA``: o registro não tem a forma esperada (campo ausente ou de tipo errado).
+    - ``NORMALIZACAO_VALOR``: um valor não pôde ser convertido (data, valor monetário, código).
+    - ``CHAVE_NATURAL_INVALIDA``: a chave natural não pôde ser montada ou é inválida.
+    - ``INTEGRIDADE_REFERENCIAL``: o registro referencia um membro que não existe.
+    - ``REQUISICAO_SOF``: a requisição à API-SOF falhou ou a resposta é inutilizável.
+    - ``REGRA_NEGOCIO``: o registro viola uma regra de negócio do projeto.
 
     Origem: ``erro_registro_carga.categoria_erro`` (sem constraint).
     """
+
+    VALIDACAO_SCHEMA = "VALIDACAO_SCHEMA"
+    NORMALIZACAO_VALOR = "NORMALIZACAO_VALOR"
+    CHAVE_NATURAL_INVALIDA = "CHAVE_NATURAL_INVALIDA"
+    INTEGRIDADE_REFERENCIAL = "INTEGRIDADE_REFERENCIAL"
+    REQUISICAO_SOF = "REQUISICAO_SOF"
+    REGRA_NEGOCIO = "REGRA_NEGOCIO"

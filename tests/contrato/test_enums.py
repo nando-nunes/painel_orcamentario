@@ -2,7 +2,7 @@
 
 Cada enum deve ter os mesmos valores, na mesma ordem, da lista da constraint indicada na sua
 docstring. As exceções são ``OrigemDado`` (linhas de ``d_origem_dado``) e ``CategoriaErro`` (sem
-``CHECK`` e sem membros).
+``CHECK``: os membros são uma decisão do projeto).
 """
 
 from enum import StrEnum
@@ -95,9 +95,23 @@ def test_origem_dado_coluna_de_carga_nao_tem_check_in(catalogo: Catalogo) -> Non
     )
 
 
-def test_categoria_erro_continua_sem_membros() -> None:
-    """Se o DDL ganhar valores para a categoria, este teste obriga a atualizar o enum."""
-    assert list(CategoriaErro) == []
+def test_categoria_erro_tem_os_seis_membros_do_projeto() -> None:
+    """A lista é decisão do projeto, na ordem do plano; o nome repete o valor."""
+    esperado = (
+        "VALIDACAO_SCHEMA",
+        "NORMALIZACAO_VALOR",
+        "CHAVE_NATURAL_INVALIDA",
+        "INTEGRIDADE_REFERENCIAL",
+        "REQUISICAO_SOF",
+        "REGRA_NEGOCIO",
+    )
+    assert tuple(membro.value for membro in CategoriaErro) == esperado
+    assert tuple(membro.name for membro in CategoriaErro) == esperado
+
+
+def test_categoria_erro_cabe_em_varchar_40(catalogo: Catalogo) -> None:
+    limite = int(catalogo.tabela("erro_registro_carga").coluna("categoria_erro").tipo[8:-1])
+    assert all(len(membro.value) <= limite for membro in CategoriaErro)
 
 
 def test_categoria_erro_continua_sem_check_no_ddl(catalogo: Catalogo) -> None:

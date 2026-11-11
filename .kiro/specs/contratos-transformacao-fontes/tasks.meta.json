@@ -1,0 +1,189 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "5.1 Fechar as 3 decisões pendentes em `domain` e `config` e atualizar os testes de contrato correspondentes": [
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794326641119
+      },
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327028279
+      }
+    ],
+    "5.2 Implementar os stubs e docstrings em `src/smdhc_etl/utils/{hashes,parsers,emendas}.py`": [
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327036984
+      },
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327576182
+      }
+    ],
+    "5.3 Implementar os testes de especificação em `tests/especificacao/{test_hashes,test_parsers,test_emendas}.py`": [
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327579547
+      },
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327796311
+      }
+    ],
+    "5.4 Verificação da Task 5": [
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794327800727
+      },
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794328036815
+      }
+    ],
+    "5. Fechamento das decisões em aberto (Tasks 3/4) e contratos de utilitários (`utils/`)": [
+      {
+        "executionId": "ac56bc12-14e8-49df-8a12-9eed63765abb",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794328037766
+      }
+    ],
+    "6.1 Implementar `src/smdhc_etl/extractors/base.py` e `sof_api_modelos.py`": [
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794331947311
+      },
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332425896
+      }
+    ],
+    "6.2 Implementar `sof_api.py` e `painel_json.py` (construtores reais, métodos stub)": [
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332433260
+      },
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332601203
+      }
+    ],
+    "6.3 Criar os testes em `tests/contrato/` e `tests/especificacao/`": [
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332608003
+      },
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332970290
+      }
+    ],
+    "6. Camada de fontes (`extractors/`)": [
+      {
+        "executionId": "9f9bf393-3603-46b2-8f90-9aaf18512d63",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794332971268
+      }
+    ],
+    "7.1 Implementar `transformers/base.py`, `registros_painel.py` e `registros_sof.py`": [
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794333584056
+      },
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794334838084
+      }
+    ],
+    "7.2 Criar `tests/fixtures/painel/*.json`": [
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794334841847
+      },
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794335409710
+      }
+    ],
+    "7.3 Criar `tests/contrato/test_registros_painel.py` e testes de `registros_sof`": [
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794335414049
+      },
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794335857150
+      }
+    ],
+    "7. Registros de origem (`transformers/` e fixtures)": [
+      {
+        "executionId": "c316b61d-f204-461f-bebd-77ba796d4d0d",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794335857974
+      }
+    ],
+    "8.1 Implementar `transformers/facts.py`": [
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794336211887
+      },
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794337778394
+      }
+    ],
+    "8.2 Implementar `transformers/dimensions.py` e `TRANSFORMADORES`": [
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794337783140
+      },
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794339690014
+      }
+    ],
+    "8.3 Criar `tests/contrato/test_fatos.py` e testes dos transformadores": [
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794339695298
+      },
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794341201992
+      }
+    ],
+    "8. Saída da transformação": [
+      {
+        "executionId": "1f457ed6-98ca-414a-920f-79933ac51072",
+        "chatSessionId": "sess_5218022a-4f44-4ab7-9327-ebcfff984d36",
+        "timestamp": 1794341202897
+      }
+    ]
+  }
+}

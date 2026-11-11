@@ -32,9 +32,9 @@ Decisões que o DDL ou o plano não fixam
   ``id_carga`` ficam de fora: o transformador, que produz o rejeitado, não conhece esses ids, e o
   repositório os preenche ao gravar (``inserir_rejeitados(id_carga=..., id_requisicao=...)``).
   ``criado_em``, ``status_correcao`` (default ``PENDENTE``), ``corrigido_em`` e
-  ``id_carga_reprocessamento`` pertencem ao banco e ao fluxo de correção. A categoria é ``str``
-  porque ``CategoriaErro`` não tem membros (o DDL não define valores); o tamanho máximo é o de
-  ``VARCHAR(40)``. Embora a coluna aceite ``NULL``, o DTO a exige: toda rejeição tem categoria.
+  ``id_carga_reprocessamento`` pertencem ao banco e ao fluxo de correção. A categoria é
+  ``CategoriaErro``; embora a coluna ``VARCHAR(40)`` não tenha ``CHECK`` e aceite ``NULL``, o DTO
+  exige uma categoria do vocabulário do projeto para toda rejeição.
 - **Contagens**: os cinco contadores de ``controle_carga`` (``chk_carga_contagens``), limitados ao
   máximo de ``BIGINT``.
 - **Contexto de carga**: a origem tem de ser a do endpoint (``validar_origem_requisicao`` rejeita
@@ -46,8 +46,9 @@ Decisões que o DDL ou o plano não fixam
   traz ``codLiquidacao``, ``anoLiquidacao``, ``datMovimento`` e ``valTransacao`` nos itens, e o
   transformador monta a chave do empenho com os parâmetros.
 
-Limite conhecido: ``JsonValue`` do pydantic não aceita ``Decimal``. Os campos ``payload``,
-``registros`` e ``dados_rejeitados`` só aceitam o que ``json.loads`` produz sem ``parse_float``.
+Valores JSON: ``payload``, ``registros`` e ``dados_rejeitados`` usam ``ValorJson``, que aceita o
+que ``json.loads(..., parse_float=Decimal)`` produz (``Decimal`` no lugar de ``float``) e recusa
+``float`` nativo.
 """
 
 from __future__ import annotations
@@ -64,20 +65,20 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    JsonValue,
     field_validator,
     model_validator,
 )
 
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import (
+    CategoriaErro,
     FinalidadeRequisicao,
     MetodoRequisicao,
     OrigemDado,
     StatusCarga,
     StatusSof,
 )
-from smdhc_etl.domain.tipos import Competencia
+from smdhc_etl.domain.tipos import Competencia, ValorJson
 
 _BIGINT_MAX: Final = 2**63 - 1
 
@@ -87,6 +88,8 @@ _IdBanco = Annotated[int, Field(strict=True, gt=0, le=_BIGINT_MAX)]
 _Contador = Annotated[int, Field(strict=True, ge=0, le=_BIGINT_MAX)]
 """Contador ``BIGINT NOT NULL`` com ``CHECK (... >= 0)``."""
 
+_CodEmpresa = Annotated[str, Field(strict=True, pattern=r"^[0-9]{1,2}$")]
+"""Código de empresa com 1 a 2 dígitos (``"1"``, ``"01"``, ``"08"``)."""
 _CHAVES_PROIBIDAS: Final = ("numpagina",)
 _FRAGMENTOS_CREDENCIAL: Final = (
     "token",
@@ -171,8 +174,8 @@ class PaginaBruta(BaseModel):
     status_sof: StatusSof
     mensagem_sof: str | None
     qtd_paginas: int | None = Field(ge=0, le=2**31 - 1)
-    payload: dict[str, JsonValue] | list[JsonValue] | None
-    registros: list[dict[str, JsonValue]]
+    payload: dict[str, ValorJson] | list[ValorJson] | None
+    registros: list[dict[str, ValorJson]]
     iniciado_em: AwareDatetime
     finalizado_em: AwareDatetime
 
@@ -228,16 +231,17 @@ class RegistroRejeitado(BaseModel):
     - ``chave_registro``: identificação do registro na origem, quando houver.
     - ``dados_rejeitados``: o registro como veio.
     - ``motivo_erro``: texto da causa, não vazio.
-    - ``categoria_erro``: ``VARCHAR(40)``; ``str`` porque ``CategoriaErro`` está sem membros.
+    - ``categoria_erro``: ``VARCHAR(40)``; ``CategoriaErro`` do vocabulário do projeto. A coluna
+      não tem ``CHECK``, mas o DTO restringe os valores aos membros do enum.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
     tabela_destino: str = Field(min_length=1, max_length=120)
     chave_registro: str | None = None
-    dados_rejeitados: dict[str, JsonValue]
+    dados_rejeitados: dict[str, ValorJson]
     motivo_erro: str = Field(min_length=1)
-    categoria_erro: str = Field(min_length=1, max_length=40)
+    categoria_erro: CategoriaErro
 
 
 class ContextoCarga(BaseModel):
@@ -311,6 +315,9 @@ class ContextoTransformacao(BaseModel):
     - ``competencia``: ``None`` quando o endpoint não tem competência.
     - ``data_extracao``: data da extração do JSON do PAINEL, de onde vem a competência.
     - ``parametros``: parâmetros da requisição (vazio por padrão).
+    - ``cod_empresa_escopo``: empresa do escopo da carga (``SMDHC_ESCOPO_EMPRESA``, 1 a 2 dígitos,
+      ``"01"`` por padrão). Os transformadores usam essa empresa quando a fonte não traz uma; eles
+      não leem a configuração.
     """
 
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -319,4 +326,5 @@ class ContextoTransformacao(BaseModel):
     endpoint: Endpoint
     competencia: Competencia | None
     data_extracao: date | None = None
+    cod_empresa_escopo: _CodEmpresa = "01"
     parametros: Mapping[str, str] = Field(default_factory=dict)

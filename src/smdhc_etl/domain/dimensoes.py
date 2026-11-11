@@ -35,7 +35,9 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict
+
+from smdhc_etl.domain.tipos import ValorJson
 
 
 class Dimensao(StrEnum):
@@ -107,7 +109,7 @@ class MembroDimensao(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     chave: ChaveNatural
-    atributos: dict[str, JsonValue | ChaveNatural]
+    atributos: dict[str, ValorJson | ChaveNatural]
     inferido: bool
 
 

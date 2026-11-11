@@ -1,8 +1,9 @@
 """Tipos anotados do domínio.
 
 ``ValorMonetario`` (Decimal estrito, 18 dígitos e 2 casas, sem NaN nem Infinity), ``HashSha512``,
-códigos de negócio como texto (``LARGURA_CODIGO`` e os padrões de fonte de recurso, conta e item
-de despesa copiados do DDL), ``Competencia``, ``MEMBRO_DESCONHECIDO`` e ``TEXTO_NAO_INFORMADO``.
+``ValorJson`` (valor JSON recursivo que aceita ``Decimal`` e recusa ``float``), códigos de negócio
+como texto (``LARGURA_CODIGO`` e os padrões de fonte de recurso, conta e item de despesa copiados
+do DDL), ``Competencia``, ``MEMBRO_DESCONHECIDO`` e ``TEXTO_NAO_INFORMADO``.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Annotated, Final
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, Strict, StringConstraints
 
 ValorMonetario = Annotated[
     Decimal,
@@ -27,6 +28,28 @@ Rejeita ``float``, ``str``, mais de 2 casas, mais de 18 dígitos, NaN e Infinity
 
 HashSha512 = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9a-f]{128}$")]
 """Resumo SHA-512 em hexadecimal minúsculo (domínio ``dw_smdhc.hash_sha512``)."""
+
+type ValorJson = (
+    Annotated[str, Strict()]
+    | Annotated[int, Strict()]
+    | Annotated[Decimal, Strict()]
+    | Annotated[bool, Strict()]
+    | list[ValorJson]
+    | dict[str, ValorJson]
+    | None
+)
+"""Valor JSON recursivo: ``str``, ``int``, ``Decimal``, ``bool``, ``None``, listas e dicts.
+
+Os JSONs da API-SOF e do PAINEL são lidos com ``json.loads(..., parse_float=Decimal)``, então todo
+número fracionário chega como ``Decimal``. Por isso o tipo aceita ``Decimal`` e **recusa ``float``**
+nativo (``1.5`` e ``2.0`` são rejeitados), o que evita perder precisão em valores monetários. É o
+lugar do ``JsonValue`` do pydantic, que não aceita ``Decimal`` e aceita ``float``.
+
+Declarado com ``type`` (PEP 695) porque o pydantic não resolve um ``TypeAlias`` implícito e
+recursivo (``RecursionError``). Cada membro escalar é estrito: um ``Strict()`` sobre a união inteira
+não é aplicável, e sem ele o pydantic converteria ``float`` em ``int`` ou ``Decimal``. Chaves de
+dict são ``str``. O ``Decimal`` com NaN ou Infinity é rejeitado.
+"""
 
 MEMBRO_DESCONHECIDO: Final = -1
 """Chave substituta do membro "desconhecido" que cada dimensão tem no DDL."""
