@@ -3,12 +3,12 @@
 Faz commit quando não há exceção e rollback quando há.
 
 ``UnidadeDeTrabalho`` é o contrato usado por ``audit`` e pelos pipelines.
-``UnidadeDeTrabalhoPsycopg`` é a implementação sobre o pool de escrita; nesta fase a entrada e a
-saída do contexto são stubs.
+``UnidadeDeTrabalhoPsycopg`` é a implementação sobre o pool de escrita.
 """
 
 from __future__ import annotations
 
+import contextlib
 from typing import Any, Protocol, Self
 
 from psycopg import Connection
@@ -156,9 +156,7 @@ class UnidadeDeTrabalhoPsycopg:
         self._dimensoes = None
         self._fatos = None
         if conexao is None:
-            raise ErroIntegridadeInterna(
-                "UnidadeDeTrabalho.__exit__ chamado fora do bloco 'with'."
-            )
+            raise ErroIntegridadeInterna("UnidadeDeTrabalho.__exit__ chamado fora do bloco 'with'.")
 
         houve_excecao = bool(exc and exc[0] is not None)
         try:
@@ -166,10 +164,8 @@ class UnidadeDeTrabalhoPsycopg:
                 try:
                     conexao.commit()
                 except BaseException:
-                    try:
+                    with contextlib.suppress(BaseException):
                         conexao.rollback()
-                    except BaseException:
-                        pass
                     raise
             else:
                 conexao.rollback()

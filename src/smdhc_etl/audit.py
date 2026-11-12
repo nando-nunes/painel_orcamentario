@@ -381,8 +381,7 @@ def _montar_mensagem_finalizacao(
         StatusSof.ERRO_SOF, 0
     )
     return (
-        f"carga parcial: {paginas_erro} página(s) com erro, "
-        f"{qtd_rejeitados} linha(s) rejeitada(s)"
+        f"carga parcial: {paginas_erro} página(s) com erro, {qtd_rejeitados} linha(s) rejeitada(s)"
     )
 
 
@@ -425,7 +424,8 @@ class GerenciadorAuditoria:
         acumulado = self._abertas.get(contexto.id_carga)
         if acumulado is None or acumulado.contexto != contexto:
             raise ErroIntegridadeInterna(
-                f"A carga {contexto.id_carga} não está aberta nesta instância de GerenciadorAuditoria."
+                f"A carga {contexto.id_carga} não está aberta "
+                "nesta instância de GerenciadorAuditoria."
             )
         return acumulado
 

@@ -23,9 +23,7 @@ def _validar_view(view: EspecView) -> None:
     if not isinstance(view, EspecView):
         raise ErroIntegridadeInterna("view deve ser uma instância de EspecView.")
     if view.tabela_sa.schema != SCHEMA_API:
-        raise ErroIntegridadeInterna(
-            f"A view {view.nome!r} não pertence ao schema {SCHEMA_API!r}."
-        )
+        raise ErroIntegridadeInterna(f"A view {view.nome!r} não pertence ao schema {SCHEMA_API!r}.")
 
 
 def _validar_filtros(view: EspecView, filtros: Mapping[str, Any]) -> None:
@@ -140,11 +138,7 @@ class RepositorioLeituraPsycopg:
         _validar_view(view)
         if isinstance(limite, bool) or not isinstance(limite, int) or limite <= 0:
             raise ErroIntegridadeInterna(f"limite deve ser um inteiro > 0 (recebido: {limite!r}).")
-        if (
-            isinstance(deslocamento, bool)
-            or not isinstance(deslocamento, int)
-            or deslocamento < 0
-        ):
+        if isinstance(deslocamento, bool) or not isinstance(deslocamento, int) or deslocamento < 0:
             raise ErroIntegridadeInterna(
                 f"deslocamento deve ser um inteiro >= 0 (recebido: {deslocamento!r})."
             )

@@ -35,6 +35,7 @@ from smdhc_etl.db.uow import UnidadeDeTrabalho
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import FinalidadeRequisicao, MetodoRequisicao, OrigemDado
 from smdhc_etl.domain.tipos import Competencia
+from smdhc_etl.errors import ErroIntegridadeInterna
 from smdhc_etl.extractors.base import Extrator
 from smdhc_etl.pipelines.base import PedidoCarga, Pipeline, PipelineBase
 from smdhc_etl.pipelines.catalogos import PipelineCatalogos
@@ -573,26 +574,26 @@ def test_construir_o_gerenciador_nao_chama_a_fabrica() -> None:
     assert chamadas == []
 
 
-def test_metodos_de_io_do_gerenciador_sao_stubs_que_nao_tocam_na_fabrica() -> None:
-    """``NotImplementedError`` (e não o ``AssertionError`` da fábrica) prova que nada foi aberto."""
+def test_validacoes_do_gerenciador_falham_antes_de_tocar_na_fabrica() -> None:
+    """``ErroIntegridadeInterna`` (e não o ``AssertionError`` da fábrica) prova que nada abriu."""
     gerenciador = _gerenciador()
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ErroIntegridadeInterna):
         gerenciador.abrir(
-            origem=OrigemDado.SOF_API,
+            origem=OrigemDado.PAINEL,
             endpoint=Endpoint.EMPENHOS,
             competencia=Competencia(ano=2026, mes=3),
             tipo=_QUALQUER,
             janela=None,
             parametros={},
         )
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ErroIntegridadeInterna):
         gerenciador.registrar_pagina(_QUALQUER, _QUALQUER)
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ErroIntegridadeInterna):
         gerenciador.registrar_rejeitados(_QUALQUER, _QUALQUER, [])
-    with pytest.raises(NotImplementedError):
+    with pytest.raises(ErroIntegridadeInterna):
         gerenciador.finalizar(_QUALQUER)
-    with pytest.raises(NotImplementedError):
-        gerenciador.encerrar_orfas(idade_maxima=timedelta(hours=6))
+    with pytest.raises(ErroIntegridadeInterna):
+        gerenciador.encerrar_orfas(idade_maxima=timedelta(0))
 
 
 def test_repr_do_gerenciador_mostra_so_a_quantidade_de_cargas_abertas() -> None:

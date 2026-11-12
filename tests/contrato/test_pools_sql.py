@@ -17,12 +17,13 @@ import os
 import re
 import socket
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import MappingProxyType
 from typing import Any
 from unittest.mock import MagicMock
 
+import psycopg
 import pytest
 from psycopg import Connection
 from sqlalchemy import insert, select
@@ -37,14 +38,28 @@ from smdhc_etl.db.schema_api import VIEWS_API
 from smdhc_etl.db.schema_dw import TABELAS
 from smdhc_etl.db.sql import compilar
 from smdhc_etl.db.uow import UnidadeDeTrabalho, UnidadeDeTrabalhoPsycopg
-from smdhc_etl.domain.enums import OrigemDado, StatusCarga, TipoCarga
-from smdhc_etl.domain.modelos import ContagensCarga
+from smdhc_etl.domain.catalogo import Endpoint
+from smdhc_etl.domain.dimensoes import ChaveNatural, Dimensao, MembroDimensao
+from smdhc_etl.domain.enums import (
+    CategoriaErro,
+    MetodoRequisicao,
+    OrigemDado,
+    StatusCarga,
+    StatusSof,
+    TipoCarga,
+)
+from smdhc_etl.domain.modelos import (
+    ContagensCarga,
+    PaginaBruta,
+    PedidoExtracao,
+    RegistroRejeitado,
+)
+from smdhc_etl.domain.tipos import HashSha512
 from smdhc_etl.errors import ErroConfiguracao, ErroIntegridadeInterna
+from smdhc_etl.utils.hashes import hash_registro
 
 SENHA_ESCRITA = "senha-fake-escrita"
 SENHA_LEITURA = "senha-fake-leitura"
-_QUALQUER: Any = None
-"""Argumento que os stubs nunca leem: eles levantam ``NotImplementedError`` antes de usá-lo."""
 
 
 @pytest.fixture(autouse=True)
@@ -317,54 +332,250 @@ def test_classes_psycopg_satisfazem_os_protocols(
     assert _como_uow(uow) is uow
 
 
-# --- Stubs de I/O ---------------------------------------------------------------------------
+# --- Repositórios (comportamento sobre cursor/pool simulados) -------------------------------
 
 
-def test_repositorio_carga_stubs_levantam_not_implemented(conexao: Connection[Any]) -> None:
-    repositorio = RepositorioCargaPsycopg(conexao)
-    with pytest.raises(NotImplementedError):
-        repositorio.inserir_carga(
-            codigo_execucao="exec-1",
-            origem=OrigemDado.SOF_API,
-            tipo=TipoCarga.SNAPSHOT,
-            janela=(date(2026, 1, 1), date(2026, 1, 31)),
-            parametros={},
+def _conexao_com_cursor() -> tuple[MagicMock, MagicMock]:
+    conn = MagicMock(spec=Connection)
+    cur = MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cur
+    return conn, cur
+
+
+def test_repositorio_carga_executa_ciclo_completo_sobre_cursor() -> None:
+    conn, cur = _conexao_com_cursor()
+    cur.fetchone.side_effect = [(10,), (20,), (30,)]
+    cur.rowcount = 1
+    repositorio = RepositorioCargaPsycopg(conn)
+
+    id_carga = repositorio.inserir_carga(
+        codigo_execucao="SOF_API:empenhos:2026-03:a1b2c3d4",
+        origem=OrigemDado.SOF_API,
+        tipo=TipoCarga.SNAPSHOT,
+        janela=(date(2026, 3, 1), date(2026, 3, 31)),
+        parametros={"anoEmpenho": "2026", "mesEmpenho": "3"},
+    )
+    assert id_carga == 10
+
+    pagina = PaginaBruta(
+        pedido=PedidoExtracao(
+            endpoint=Endpoint.EMPENHOS,
+            parametros={"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "01"},
+        ),
+        num_pagina=1,
+        metodo=MetodoRequisicao.GET,
+        url_sem_credencial="https://sof.exemplo.invalid/v4/empenhos",
+        http_status=200,
+        status_sof=StatusSof.OK,
+        mensagem_sof=None,
+        qtd_paginas=1,
+        payload={"metadados": {"qtdPaginas": 1}, "lstEmpenhos": [{"nrEmpenho": 1}]},
+        registros=[{"nrEmpenho": 1}],
+        iniciado_em=datetime(2026, 3, 31, 12, 0, tzinfo=UTC),
+        finalizado_em=datetime(2026, 3, 31, 12, 1, tzinfo=UTC),
+    )
+    id_req = repositorio.inserir_requisicao(
+        id_carga=10,
+        pagina=pagina,
+        hash_parametros=HashSha512("a" * 128),
+    )
+    assert id_req == 20
+
+    sk_stg = repositorio.inserir_payload(
+        id_carga=10,
+        id_requisicao=20,
+        payload={"lstEmpenhos": []},
+        hash_payload=HashSha512("b" * 128),
+    )
+    assert sk_stg == 30
+
+    assert repositorio.inserir_rejeitados(id_carga=10, id_requisicao=20, rejeitados=[]) == 0
+    rejeitado = RegistroRejeitado(
+        tabela_destino="f_empenho_snapshot_mensal",
+        chave_registro="1",
+        dados_rejeitados={"nrEmpenho": 1},
+        motivo_erro="valor inválido",
+        categoria_erro=CategoriaErro.NORMALIZACAO_VALOR,
+    )
+    assert (
+        repositorio.inserir_rejeitados(id_carga=10, id_requisicao=20, rejeitados=[rejeitado]) == 1
+    )
+    cur.executemany.assert_called_once()
+
+    repositorio.atualizar_status(
+        id_carga=10,
+        status=StatusCarga.SUCESSO,
+        contagens=ContagensCarga(qtd_requisicoes=1, qtd_linhas_lidas=1),
+        mensagem_erro=None,
+    )
+    cur.rowcount = 2
+    assert (
+        repositorio.encerrar_orfas(
+            iniciadas_antes_de=datetime(2026, 3, 31, 6, 0, tzinfo=UTC),
+            mensagem_erro="carga interrompida: encerrada como órfã",
         )
-    with pytest.raises(NotImplementedError):
-        repositorio.inserir_requisicao(id_carga=1, pagina=_QUALQUER, hash_parametros=_QUALQUER)
-    with pytest.raises(NotImplementedError):
-        repositorio.inserir_payload(id_carga=1, id_requisicao=1, payload={}, hash_payload=_QUALQUER)
-    with pytest.raises(NotImplementedError):
-        repositorio.inserir_rejeitados(id_carga=1, id_requisicao=1, rejeitados=[])
-    with pytest.raises(NotImplementedError):
+        == 2
+    )
+
+    with pytest.raises(ErroIntegridadeInterna):
+        repositorio.inserir_payload(
+            id_carga=10,
+            id_requisicao=20,
+            payload="invalido",
+            hash_payload=HashSha512("b" * 128),
+        )
+    with pytest.raises(ErroIntegridadeInterna):
         repositorio.atualizar_status(
-            id_carga=1,
-            status=StatusCarga.SUCESSO,
+            id_carga=10,
+            status=StatusCarga.EM_ANDAMENTO,
             contagens=ContagensCarga(),
             mensagem_erro=None,
         )
 
 
-def test_repositorio_dimensoes_resolver_levanta_not_implemented(conexao: Connection[Any]) -> None:
-    with pytest.raises(NotImplementedError):
-        RepositorioDimensoesPsycopg(conexao).resolver([], id_carga=1)
+def test_repositorio_dimensoes_resolve_pais_recursivos_e_valida_ano_e_scd2() -> None:
+    conn, cur = _conexao_com_cursor()
+    repositorio = RepositorioDimensoesPsycopg(conn)
+    assert repositorio.resolver([], id_carga=1) == {}
+
+    chave_emp_2024 = ChaveNatural(dimensao=Dimensao.EMPRESA, valores=(2024, "01"))
+    chave_empenho_2024 = ChaveNatural(
+        dimensao=Dimensao.EMPENHO,
+        valores=(2024, chave_emp_2024, 100),
+    )
+    cur.fetchall.side_effect = [
+        [(501, 2024, "01")],
+        [(901, 2024, 501, 100)],
+    ]
+    resolvidos = repositorio.resolver(
+        [MembroDimensao(chave=chave_empenho_2024, atributos={}, inferido=True)],
+        id_carga=1,
+    )
+    assert resolvidos == {chave_emp_2024: 501, chave_empenho_2024: 901}
+
+    # Violação de ano entre filho (2026) e pai aninhado (2024) falha antes do SQL
+    chave_orgao_ano_divergente = ChaveNatural(
+        dimensao=Dimensao.ORGAO,
+        valores=(2026, chave_emp_2024, "08"),
+    )
+    with pytest.raises(ErroIntegridadeInterna, match="validar_ano_referencias"):
+        repositorio.resolver(
+            [MembroDimensao(chave=chave_orgao_ano_divergente, atributos={}, inferido=True)],
+            id_carga=1,
+        )
+
+    # Referência em atributos sem membro declarado falha antes do SQL
+    chave_compromisso = ChaveNatural(
+        dimensao=Dimensao.COMPROMISSO_PAGAR,
+        valores=("2024|01|999|1||",),
+    )
+    chave_empenho_ausente = ChaveNatural(
+        dimensao=Dimensao.EMPENHO,
+        valores=(2024, chave_emp_2024, 999),
+    )
+    with pytest.raises(ErroIntegridadeInterna, match="não consta dos membros"):
+        repositorio.resolver(
+            [
+                MembroDimensao(
+                    chave=chave_compromisso,
+                    atributos={"sk_empenho": chave_empenho_ausente},
+                    inferido=False,
+                )
+            ],
+            id_carga=1,
+        )
+
+    # SCD2 (d_credor): fecha versão ativa quando hash_atributos muda e abre versao + 1
+    chave_credor = ChaveNatural(dimensao=Dimensao.CREDOR, valores=("12345678000195",))
+    hash_antigo = str(
+        hash_registro(
+            {
+                "cod_idt_credor_sof": None,
+                "txt_razao_social": "Razão Antiga",
+                "txt_nome_fantasia": None,
+                "txt_tipo_natureza": "J",
+            }
+        )
+    )
+    cur.fetchall.side_effect = [[(70, 1, hash_antigo, "12345678000195")]]
+    cur.fetchone.side_effect = [(71,)]
+    resolvidos_scd2 = repositorio.resolver(
+        [
+            MembroDimensao(
+                chave=chave_credor,
+                atributos={"txt_razao_social": "Razão Nova", "txt_tipo_natureza": "J"},
+                inferido=False,
+            )
+        ],
+        id_carga=2,
+    )
+    assert resolvidos_scd2 == {chave_credor: 71}
 
 
-def test_repositorio_fatos_inserir_levanta_not_implemented(conexao: Connection[Any]) -> None:
-    with pytest.raises(NotImplementedError):
-        RepositorioFatosPsycopg(conexao).inserir("f_liquidacao", [])
+def test_repositorio_fatos_inserir_copy_e_valor_sk_ausente() -> None:
+    conn, cur = _conexao_com_cursor()
+    copia = MagicMock()
+    cur.copy.return_value.__enter__.return_value = copia
+    repositorio = RepositorioFatosPsycopg(conn)
+
+    assert repositorio.inserir("f_liquidacao", []) == 0
+    gravadas = repositorio.inserir(
+        "f_liquidacao",
+        [
+            {
+                "id_carga": 1,
+                "id_requisicao": 2,
+                "cod_origem_dado": "PAINEL",
+                "sk_empenho": None,
+                "sk_credor": None,
+                "ordinal_registro": 1,
+                "cod_liquidacao": 1001,
+                "ano_liquidacao": 2026,
+                "hash_registro": "0" * 128,
+            }
+        ],
+    )
+    assert gravadas == 1
+    copia.write_row.assert_called_once()
+    tupla_enviada = copia.write_row.call_args.args[0]
+    assert -1 in tupla_enviada  # sk_empenho None -> -1 (MEMBRO_DESCONHECIDO)
+
+    with pytest.raises(ErroIntegridadeInterna, match="Tabela inexistente"):
+        repositorio.inserir("f_inexistente", [])
+    with pytest.raises(ErroIntegridadeInterna, match="Chave obrigatória"):
+        repositorio.inserir(
+            "f_reserva_snapshot",
+            [{"id_carga": 1, "sk_reserva": None}],
+        )
 
 
-def test_repositorio_leitura_stubs_levantam_not_implemented(pool_leitura: PoolConexoes) -> None:
-    repositorio = RepositorioLeituraPsycopg(pool_leitura)
+def test_repositorio_leitura_listar_contar_e_verificar_conexao(pool_leitura: PoolConexoes) -> None:
+    pool_mock = MagicMock(spec=PoolConexoes)
+    conn, cur = _conexao_com_cursor()
+    pool_mock.getconn.return_value = conn
+    repositorio = RepositorioLeituraPsycopg(pool_mock)
     view = VIEWS_API["vw_dotacao_atual"]
-    with pytest.raises(NotImplementedError):
-        repositorio.listar(view, {}, [], 10, 0)
-    with pytest.raises(NotImplementedError):
-        repositorio.contar(view, {})
-    with pytest.raises(NotImplementedError):
-        repositorio.verificar_conexao()
-    assert pool_leitura.closed is True  # nada abriu o pool
+
+    cur.fetchall.return_value = [tuple(range(len(view.colunas)))]
+    linhas = repositorio.listar(view, {"cod_orgao": "08"}, ["cod_orgao"], 10, 0)
+    assert len(linhas) == 1
+    assert linhas[0]["cod_orgao"] == view.colunas.index("cod_orgao")
+    conn.rollback.assert_called()
+    pool_mock.putconn.assert_called_with(conn)
+
+    cur.fetchone.return_value = (42,)
+    assert repositorio.contar(view, {"cod_orgao": "08"}) == 42
+
+    cur.fetchone.return_value = (1,)
+    repositorio.verificar_conexao()
+
+    with pytest.raises(ErroIntegridadeInterna):
+        repositorio.listar(view, {"vl_orcado_ano": Decimal("1.00")}, [], 10, 0)
+    with pytest.raises(ErroIntegridadeInterna):
+        repositorio.listar(view, {}, ["coluna_inexistente"], 10, 0)
+    with pytest.raises(ErroIntegridadeInterna):
+        repositorio.listar(view, {}, [], 0, 0)
+    assert pool_leitura.closed is True
 
 
 def test_repr_dos_repositorios_nao_vaza_segredo(
@@ -414,13 +625,40 @@ def test_uow_construir_nao_abre_o_pool(pool_escrita: PoolConexoes) -> None:
     assert pool_escrita.closed is True
 
 
-def test_uow_enter_e_exit_sao_stubs(pool_escrita: PoolConexoes) -> None:
-    uow = UnidadeDeTrabalhoPsycopg(pool_escrita)
-    with pytest.raises(NotImplementedError), uow:
-        pytest.fail("o corpo do with não deve executar")
-    with pytest.raises(NotImplementedError):
+def test_uow_enter_e_exit_gerenciam_commit_rollback_e_putconn() -> None:
+    pool_mock = MagicMock(spec=PoolConexoes)
+    conn = MagicMock(spec=Connection)
+    pool_mock.getconn.return_value = conn
+    uow = UnidadeDeTrabalhoPsycopg(pool_mock)
+
+    with uow as ativa:
+        assert isinstance(ativa.carga, RepositorioCargaPsycopg)
+        assert isinstance(ativa.dimensoes, RepositorioDimensoesPsycopg)
+        assert isinstance(ativa.fatos, RepositorioFatosPsycopg)
+        with pytest.raises(ErroIntegridadeInterna, match="reentrada"):
+            uow.__enter__()
+
+    conn.commit.assert_called_once()
+    conn.rollback.assert_not_called()
+    pool_mock.putconn.assert_called_once_with(conn)
+
+    conn_erro = MagicMock(spec=Connection)
+    pool_mock.getconn.return_value = conn_erro
+    with pytest.raises(RuntimeError, match="falha"), uow:
+        raise RuntimeError("falha")
+    conn_erro.rollback.assert_called_once()
+    conn_erro.commit.assert_not_called()
+
+    # Falha no commit faz rollback e devolve conexão
+    conn_falha_commit = MagicMock(spec=Connection)
+    conn_falha_commit.commit.side_effect = psycopg.OperationalError("commit falhou")
+    pool_mock.getconn.return_value = conn_falha_commit
+    with pytest.raises(psycopg.OperationalError), uow:
+        pass
+    conn_falha_commit.rollback.assert_called_once()
+
+    with pytest.raises(ErroIntegridadeInterna):
         uow.__exit__(None, None, None)
-    assert pool_escrita.closed is True
 
 
 # --- Documentação do Ajuste 2 ---------------------------------------------------------------

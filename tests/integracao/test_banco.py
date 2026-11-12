@@ -19,6 +19,7 @@ from psycopg import Connection, errors, sql
 
 from smdhc_etl.db.schema_api import VIEWS_API
 from smdhc_etl.db.schema_dw import METADATA as METADATA_DW
+from smdhc_etl.db.schema_dw import METADATA_VIEWS as METADATA_VIEWS_DW
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.dimensoes import DIMENSOES
 from smdhc_etl.domain.tipos import MEMBRO_DESCONHECIDO
@@ -98,7 +99,10 @@ def test_schema_dw_e_schema_api_coincidem_com_information_schema(
         for tabela, coluna in cur.fetchall():
             colunas_dw_banco.setdefault(tabela, []).append(coluna)
 
-        for tabela_sa in METADATA_DW.tables.values():
+        todas_tabelas_dw = list(METADATA_DW.tables.values()) + list(
+            METADATA_VIEWS_DW.tables.values()
+        )
+        for tabela_sa in todas_tabelas_dw:
             nome_tabela = tabela_sa.name
             assert nome_tabela in colunas_dw_banco, f"Tabela/view ausente no banco: {nome_tabela}"
             esperadas = [c.name for c in tabela_sa.columns]
@@ -128,18 +132,19 @@ def test_cfg_endpoint_e_membros_menos_um_no_banco(
     with conexao_teste.cursor() as cur:
         cur.execute(
             """
-            SELECT cod_endpoint, cod_origem_dado, metodo_http
+            SELECT cod_endpoint, cod_origem_dado, caminho, paginado
             FROM dw_smdhc.cfg_endpoint
             ORDER BY cod_endpoint
             """
         )
         linhas = cur.fetchall()
-        assert len(linhas) == len(ESPECIFICACOES) == 31
-        for cod_endpoint, cod_origem, metodo_http in linhas:
+        assert len(linhas) == len(ESPECIFICACOES) == 33
+        for cod_endpoint, cod_origem, caminho, paginado in linhas:
             ep = Endpoint(cod_endpoint)
             espec = ESPECIFICACOES[ep]
             assert espec.origem.value == cod_origem
-            assert espec.metodo.value == metodo_http
+            assert espec.caminho == caminho
+            assert espec.paginado == paginado
 
         for espec_dim in DIMENSOES.values():
             consulta = sql.SQL("SELECT COUNT(*) FROM dw_smdhc.{} WHERE {} = %s").format(
@@ -210,11 +215,11 @@ def test_ajuste_2_f_liquidacao_sk_empenho_e_trigger_validar_ano_referencias(
         cur.execute(
             """
             INSERT INTO dw_smdhc.etl_requisicao (
-                id_carga, cod_endpoint, cod_origem_dado, finalidade, metodo_http,
+                id_carga, cod_endpoint, metodo, finalidade,
                 parametros, hash_parametros, ano_referencia, mes_referencia, num_pagina, status_sof
             )
             VALUES (
-                %s, 'PAINEL_LIQUIDACOES', 'PAINEL', 'PUBLICACAO', 'FILE',
+                %s, 'PAINEL_LIQUIDACOES', 'FILE', 'PUBLICACAO',
                 '{"anoReferencia": 2026, "mesReferencia": 10}'::jsonb, %s, 2026, 10, 1, 'OK'
             )
             RETURNING id_requisicao
@@ -232,9 +237,9 @@ def test_ajuste_2_f_liquidacao_sk_empenho_e_trigger_validar_ano_referencias(
                 """
                 INSERT INTO dw_smdhc.f_liquidacao (
                     id_carga, id_requisicao, cod_origem_dado, sk_empenho,
-                    nk_liquidacao, ano_liquidacao, hash_registro
+                    ordinal_registro, cod_liquidacao, ano_liquidacao, hash_registro
                 )
-                VALUES (%s, %s, 'PAINEL', NULL, '2026:1', 2026, %s)
+                VALUES (%s, %s, 'PAINEL', NULL, 1, 1001, 2026, %s)
                 """,
                 (id_carga, id_requisicao, hash_zero),
             )
@@ -247,9 +252,9 @@ def test_ajuste_2_f_liquidacao_sk_empenho_e_trigger_validar_ano_referencias(
                 """
                 INSERT INTO dw_smdhc.f_liquidacao (
                     id_carga, id_requisicao, cod_origem_dado, sk_empenho,
-                    nk_liquidacao, ano_liquidacao, hash_registro
+                    ordinal_registro, cod_liquidacao, ano_liquidacao, hash_registro
                 )
-                VALUES (%s, %s, 'PAINEL', 999999999, '2026:2', 2026, %s)
+                VALUES (%s, %s, 'PAINEL', 999999999, 2, 1002, 2026, %s)
                 """,
                 (id_carga, id_requisicao, hash_zero),
             )
@@ -260,9 +265,9 @@ def test_ajuste_2_f_liquidacao_sk_empenho_e_trigger_validar_ano_referencias(
             """
             INSERT INTO dw_smdhc.f_liquidacao (
                 id_carga, id_requisicao, cod_origem_dado, sk_empenho,
-                nk_liquidacao, ano_liquidacao, hash_registro
+                ordinal_registro, cod_liquidacao, ano_liquidacao, hash_registro
             )
-            VALUES (%s, %s, 'PAINEL', -1, '2026:3', 2026, %s)
+            VALUES (%s, %s, 'PAINEL', -1, 3, 1003, 2026, %s)
             """,
             (id_carga, id_requisicao, hash_zero),
         )
