@@ -10,7 +10,7 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import Final
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from smdhc_etl.domain.catalogo import Endpoint
 
@@ -218,13 +218,8 @@ class RegistroCredorContratoSof(_RegistroSof):
 class RegistroSubElementoSof(_RegistroSof):
     """Item de ``subElementos``."""
 
-    sub_elemento: str | int | None = Field(
-        default=None,
-        validation_alias=AliasChoices("subElemento", "SubElemento", "codSubElemento"),
-    )
-    txt_descricao_sub_elemento: str | int | None = Field(
-        default=None, alias="txtDescricaoSubElemento"
-    )
+    sub_elemento: str | None = Field(default=None, alias="SubElemento")
+    txt_descricao_sub_elemento: str | None = Field(default=None, alias="txtDescricaoSubElemento")
 
 
 class RegistroProgramaSof(_RegistroSof):
