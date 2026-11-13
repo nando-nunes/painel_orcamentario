@@ -388,7 +388,7 @@ _ESPECIFICACOES: Final[tuple[EspecificacaoEndpoint, ...]] = (
     _api_sof(
         Endpoint.ORGAOS,
         lista_retorno="lstOrgaos",
-        parametros_obrigatorios=("anoExercicio",),
+        parametros_obrigatorios=("anoExercicio", "codEmpresa"),
         chave_ano="anoExercicio",
         tabelas_destino=("d_orgao",),
     ),

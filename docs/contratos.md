@@ -290,7 +290,7 @@ Notação das fontes:
 | Endpoint `SOF_API` | Parâmetros Enviados e Fonte |
 | --- | --- |
 | `empresas` | `[C, T] anoExercicio`; `[E] codEmpresa` |
-| `orgaos` | `[C, T] anoExercicio`; `[E] codOrgao` (uma requisição por órgão) |
+| `orgaos` | `[C, T] anoExercicio`; `[E] codEmpresa`; `[E] codOrgao` (uma requisição por órgão) |
 | `unidades` | `[C, T] anoExercicio`; `[C, E] codOrgao` (uma por órgão); `[E] codEmpresa` |
 | `funcoes`, `subFuncoes`, `programas`, `projetosAtividades`, `fonteRecursos`, `contasReceita`, `categorias` | `[C, T] anoExercicio` (catálogo completo do exercício) |
 | `grupos` | `[C, T] anoExercicio`; `[B] codCategoria` (uma por categoria do exercício) |

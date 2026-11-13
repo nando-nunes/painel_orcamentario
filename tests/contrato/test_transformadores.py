@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
-from smdhc_etl.domain.dimensoes import DIMENSOES
+from smdhc_etl.domain.dimensoes import DIMENSOES, Dimensao
 from smdhc_etl.domain.modelos import ContextoTransformacao
 from smdhc_etl.domain.tipos import Competencia, ValorJson
 from smdhc_etl.errors import ErroIntegridadeInterna
@@ -137,6 +137,25 @@ def test_toda_tabela_de_fato_ou_ponte_dos_endpoints_em_escopo_tem_transformador(
 def test_transformar_sem_registros_devolve_resultado_vazio(endpoint: Endpoint) -> None:
     resultado = _construir(endpoint).transformar([], _contexto(endpoint))
     assert (resultado.membros, resultado.linhas, resultado.rejeitados) == ([], [], [])
+
+
+def test_transformador_orgaos_usa_empresa_do_filtro_na_chave() -> None:
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=Endpoint.ORGAOS,
+        competencia=Competencia(ano=2026, mes=3),
+        parametros={"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"},
+    )
+    resultado = TRANSFORMADORES[Endpoint.ORGAOS]().transformar(
+        [{"codOrgao": "8", "txtDescricaoOrgao": "Fundo Municipal do Idoso"}], contexto
+    )
+
+    [membro] = resultado.membros
+    assert membro.chave.dimensao is Dimensao.ORGAO
+    assert membro.chave.valores[-1] == "08"
+    empresa = membro.chave.valores[1]
+    assert empresa.valores == (2026, "01")
+    assert membro.atributos == {"desc_orgao": "Fundo Municipal do Idoso"}
 
 
 @pytest.mark.parametrize("endpoint", _EM_ESCOPO, ids=lambda e: e.value)

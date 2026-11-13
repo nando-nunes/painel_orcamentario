@@ -2587,7 +2587,19 @@ class TransformadorSubElementosSof(_TransformadorCatalogo):
         ordinal: int,
     ) -> _Saida[SemLinhas]:
         r = _validar_registro(RegistroSubElementoSof, registro)
-        codigo = _codigo_obrigatorio(r.sub_elemento, TipoCodigo.SUBELEMENTO, "SubElemento")
+        bruto_cod = str(r.sub_elemento).strip() if r.sub_elemento is not None else None
+        bruto_desc = (
+            str(r.txt_descricao_sub_elemento).strip()
+            if r.txt_descricao_sub_elemento is not None
+            else None
+        )
+        if (
+            bruto_desc is not None
+            and bruto_desc.isdigit()
+            and (bruto_cod is None or not bruto_cod.isdigit())
+        ):
+            bruto_cod, bruto_desc = bruto_desc, bruto_cod
+        codigo = _codigo_obrigatorio(bruto_cod, TipoCodigo.SUBELEMENTO, "SubElemento")
         c = pagina.textos
         chave = _chave(
             chave_subelemento,
@@ -2598,7 +2610,7 @@ class TransformadorSubElementosSof(_TransformadorCatalogo):
             c["elemento"] or "",
             codigo,
         )
-        desc = _texto(r.txt_descricao_sub_elemento, 255, "txtDescricaoSubElemento")
+        desc = _texto(bruto_desc, 255, "txtDescricaoSubElemento")
         return self._membro(chave, {"desc_subelemento": desc})
 
 

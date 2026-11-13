@@ -690,7 +690,7 @@ def test_planejador_faz_uma_requisicao_por_orgao_com_codigos_sem_zeros() -> None
             [{"anoExercicio": "2026", "mesAteMovimento": "3", "codEmpresa": "1"}],
         ),
         (Endpoint.CONTRATOS, [{"anoContrato": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
-        (Endpoint.ORGAOS, [{"anoExercicio": "2026", "codOrgao": "8"}]),
+        (Endpoint.ORGAOS, [{"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
         (Endpoint.UNIDADES, [{"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
     ],
     ids=lambda v: v.value if isinstance(v, Endpoint) else "",

@@ -66,7 +66,7 @@ Catálogos (a competência só dá o exercício, ``anoExercicio`` ← ``ano``)::
 
     empresas, orgaos, unidades
                     empresas: [C] anoExercicio; [E] codEmpresa
-                    orgaos: [C] anoExercicio; [E] codOrgao (uma por órgão); sem codEmpresa
+                    orgaos: [C] anoExercicio; [E] codEmpresa; codOrgao (uma por órgão)
                     unidades: [C] anoExercicio, codOrgao ← [E] (uma por órgão); [E] codEmpresa
     funcoes, subFuncoes, programas, projetosAtividades, fonteRecursos, contasReceita, categorias
                     [C] anoExercicio; sem eletivos (catálogo inteiro do exercício)
@@ -234,6 +234,7 @@ _POR_ORGAO: Final = frozenset(
 _COM_EMPRESA: Final = frozenset(
     {
         Endpoint.EMPRESAS,
+        Endpoint.ORGAOS,
         Endpoint.UNIDADES,
         Endpoint.DESPESAS,
         Endpoint.DESPESAS_CREDOR,

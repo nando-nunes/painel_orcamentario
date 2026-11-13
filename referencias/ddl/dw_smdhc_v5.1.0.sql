@@ -152,7 +152,7 @@ VALUES
     ('subFuncoes', 'SOF_API', 'https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4',
      'subFuncoes', 'lstSubFuncoes', NULL, '["anoExercicio"]', '[]', TRUE),
     ('orgaos', 'SOF_API', 'https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4',
-     'orgaos', 'lstOrgaos', NULL, '["anoExercicio"]', '[]', TRUE),
+     'orgaos', 'lstOrgaos', NULL, '["anoExercicio", "codEmpresa"]', '[]', TRUE),
     ('itensDespesa', 'SOF_API', 'https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4',
      'itensDespesa', 'lstItensDespesa', NULL,
      '["codCategoria","codGrupo","codModalidade","codElemento","codSubElemento","anoExercicio"]', '[]', TRUE),
