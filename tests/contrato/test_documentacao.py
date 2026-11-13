@@ -29,8 +29,11 @@ def test_docs_arquitetura_existe_e_contem_diagramas_e_regras() -> None:
     assert "service_role" in conteudo
     assert "authenticated" in conteudo
     assert "smdhc_etl" in conteudo
-    assert "smdhc_api_leitura" in conteudo
+    assert "SMDHC_DB_ESCRITA_USUARIO" in conteudo
+    assert "SMDHC_DB_LEITURA_USUARIO" in conteudo
     assert "default_transaction_read_only" in conteudo
+    assert "túnel" not in conteudo.lower()
+    assert "ssh" not in conteudo.lower()
 
 
 def test_todo_endpoint_em_escopo_aparece_em_docs_contratos() -> None:
@@ -59,9 +62,10 @@ def test_toda_variavel_de_configuracao_aparece_no_readme() -> None:
     assert README_MD.is_file(), f"Arquivo ausente: {README_MD}"
     conteudo = README_MD.read_text(encoding="utf-8")
 
-    # Guia SSH original continua preservado
-    assert "Guia de Conexão SSH e Acesso ao Banco de Dados" in conteudo
+    assert "Guia de Acesso ao Banco de Dados pela VPC" in conteudo
     assert "## Pacote `smdhc_etl`" in conteudo
+    assert "túnel" not in conteudo.lower()
+    assert "ssh" not in conteudo.lower()
 
     variaveis_esperadas = [f"SMDHC_{nome.upper()}" for nome in Configuracao.model_fields]
     ausentes = [var for var in variaveis_esperadas if f"`{var}`" not in conteudo]
@@ -73,8 +77,17 @@ def test_artefatos_sql_bootstrap_e_ci_existem_e_seguem_contrato() -> None:
     assert PAPEIS_SQL.is_file()
     papeis = PAPEIS_SQL.read_text(encoding="utf-8")
     assert "\\gexec" in papeis
-    for papel in ("service_role", "anon", "authenticated", "smdhc_etl", "smdhc_api_leitura"):
+    for papel in (
+        "service_role",
+        "anon",
+        "authenticated",
+        "etl_smdhc_user",
+        "smdhc_etl",
+        "api_smdhc_leitura",
+    ):
         assert papel in papeis
+    for login in ("etl_smdhc_user", "smdhc_etl"):
+        assert f"GRANT service_role TO {login};" in papeis
     assert "default_transaction_read_only = on" in papeis
 
     assert GRANTS_SQL.is_file()
@@ -89,5 +102,24 @@ def test_artefatos_sql_bootstrap_e_ci_existem_e_seguem_contrato() -> None:
     assert "qualidade:" in ci
     assert "integracao:" in ci
     assert "postgres:17" in ci
+    # O DDL é versionado: a integração aplica bootstrap, DDL e grants e não pode ser pulada.
+    assert "steps.ddl" not in ci
+    assert "-f sql/bootstrap/001_papeis.sql" in ci
+    assert "-f referencias/ddl/dw_smdhc_v5.1.0.sql" in ci
+    assert "-f sql/bootstrap/002_grants.sql" in ci
+    assert ci.index("001_papeis.sql") < ci.index("dw_smdhc_v5.1.0.sql") < ci.index("002_grants.sql")
+    assert "SKIPPED" in ci
+    # Configuração por SMDHC_DB_*, sem URL de teste (o modo URL pula o teste dos pools).
+    assert "SMDHC_TEST_DATABASE_URL:" not in ci
+    for variavel in (
+        "SMDHC_DB_HOST",
+        "SMDHC_DB_PORTA",
+        "SMDHC_DB_NOME",
+        "SMDHC_DB_ESCRITA_USUARIO",
+        "SMDHC_DB_ESCRITA_SENHA",
+        "SMDHC_DB_LEITURA_USUARIO",
+        "SMDHC_DB_LEITURA_SENHA",
+    ):
+        assert f"{variavel}:" in ci
     assert "smdhc_teste" in ci
     assert "pytest -m integracao" in ci

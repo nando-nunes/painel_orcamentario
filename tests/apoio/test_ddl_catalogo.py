@@ -14,7 +14,6 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from apoio.ddl_catalogo import (
-    CAMINHO_DDL,
     CONTAGENS_ESPERADAS,
     FUNCAO_CONTEXTO_FATO,
     Catalogo,
@@ -30,6 +29,7 @@ from apoio.ddl_catalogo import (
     analisar_ddl,
     carregar_catalogo,
     contagens,
+    ler_ddl,
 )
 
 # ---------------------------------------------------------------------------
@@ -39,7 +39,7 @@ from apoio.ddl_catalogo import (
 
 @pytest.fixture(scope="module")
 def ddl() -> str:
-    return CAMINHO_DDL.read_text(encoding="utf-8")
+    return ler_ddl()
 
 
 @pytest.fixture(scope="module")

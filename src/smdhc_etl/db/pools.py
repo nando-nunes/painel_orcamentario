@@ -3,7 +3,8 @@ Escrita: login membro de ``service_role``. Leitura: login membro de ``authentica
 ``default_transaction_read_only=on``. A senha vai em ``kwargs``, nunca na string de conexão.
 
 Os pools são criados fechados: nada conecta ao banco até o chamador chamar ``open()``. A API
-abre o pool de leitura no ``lifespan``, com ``wait=False``, para subir mesmo com o túnel fora.
+abre o pool de leitura no ``lifespan``, com ``wait=False``, para subir mesmo com o banco
+indisponível.
 Importa do pacote apenas ``smdhc_etl.config``.
 """
 
@@ -27,9 +28,9 @@ _NOME_POOL_LEITURA = "smdhc-leitura"
 def _conninfo(cfg: Configuracao) -> str:
     """Monta a conninfo só com host, porta, banco e ``sslmode``; nunca com usuário ou senha."""
     return make_conninfo(
-        host=cfg.db_host,
+        host=cfg.host_banco(),
         port=cfg.db_porta,
-        dbname=cfg.db_nome,
+        dbname=cfg.nome_banco(),
         sslmode=cfg.db_sslmode,
     )
 

@@ -1,4 +1,4 @@
-"""Pipeline das reservas de dotação: o JSON ``PAINEL_RESERVAS``."""
+"""Pipeline das reservas de dotação: o CSV ``PAINEL_RESERVAS``."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ __all__ = ["PipelineReservas"]
 
 
 class PipelineReservas(PipelineBase):
-    """Carrega as reservas de dotação do JSON do PAINEL.
+    """Carrega as reservas de dotação do CSV do PAINEL.
 
     **Endpoint**: ``PAINEL_RESERVAS`` (fonte ``PAINEL``, método ``FILE``). Não há endpoint de
     reservas na API-SOF v4.
@@ -26,7 +26,7 @@ class PipelineReservas(PipelineBase):
 
     - Roda **depois** de ``PAINEL_DOTACOES``: o arquivo só traz ``DOTACAO_FORMATADA``, e
       ``sk_dotacao`` aponta para a dotação da competência. Se ela faltar, o repositório cria o
-      membro inferido, mas o esperado é completá-lo com o JSON de dotações.
+      membro inferido, mas o esperado é completá-lo com o CSV de dotações.
     - A competência vem de ``data_extracao`` quando ``PedidoCarga.competencia`` é ``None``.
     - A fonte de recurso chega estruturada (``"00.1.500.9001"``), diferente da curta das dotações
       (Ajuste 1 do plano; pendência de decomposição).
@@ -35,7 +35,7 @@ class PipelineReservas(PipelineBase):
     endpoints: ClassVar[frozenset[Endpoint]] = frozenset({Endpoint.PAINEL_RESERVAS})
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega as reservas do arquivo de ``pedido`` (ainda não implementado).
+        """Carrega as reservas do arquivo de ``pedido``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -44,6 +44,6 @@ class PipelineReservas(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

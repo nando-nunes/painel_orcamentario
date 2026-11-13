@@ -3,23 +3,28 @@
 Códigos de saída:
 
 - ``0`` (``CODIGO_SUCESSO``): carga concluída com ``SUCESSO``, comando concluído ou ``--help``.
-- ``1`` (``CODIGO_ERRO``): carga concluída com ``ERRO``, falha de execução ou funcionalidade ainda
-  não implementada nesta fase (mensagem ``"não implementado nesta fase"``).
+- ``1`` (``CODIGO_ERRO``): carga concluída com ``ERRO``, falha de execução (configuração, banco,
+  arquivo, API-SOF) ou ``verificar-banco`` com alguma conferência reprovada.
 - ``2`` (``CODIGO_USO_INVALIDO``): erro de sintaxe ou validação de argumentos na linha de comando
-  (ex.: ``--mes 13``, ``--ano 1999``, endpoint inválido, data inválida).
+  (ex.: ``--mes 13``, ``--ano 1999``, endpoint inválido, data inválida, arquivo do PAINEL sem
+  endpoint reconhecível).
 - ``3`` (``CODIGO_PARCIAL``): carga concluída com ``PARCIAL`` (linhas rejeitadas ou páginas com
   erro após tentativas).
+
+O resumo de cada carga (``id_carga``, status, contagens e mensagens) sai em ``stdout``; erros saem
+em ``stderr``.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
-from typing import Final
+from typing import Any, Final
 
 import uvicorn
 from pydantic import ValidationError
@@ -30,8 +35,8 @@ from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import FinalidadeRequisicao, OrigemDado, StatusCarga
 from smdhc_etl.domain.modelos import ResumoCarga
 from smdhc_etl.domain.tipos import Competencia
-from smdhc_etl.errors import ErroSmdhc
-from smdhc_etl.extractors.painel_json import inferir_endpoint
+from smdhc_etl.errors import ErroCarga, ErroSmdhc
+from smdhc_etl.extractors.painel_csv import inferir_endpoint
 from smdhc_etl.pipelines.base import PedidoCarga
 from smdhc_etl.pipelines.orquestrador import PIPELINES
 
@@ -41,7 +46,6 @@ __all__ = [
     "CODIGO_SUCESSO",
     "CODIGO_USO_INVALIDO",
     "FACTORY_APP",
-    "MENSAGEM_NAO_IMPLEMENTADO",
     "construir_parser",
     "main",
 ]
@@ -53,9 +57,6 @@ CODIGO_PARCIAL: Final = 3
 
 FACTORY_APP: Final = "smdhc_etl.api.app:create_app"
 """Caminho da factory FastAPI passada ao ``uvicorn`` sem importar ``smdhc_etl.api``."""
-
-MENSAGEM_NAO_IMPLEMENTADO: Final = "não implementado nesta fase"
-"""Mensagem padrão exibida quando um stub levanta ``NotImplementedError``."""
 
 _ENDPOINTS_PAINEL: Final[dict[str, Endpoint]] = {
     ep.value: ep for ep in PIPELINES if ESPECIFICACOES[ep].origem is OrigemDado.PAINEL
@@ -167,22 +168,22 @@ def construir_parser() -> argparse.ArgumentParser:
     parser_carregar = subparsers.add_parser(
         "carregar",
         help="Executa cargas de dados do PAINEL, da API-SOF ou de uma competência inteira.",
-        description="Executa cargas no DW SMDHC a partir dos JSONs do PAINEL ou da API-SOF v4.",
+        description="Executa cargas no DW SMDHC a partir dos CSVs do PAINEL ou da API-SOF v4.",
     )
     sub_carregar = parser_carregar.add_subparsers(dest="fonte_carga", required=True)
 
     parser_painel = sub_carregar.add_parser(
         "painel",
-        help="Carrega um arquivo JSON do PAINEL Orçamentário.",
+        help="Carrega um arquivo CSV do PAINEL Orçamentário.",
         description=(
-            "Carrega um arquivo JSON do PAINEL (dotações, reservas, empenhos, liquidações)."
+            "Carrega um arquivo CSV do PAINEL (dotações, reservas, empenhos, liquidações)."
         ),
     )
     parser_painel.add_argument(
         "arquivo",
         type=Path,
         metavar="ARQUIVO",
-        help="Caminho para o arquivo JSON do PAINEL.",
+        help="Caminho para o arquivo CSV do PAINEL.",
     )
     parser_painel.add_argument(
         "--endpoint",
@@ -258,7 +259,7 @@ def construir_parser() -> argparse.ArgumentParser:
         dest="diretorio_painel",
         type=Path,
         default=None,
-        help="Diretório onde estão os 4 arquivos JSON do PAINEL.",
+        help="Diretório onde estão os 4 arquivos CSV do PAINEL.",
     )
     parser_competencia.add_argument(
         "--finalidade",
@@ -324,19 +325,33 @@ def construir_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _resolver_endpoint_painel(caminho: Path, endpoint_informado: Endpoint | None) -> Endpoint:
-    """Resolve o ``Endpoint`` do arquivo do PAINEL, tentando ``inferir_endpoint`` primeiro."""
+def _resolver_endpoint_painel(
+    caminho: Path, endpoint_informado: Endpoint | None
+) -> Endpoint | None:
+    """Resolve o ``Endpoint`` do arquivo do PAINEL: ``--endpoint``, o nome exato ou o sufixo.
+
+    Devolve ``None`` quando o nome do arquivo não identifica nenhum dos quatro CSVs em escopo.
+    """
     if endpoint_informado is not None:
         return endpoint_informado
     try:
-        return inferir_endpoint(caminho)
-    except NotImplementedError:
-        nome = caminho.stem.lower()
-        nome_limpo = re.sub(r"\s*\(\d+\)$", "", nome)
+        endpoint = inferir_endpoint(caminho)
+    except ErroCarga:
+        nome_limpo = re.sub(r"\s*\(\d+\)$", "", caminho.stem.lower())
         for sufixo, ep in _SUFIXOS_ARQUIVO_PAINEL:
             if sufixo in nome_limpo:
                 return ep
-        return Endpoint.PAINEL_DOTACOES
+        return None
+    return endpoint if endpoint.value in _ENDPOINTS_PAINEL else None
+
+
+def _imprimir(dados: Any) -> None:
+    """Escreve ``dados`` em ``stdout`` como JSON legível (datas e decimais como texto)."""
+    print(json.dumps(dados, ensure_ascii=False, indent=2, default=str))
+
+
+def _imprimir_resumo(resumo: ResumoCarga) -> None:
+    _imprimir(resumo.model_dump(mode="json"))
 
 
 def _codigo_saida_resumo(resumo: ResumoCarga) -> int:
@@ -351,6 +366,13 @@ def _codigo_saida_resumo(resumo: ResumoCarga) -> int:
 def _executar_carregar(args: argparse.Namespace, contexto: ContextoEtl) -> int:
     if args.fonte_carga == "painel":
         endpoint = _resolver_endpoint_painel(args.arquivo, args.endpoint)
+        if endpoint is None:
+            print(
+                f"erro: não foi possível identificar o CSV do PAINEL de {args.arquivo.name!r}; "
+                "informe --endpoint.",
+                file=sys.stderr,
+            )
+            return CODIGO_USO_INVALIDO
         competencia = (
             Competencia(ano=args.data_extracao.year, mes=args.data_extracao.month)
             if args.data_extracao is not None
@@ -364,6 +386,7 @@ def _executar_carregar(args: argparse.Namespace, contexto: ContextoEtl) -> int:
             finalidade=args.finalidade,
         )
         resumo = contexto.executar_pedido(pedido)
+        _imprimir_resumo(resumo)
         return _codigo_saida_resumo(resumo)
 
     if args.fonte_carga == "sof":
@@ -383,11 +406,17 @@ def _executar_carregar(args: argparse.Namespace, contexto: ContextoEtl) -> int:
             finalidade=args.finalidade,
         )
         resumo = contexto.executar_pedido(pedido)
+        _imprimir_resumo(resumo)
         return _codigo_saida_resumo(resumo)
 
     if args.fonte_carga == "competencia":
         competencia = Competencia(ano=args.ano, mes=args.mes)
-        resumos = contexto.carregar_competencia(competencia)
+        resumos = contexto.carregar_competencia(
+            competencia,
+            diretorio_painel=args.diretorio_painel,
+            finalidade=args.finalidade,
+        )
+        _imprimir([r.model_dump(mode="json") for r in resumos])
         codigos = [_codigo_saida_resumo(r) for r in resumos]
         if CODIGO_ERRO in codigos:
             return CODIGO_ERRO
@@ -434,21 +463,17 @@ def main(
         if args.comando == "carregar":
             return _executar_carregar(args, contexto)
         if args.comando == "status":
-            contexto.consultar_status(id_carga=args.id_carga, ultimas=args.ultimas)
+            linhas = contexto.consultar_status(id_carga=args.id_carga, ultimas=args.ultimas)
+            _imprimir(linhas)
+            if args.id_carga is not None and not linhas:
+                print(f"smdhc-etl: carga {args.id_carga} não encontrada.", file=sys.stderr)
+                return CODIGO_ERRO
             return CODIGO_SUCESSO
         if args.comando == "verificar-banco":
-            contexto.verificar_banco()
-            return CODIGO_SUCESSO
+            verificacao = contexto.verificar_banco()
+            _imprimir(verificacao)
+            return CODIGO_SUCESSO if verificacao.get("ok") else CODIGO_ERRO
         return CODIGO_USO_INVALIDO
-    except NotImplementedError as exc:
-        detalhe = str(exc).strip()
-        msg = (
-            f"smdhc-etl: {MENSAGEM_NAO_IMPLEMENTADO} ({detalhe})"
-            if detalhe and MENSAGEM_NAO_IMPLEMENTADO not in detalhe.lower()
-            else f"smdhc-etl: {detalhe or MENSAGEM_NAO_IMPLEMENTADO}"
-        )
-        print(msg, file=sys.stderr)
-        return CODIGO_ERRO
     except ValidationError as exc:
         print(f"smdhc-etl: parâmetros inválidos: {exc}", file=sys.stderr)
         return CODIGO_USO_INVALIDO

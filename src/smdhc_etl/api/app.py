@@ -16,6 +16,7 @@ from smdhc_etl.api.esquemas import ErroParametroConsulta, resposta_problema
 from smdhc_etl.api.rotas import saude, views
 from smdhc_etl.bootstrap import ContextoApi, criar_contexto_api
 from smdhc_etl.config import Configuracao
+from smdhc_etl.errors import ErroConfiguracao
 
 __all__ = ["create_app"]
 
@@ -89,13 +90,21 @@ def create_app(
             erros=erros_limpos,
         )
 
-    @app.exception_handler(NotImplementedError)
-    async def _tratar_nao_implementado(request: Request, exc: NotImplementedError) -> JSONResponse:
-        detalhe = str(exc) or "Funcionalidade não implementada nesta fase."
+    @app.exception_handler(ErroConfiguracao)
+    async def _tratar_erro_configuracao(request: Request, exc: ErroConfiguracao) -> JSONResponse:
         return resposta_problema(
-            status=501,
-            title="Não implementado nesta fase",
-            detail=detalhe,
+            status=503,
+            title="Banco de dados indisponível",
+            detail=str(exc),
+            instance=str(request.url.path),
+        )
+
+    @app.exception_handler(Exception)
+    async def _tratar_erro_interno(request: Request, exc: Exception) -> JSONResponse:
+        return resposta_problema(
+            status=500,
+            title="Erro interno",
+            detail=f"Falha ao processar a requisição ({type(exc).__name__}).",
             instance=str(request.url.path),
         )
 

@@ -1,4 +1,4 @@
-"""Pipeline das liquidações: o JSON do PAINEL e ``liquidacoes`` da API-SOF."""
+"""Pipeline das liquidações: o CSV do PAINEL e ``liquidacoes`` da API-SOF."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ class PipelineLiquidacoes(PipelineBase):
     ``TRANSFORMADORES[Endpoint.LIQUIDACOES]``.
 
     **Tabela de destino**: ``f_liquidacao`` (as duas origens). O empenho entra como
-    ``MembroDimensao`` inferido, e o credor também no JSON.
+    ``MembroDimensao`` inferido, e o credor também no CSV.
 
     **Particularidades**:
 
@@ -42,7 +42,7 @@ class PipelineLiquidacoes(PipelineBase):
     )
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega as liquidações de ``pedido.endpoint`` (ainda não implementado).
+        """Carrega as liquidações de ``pedido.endpoint``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -51,6 +51,6 @@ class PipelineLiquidacoes(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

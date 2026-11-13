@@ -35,19 +35,24 @@ def _validar_filtros(view: EspecView, filtros: Mapping[str, Any]) -> None:
             )
 
 
-def _resolver_ordenacao(view: EspecView, ordenar_por: Sequence[str]) -> tuple[str, ...]:
-    colunas_ordenacao = tuple(ordenar_por) if ordenar_por else view.ordenacao_padrao
-    if not colunas_ordenacao:
+def _resolver_ordenacao(view: EspecView, ordenar_por: Sequence[str]) -> list[Any]:
+    """Expressões ``ORDER BY``: ``col`` é ascendente e ``-col`` descendente."""
+    termos = tuple(ordenar_por) if ordenar_por else view.ordenacao_padrao
+    if not termos:
         raise ErroIntegridadeInterna(
             f"A view {view.nome!r} não possui colunas de ordenação definidas."
         )
     permitidas = set(view.colunas)
-    for coluna in colunas_ordenacao:
+    expressoes: list[Any] = []
+    for termo in termos:
+        coluna = termo.removeprefix("-")
         if coluna not in permitidas:
             raise ErroIntegridadeInterna(
                 f"Coluna de ordenação {coluna!r} não existe na view {view.nome!r}."
             )
-    return colunas_ordenacao
+        expressao = view.tabela_sa.c[coluna]
+        expressoes.append(expressao.desc() if termo.startswith("-") else expressao.asc())
+    return expressoes
 
 
 class RepositorioLeitura(Protocol):
@@ -89,8 +94,9 @@ class RepositorioLeituraPsycopg:
       filtro é de igualdade, com o valor como parâmetro (nunca no texto do SQL). Chave fora
       dessa lista é erro de programação (``ErroIntegridadeInterna``): a camada de serviço
       valida antes e responde 422.
-    - **Ordenação.** Cada nome de ``ordenar_por`` tem de estar em ``view.colunas``. Sequência
-      vazia usa ``view.ordenacao_padrao``. Um prefixo ``-`` não é interpretado aqui.
+    - **Ordenação.** Cada nome de ``ordenar_por`` (sem o prefixo ``-``) tem de estar em
+      ``view.colunas``; ``col`` ordena ascendente e ``-col`` descendente. Sequência vazia usa
+      ``view.ordenacao_padrao``.
     - **Paginação.** ``limite`` e ``deslocamento`` viram ``LIMIT`` e ``OFFSET``. ``limite``
       deve ser > 0 e ``deslocamento`` >= 0, senão ``ErroIntegridadeInterna``. O teto de 1000 é
       imposto pela camada de serviço e pela API (422), não por este repositório.
@@ -124,7 +130,8 @@ class RepositorioLeituraPsycopg:
         Args:
             view: especificação da view de ``api_smdhc``.
             filtros: igualdades ``coluna -> valor``; só colunas de ``view.colunas_filtraveis``.
-            ordenar_por: colunas de ordenação, todas em ``view.colunas``; vazia usa a padrão.
+            ordenar_por: colunas de ordenação (``-col`` é descendente), todas em
+                ``view.colunas``; vazia usa a padrão.
             limite: máximo de linhas da página (> 0).
             deslocamento: linhas a pular (>= 0).
 
@@ -143,17 +150,13 @@ class RepositorioLeituraPsycopg:
                 f"deslocamento deve ser um inteiro >= 0 (recebido: {deslocamento!r})."
             )
         _validar_filtros(view, filtros)
-        colunas_ordenacao = _resolver_ordenacao(view, ordenar_por)
+        ordenacao = _resolver_ordenacao(view, ordenar_por)
 
         tabela = view.tabela_sa
         stmt = select(*(tabela.c[col] for col in view.colunas))
         for coluna, valor in filtros.items():
             stmt = stmt.where(tabela.c[coluna] == valor)
-        stmt = (
-            stmt.order_by(*(tabela.c[col] for col in colunas_ordenacao))
-            .limit(limite)
-            .offset(deslocamento)
-        )
+        stmt = stmt.order_by(*ordenacao).limit(limite).offset(deslocamento)
         sql_txt, params = compilar(stmt)
 
         conexao = self._pool.getconn()

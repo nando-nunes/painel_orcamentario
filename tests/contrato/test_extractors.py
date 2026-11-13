@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from smdhc_etl.config import Configuracao
 from smdhc_etl.extractors.base import Extrator
-from smdhc_etl.extractors.painel_json import LeitorArquivoPainel
+from smdhc_etl.extractors.painel_csv import LeitorArquivoPainel
 from smdhc_etl.extractors.sof_api import ClienteSofApi
 from smdhc_etl.extractors.sof_api_modelos import EnvelopeSof
 

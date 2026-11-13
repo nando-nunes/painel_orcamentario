@@ -35,7 +35,7 @@ packages = ["src/smdhc_etl"]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 xfail_strict = true
-markers = ["integracao: exige SMDHC_TEST_DATABASE_URL apontando para banco *_teste"]
+markers = ["integracao: usa o banco do .env (ou SMDHC_TEST_DATABASE_URL); cada teste termina em ROLLBACK"]
 filterwarnings = ["error"]
 
 [tool.ruff]

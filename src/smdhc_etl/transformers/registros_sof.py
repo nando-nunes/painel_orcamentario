@@ -1,4 +1,9 @@
-"""Modelos dos itens retornados pelos 26 endpoints da API-SOF v4."""
+"""Modelos dos itens retornados pelos endpoints da API-SOF v4.
+
+Os valores monetários (``val*``) aceitam ``Decimal`` e ``int``: com
+``json.loads(..., parse_float=Decimal)``, um número sem parte fracionária (``0``, ``1500``) chega
+como ``int``. ``parsers.valor_monetario`` normaliza os dois para duas casas.
+"""
 
 from collections.abc import Mapping
 from decimal import Decimal
@@ -19,22 +24,22 @@ class _RegistroSof(BaseModel):
 class RegistroDespesaSof(_RegistroSof):
     """Item de ``despesas`` (dotação orçamentária)."""
 
-    val_orcado_inicial: Decimal | None = Field(default=None, alias="valOrcadoInicial")
-    val_suplementado: Decimal | None = Field(default=None, alias="valSuplementado")
-    val_reduzido: Decimal | None = Field(default=None, alias="valReduzido")
-    val_orcado_atualizado: Decimal | None = Field(default=None, alias="valOrcadoAtualizado")
-    val_congelado: Decimal | None = Field(default=None, alias="valCongelado")
-    val_descongelado: Decimal | None = Field(default=None, alias="valDescongelado")
-    val_disponivel: Decimal | None = Field(default=None, alias="valDisponivel")
-    val_reservado: Decimal | None = Field(default=None, alias="valReservado")
-    val_cancelado_reserva: Decimal | None = Field(default=None, alias="valCanceladoReserva")
-    val_reservado_liquido: Decimal | None = Field(default=None, alias="valReservadoLiquido")
-    val_empenhado: Decimal | None = Field(default=None, alias="valEmpenhado")
-    val_anulado_empenho: Decimal | None = Field(default=None, alias="valAnuladoEmpenho")
-    val_empenhado_liquido: Decimal | None = Field(default=None, alias="valEmpenhadoLiquido")
-    val_liquidado: Decimal | None = Field(default=None, alias="valLiquidado")
-    val_pago_exercicio: Decimal | None = Field(default=None, alias="valPagoExercicio")
-    val_pago_restos: Decimal | None = Field(default=None, alias="valPagoRestos")
+    val_orcado_inicial: Decimal | int | None = Field(default=None, alias="valOrcadoInicial")
+    val_suplementado: Decimal | int | None = Field(default=None, alias="valSuplementado")
+    val_reduzido: Decimal | int | None = Field(default=None, alias="valReduzido")
+    val_orcado_atualizado: Decimal | int | None = Field(default=None, alias="valOrcadoAtualizado")
+    val_congelado: Decimal | int | None = Field(default=None, alias="valCongelado")
+    val_descongelado: Decimal | int | None = Field(default=None, alias="valDescongelado")
+    val_disponivel: Decimal | int | None = Field(default=None, alias="valDisponivel")
+    val_reservado: Decimal | int | None = Field(default=None, alias="valReservado")
+    val_cancelado_reserva: Decimal | int | None = Field(default=None, alias="valCanceladoReserva")
+    val_reservado_liquido: Decimal | int | None = Field(default=None, alias="valReservadoLiquido")
+    val_empenhado: Decimal | int | None = Field(default=None, alias="valEmpenhado")
+    val_anulado_empenho: Decimal | int | None = Field(default=None, alias="valAnuladoEmpenho")
+    val_empenhado_liquido: Decimal | int | None = Field(default=None, alias="valEmpenhadoLiquido")
+    val_liquidado: Decimal | int | None = Field(default=None, alias="valLiquidado")
+    val_pago_exercicio: Decimal | int | None = Field(default=None, alias="valPagoExercicio")
+    val_pago_restos: Decimal | int | None = Field(default=None, alias="valPagoRestos")
 
 
 class RegistroEmpenhoSof(_RegistroSof):
@@ -77,13 +82,13 @@ class RegistroEmpenhoSof(_RegistroSof):
     cod_sub_elemento: str | None = Field(default=None, alias="codSubElemento")
     txt_descricao_sub_elemento: str | None = Field(default=None, alias="txtDescricaoSubElemento")
     num_reserva: int | None = Field(default=None, alias="numReserva")
-    val_total_empenhado: Decimal | None = Field(default=None, alias="valTotalEmpenhado")
-    val_anulado_empenho: Decimal | None = Field(default=None, alias="valAnuladoEmpenho")
-    val_empenhado_liquido: Decimal | None = Field(default=None, alias="valEmpenhadoLiquido")
-    val_liquidado: Decimal | None = Field(default=None, alias="valLiquidado")
-    val_liquidado_restos: Decimal | None = Field(default=None, alias="valLiquidadoRestos")
-    val_pago_exercicio: Decimal | None = Field(default=None, alias="valPagoExercicio")
-    val_pago_restos: Decimal | None = Field(default=None, alias="valPagoRestos")
+    val_total_empenhado: Decimal | int | None = Field(default=None, alias="valTotalEmpenhado")
+    val_anulado_empenho: Decimal | int | None = Field(default=None, alias="valAnuladoEmpenho")
+    val_empenhado_liquido: Decimal | int | None = Field(default=None, alias="valEmpenhadoLiquido")
+    val_liquidado: Decimal | int | None = Field(default=None, alias="valLiquidado")
+    val_liquidado_restos: Decimal | int | None = Field(default=None, alias="valLiquidadoRestos")
+    val_pago_exercicio: Decimal | int | None = Field(default=None, alias="valPagoExercicio")
+    val_pago_restos: Decimal | int | None = Field(default=None, alias="valPagoRestos")
 
 
 class RegistroContratoSof(_RegistroSof):
@@ -102,15 +107,15 @@ class RegistroContratoSof(_RegistroSof):
     num_original_contrato: int | None = Field(default=None, alias="numOriginalContrato")
     cod_processo: str | None = Field(default=None, alias="codProcesso")
     cod_evento: int | None = Field(default=None, alias="codEvento")
-    val_principal: Decimal | None = Field(default=None, alias="valPrincipal")
-    val_aditamentos: Decimal | None = Field(default=None, alias="valAditamentos")
-    val_reajustes: Decimal | None = Field(default=None, alias="valReajustes")
-    val_anulacao: Decimal | None = Field(default=None, alias="valAnulacao")
-    val_total_empenhado: Decimal | None = Field(default=None, alias="valTotalEmpenhado")
-    val_anulado_empenho: Decimal | None = Field(default=None, alias="valAnuladoEmpenho")
-    val_empenhado_liquido: Decimal | None = Field(default=None, alias="valEmpenhadoLiquido")
-    val_liquidado: Decimal | None = Field(default=None, alias="valLiquidado")
-    val_pago: Decimal | None = Field(default=None, alias="valPago")
+    val_principal: Decimal | int | None = Field(default=None, alias="valPrincipal")
+    val_aditamentos: Decimal | int | None = Field(default=None, alias="valAditamentos")
+    val_reajustes: Decimal | int | None = Field(default=None, alias="valReajustes")
+    val_anulacao: Decimal | int | None = Field(default=None, alias="valAnulacao")
+    val_total_empenhado: Decimal | int | None = Field(default=None, alias="valTotalEmpenhado")
+    val_anulado_empenho: Decimal | int | None = Field(default=None, alias="valAnuladoEmpenho")
+    val_empenhado_liquido: Decimal | int | None = Field(default=None, alias="valEmpenhadoLiquido")
+    val_liquidado: Decimal | int | None = Field(default=None, alias="valLiquidado")
+    val_pago: Decimal | int | None = Field(default=None, alias="valPago")
     cod_modalidade: int | None = Field(default=None, alias="codModalidade")
     txt_descricao_modalidade: str | None = Field(default=None, alias="txtDescricaoModalidade")
     cod_tipo_contratacao: int | None = Field(default=None, alias="codTipoContratacao")
@@ -122,13 +127,13 @@ class RegistroDespesaCredorSof(_RegistroSof):
 
     num_cpf_cnpj: str | None = Field(default=None, alias="numCpfCnpj")
     txt_razao_social: str | None = Field(default=None, alias="txtRazaoSocial")
-    val_total_empenhado: Decimal | None = Field(default=None, alias="valTotalEmpenhado")
-    val_anulado_empenho: Decimal | None = Field(default=None, alias="valAnuladoEmpenho")
-    val_liquidado: Decimal | None = Field(default=None, alias="valLiquidado")
-    val_liquidado_restos: Decimal | None = Field(default=None, alias="valLiquidadoRestos")
-    val_empenhado_liquido: Decimal | None = Field(default=None, alias="valEmpenhadoLiquido")
-    val_pago_exercicio: Decimal | None = Field(default=None, alias="valPagoExercicio")
-    val_pago_restos: Decimal | None = Field(default=None, alias="valPagoRestos")
+    val_total_empenhado: Decimal | int | None = Field(default=None, alias="valTotalEmpenhado")
+    val_anulado_empenho: Decimal | int | None = Field(default=None, alias="valAnuladoEmpenho")
+    val_liquidado: Decimal | int | None = Field(default=None, alias="valLiquidado")
+    val_liquidado_restos: Decimal | int | None = Field(default=None, alias="valLiquidadoRestos")
+    val_empenhado_liquido: Decimal | int | None = Field(default=None, alias="valEmpenhadoLiquido")
+    val_pago_exercicio: Decimal | int | None = Field(default=None, alias="valPagoExercicio")
+    val_pago_restos: Decimal | int | None = Field(default=None, alias="valPagoRestos")
 
 
 class RegistroLiquidacaoSof(_RegistroSof):
@@ -137,7 +142,7 @@ class RegistroLiquidacaoSof(_RegistroSof):
     cod_liquidacao: int | None = Field(default=None, alias="codLiquidacao")
     ano_liquidacao: int | None = Field(default=None, alias="anoLiquidacao")
     dat_movimento: str | None = Field(default=None, alias="datMovimento")
-    val_transacao: Decimal | None = Field(default=None, alias="valTransacao")
+    val_transacao: Decimal | int | None = Field(default=None, alias="valTransacao")
 
 
 class RegistroMovimentoReceitaSof(_RegistroSof):
@@ -147,8 +152,8 @@ class RegistroMovimentoReceitaSof(_RegistroSof):
     txt_descricao_movimento_receita: str | None = Field(
         default=None, alias="txtDescricaoMovimentoReceita"
     )
-    val_orcado_inicial: Decimal | None = Field(default=None, alias="valOrcadoInicial")
-    val_realizado: Decimal | None = Field(default=None, alias="valRealizado")
+    val_orcado_inicial: Decimal | int | None = Field(default=None, alias="valOrcadoInicial")
+    val_realizado: Decimal | int | None = Field(default=None, alias="valRealizado")
 
 
 class RegistroCredorSof(_RegistroSof):

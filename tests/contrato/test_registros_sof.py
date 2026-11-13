@@ -35,6 +35,8 @@ def _aliases_por_endpoint_derivados_do_manual() -> dict[Endpoint, set[str]]:
     ``Campo``. A extração usa a posição da URL, o cabeçalho "Dados de Retorno" e a tabela "Campos",
     sem depender desse rótulo inconsistente nem manter uma segunda lista manual de aliases.
     """
+    if not _MANUAL.is_file():
+        pytest.skip("Pasta referencias/ não disponível neste ambiente")
     texto = _MANUAL.read_text(encoding="utf-8")
     aliases_por_endpoint: dict[Endpoint, set[str]] = {}
 

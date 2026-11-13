@@ -1,5 +1,8 @@
 """Rotas ``GET /v1/views`` e ``GET /v1/{recurso}``, uma por view de ``api_smdhc``.
 
+Cada rota valida os parâmetros (422 ``application/problem+json``), consulta o ``ServicoLeitura``
+e devolve a página no modelo gerado da view (``NUMERIC`` como texto).
+
 Não importa ``smdhc_etl.db``, ``psycopg`` nem ``sqlalchemy`` diretamente (contrato do
 ``import-linter``).
 """
@@ -18,7 +21,12 @@ from smdhc_etl.api.esquemas import (
     ProblemaDetalhe,
 )
 from smdhc_etl.services.cadastro_contratos import Operador
-from smdhc_etl.services.leitura import ConsultaView, DescricaoView, ServicoLeitura
+from smdhc_etl.services.leitura import (
+    ConsultaView,
+    DescricaoView,
+    ErroConsultaView,
+    ServicoLeitura,
+)
 
 __all__ = ["router"]
 
@@ -159,7 +167,10 @@ def _criar_endpoint_view(esquema: EsquemaRecursoView) -> Callable[..., BaseModel
             incluir_total=incluir_total,
             ordenar_por=ordenar_por,
         )
-        pagina = servico.listar(esquema.recurso, consulta)
+        try:
+            pagina = servico.listar(esquema.recurso, consulta)
+        except ErroConsultaView as exc:
+            raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
         return esquema.modelo_pagina.model_validate(pagina.model_dump())
 
     consultar_view.__name__ = f"consultar_{esquema.recurso}"
@@ -187,10 +198,10 @@ def _registrar_rotas_views() -> None:
                     "content": {"application/problem+json": {}},
                     "description": "Filtro inexistente, coluna não filtrável ou limite inválido.",
                 },
-                501: {
+                503: {
                     "model": ProblemaDetalhe,
                     "content": {"application/problem+json": {}},
-                    "description": "Leitura no banco ainda não implementada nesta fase.",
+                    "description": "Banco de dados indisponível ou sem credencial de leitura.",
                 },
             },
         )

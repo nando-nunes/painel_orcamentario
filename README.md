@@ -1,117 +1,72 @@
 ---
 
-## Guia de Conexão SSH e Acesso ao Banco de Dados
+## Guia de Acesso ao Banco de Dados pela VPC
 
-Este projeto utiliza uma arquitetura segura onde o PostgreSQL 18.6 roda isolado em uma instância EC2 dedicada (ou via Docker com IP restrito), acessível externamente apenas através de túneis SSH criptografados.
+O PostgreSQL 18.6 roda em uma instância EC2 dedicada, dentro da VPC da AWS. O acesso é feito por conexão TCP direta a partir de instâncias ou máquinas da mesma VPC, com a porta liberada no painel administrativo.
+
+Host, porta, nome do banco, usuários e senhas não ficam no código nem neste repositório. Eles são informados no arquivo `.env` (ou no ambiente), conforme a seção 2.
 
 ---
 
 ### 1. Pré-requisitos
 
-* Possuir a chave privada SSH (`id_etl_tunnel` ou sua chave `.pem`) com permissões restritas no seu computador/servidor:
-```bash
-chmod 600 ~/.ssh/id_etl_tunnel
-
-```
-
-
-* Ter as credenciais de acesso configuradas no arquivo `.env` do projeto.
+* A máquina que executa o ETL ou a API precisa estar na mesma VPC, ou em rede com rota para ela.
+* A porta TCP do PostgreSQL precisa estar liberada, no painel administrativo e no grupo de segurança da EC2 do banco, para o IP ou grupo de segurança de origem.
+* As credenciais de escrita e de leitura devem estar no `.env` local. O arquivo `.env` não é versionado.
 
 ---
 
-### 2. Opção A: Criar um Túnel SSH Manual (Desenvolvimento Local)
+### 2. Configuração no `.env`
 
-Se você precisa conectar ferramentas como o **DataGrip**, **pgAdmin** ou rodar scripts localmente na sua máquina, abra um terminal e execute o comando de redirecionamento de porta (*Port Forwarding*):
-
-```bash
-ssh -i ~/.ssh/id_etl_tunnel -N \
-  -L 127.0.0.1:54321:127.0.0.1:5432 ubuntu@<IP_PUBLICO_OU_PRIVADO_EC2_BANCO>
-
-```
-
-* **O que o comando faz:** Cria uma "porta mágica" `54321` no seu computador local que encaminha todo o tráfego de forma segura para a porta `5432` do PostgreSQL na EC2 remota.
-* **String de Conexão (DataGrip / `.env` local):**
-```text
-postgresql+psycopg://etl_smdhc_user:SUA_SENHA@127.0.0.1:54321/app_production
-
-```
-
-
-
----
-
-### 3. Opção B: Configurar o Túnel SSH Persistente via `systemd` (Servidor de ETL / Produção)
-
-Para manter o túnel ativo ininterruptamente em uma segunda instância EC2 (garantindo que o pipeline Python nunca falhe por queda de conexão), configure-o como um serviço do sistema operacional:
-
-1. Crie o arquivo de configuração do serviço na EC2 do Python:
-```bash
-sudo nano /etc/systemd/system/pg-ssh-tunnel.service
-
-```
-
-
-2. Cole o conteúdo abaixo (substituindo `<IP_DA_EC2_DO_BANCO>` pelo IP real):
-```ini
-[Unit]
-Description=Tunel SSH Persistente para PostgreSQL 18.6 (DW SMDHC)
-After=network-online.target
-Wants=network-online.target
-
-[Service]
-User=ubuntu
-ExecStart=/usr/bin/ssh -i /home/ubuntu/.ssh/id_etl_tunnel -N \
-  -o StrictHostKeyChecking=accept-new \
-  -o ServerAliveInterval=30 \
-  -o ServerAliveCountMax=3 \
-  -o ExitOnForwardFailure=yes \
-  -L 127.0.0.1:54321:127.0.0.1:5432 ubuntu@<IP_DA_EC2_DO_BANCO>
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-
-```
-
-
-3. Ative e inicie o serviço:
-```bash
-sudo systemctl daemon-reload
-sudo systemctl enable --now pg-ssh-tunnel
-
-```
-
-
-4. **Verificação de sucesso:**
-```bash
-sudo systemctl status pg-ssh-tunnel
-
-```
-
-
-*Critério de êxito:* O status deve retornar `Active: active (running)` em verde e a porta local `54321` deve estar escutando (`ss -tlnp | grep 54321`).
-
----
-
-### 4. Configuração Integrada no `.env`
-
-No ambiente de produção (com o túnel `systemd` ativo) ou local (com o túnel manual aberto), configure as variáveis de ambiente do back-end Python da seguinte forma:
+Preencha as variáveis de banco com os valores fornecidos pelo administrador:
 
 ```env
-DB_HOST=127.0.0.1
-DB_PORT=54321
-DB_NAME=app_production
-DB_USER=etl_smdhc_user
-DB_PASSWORD=TroquePorUmaSenhaForte_ETL2026
-
+SMDHC_DB_HOST=<host-privado-do-banco-na-vpc>
+SMDHC_DB_PORTA=5432
+SMDHC_DB_NOME=<nome-do-banco>
+SMDHC_DB_SSLMODE=disable
+SMDHC_DB_ESCRITA_USUARIO=<usuario-de-escrita>
+SMDHC_DB_ESCRITA_SENHA=<senha-de-escrita>
+SMDHC_DB_LEITURA_USUARIO=<usuario-de-leitura>
+SMDHC_DB_LEITURA_SENHA=<senha-de-leitura>
 ```
+
+* `SMDHC_DB_HOST`, `SMDHC_DB_NOME` e os dois usuários não têm valor padrão. Se estiverem vazios, o código recusa abrir o pool e informa qual variável falta.
+* Para usar um `.env` que não está na pasta de execução, defina `SMDHC_ENV_FILE` com o caminho completo do arquivo. Sem essa variável, o código lê `.env` do diretório atual.
+* Ferramentas como DataGrip ou pgAdmin usam as mesmas informações: host, porta, banco e o login escolhido.
+
+---
+
+### 3. Verificação de conectividade
+
+Teste primeiro se a porta responde a partir da máquina de execução:
+
+```bash
+nc -vz <host-privado-do-banco-na-vpc> 5432
+```
+
+Depois, confira a configuração e as permissões do banco (somente leitura):
+
+```bash
+.venv/bin/smdhc-etl verificar-banco
+```
+
+---
+
+### 4. Solução de problemas
+
+| Sintoma | Causa provável | Ação |
+| --- | --- | --- |
+| `Configuração ausente: defina SMDHC_DB_HOST` (ou outra variável) | Variável vazia, ou `.env` não encontrado | Preencha a variável, ou defina `SMDHC_ENV_FILE` com o caminho do `.env`. |
+| `Credencial ausente: defina SMDHC_DB_..._SENHA` | Senha não informada | Preencha a senha no `.env` ou no ambiente. |
+| `nc` não conecta (timeout ou recusa) | Porta fechada no painel, no grupo de segurança ou fora da VPC | Confira a regra de entrada para a origem da conexão. |
+| Conecta, mas falha na autenticação | Usuário ou senha incorretos | Confira o par usuário e senha com o administrador do banco. |
 
 ---
 
 ## Pacote `smdhc_etl`
 
-O pacote `smdhc_etl` implementa a estrutura de ETL do Data Warehouse `dw_smdhc` (v5.1.0) — alimentado pela API-SOF v4 e pelos arquivos JSON exportados do Painel Orçamentário — e a API HTTP de leitura (`FastAPI`) sobre as **22 views** de `api_smdhc`.
+O pacote `smdhc_etl` implementa a estrutura de ETL do Data Warehouse `dw_smdhc` (v5.1.0) — alimentado pela API-SOF v4 e pelos arquivos CSV exportados do Painel Orçamentário — e a API HTTP de leitura (`FastAPI`) sobre as **22 views** de `api_smdhc`.
 
 Para detalhes de camadas, invariantes do banco e mapeamento de contratos, consulte:
 - [docs/arquitetura.md](docs/arquitetura.md)
@@ -133,13 +88,13 @@ Todas as variáveis utilizam o prefixo `SMDHC_` e podem ser definidas no ambient
 | --- | --- | --- |
 | `SMDHC_AMBIENTE` | `desenvolvimento` | Nome do ambiente de execução (`desenvolvimento`, `homologacao`, `producao`). |
 | `SMDHC_FUSO` | `America/Sao_Paulo` | Fuso horário IANA usado na interpretação de datas e carimbos de tempo sem offset. |
-| `SMDHC_DB_HOST` | `127.0.0.1` | Host do PostgreSQL (padrão alinhado ao túnel SSH local). |
-| `SMDHC_DB_PORTA` | `54321` | Porta do PostgreSQL (padrão alinhado ao túnel SSH local). |
-| `SMDHC_DB_NOME` | `app_production` | Nome do banco de dados PostgreSQL. |
+| `SMDHC_DB_HOST` | *(nenhum — obrigatório ao abrir o pool)* | Host ou IP privado do PostgreSQL na VPC. |
+| `SMDHC_DB_PORTA` | `5432` | Porta TCP do PostgreSQL. |
+| `SMDHC_DB_NOME` | *(nenhum — obrigatório ao abrir o pool)* | Nome do banco de dados PostgreSQL. |
 | `SMDHC_DB_SSLMODE` | `disable` | Modo SSL do `libpq` (`disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`). |
-| `SMDHC_DB_ESCRITA_USUARIO` | `smdhc_etl` | Usuário PostgreSQL do pool de escrita (membro de `service_role`). |
+| `SMDHC_DB_ESCRITA_USUARIO` | *(nenhum — obrigatório ao abrir o pool de escrita)* | Usuário PostgreSQL do pool de escrita (membro de `service_role`). |
 | `SMDHC_DB_ESCRITA_SENHA` | *(nenhum — `SecretStr`)* | Senha do usuário de escrita (exigida apenas ao abrir o pool de escrita). |
-| `SMDHC_DB_LEITURA_USUARIO` | `smdhc_api_leitura` | Usuário PostgreSQL do pool de leitura da API (membro de `authenticated`, `read-only`). |
+| `SMDHC_DB_LEITURA_USUARIO` | *(nenhum — obrigatório ao abrir o pool de leitura)* | Usuário PostgreSQL do pool de leitura da API (membro de `authenticated`, `read-only`). |
 | `SMDHC_DB_LEITURA_SENHA` | *(nenhum — `SecretStr`)* | Senha do usuário de leitura (exigida apenas ao abrir o pool de leitura). |
 | `SMDHC_DB_POOL_MIN` | `2` | Número mínimo de conexões mantidas em cada pool. |
 | `SMDHC_DB_POOL_MAX` | `10` | Número máximo de conexões em cada pool (`>= SMDHC_DB_POOL_MIN`). |
@@ -152,11 +107,12 @@ Todas as variáveis utilizam o prefixo `SMDHC_` e podem ser definidas no ambient
 | `SMDHC_SOF_API_CONCORRENCIA` | `4` | Número máximo de requisições concorrentes à API-SOF. |
 | `SMDHC_ESCOPO_EMPRESA` | `01` | Código da empresa PMSP de 2 dígitos considerada nas cargas. |
 | `SMDHC_ESCOPO_ORGAOS` | `["08","34","78","90"]` | Lista JSON dos códigos de órgão de 2 dígitos no escopo das cargas. |
-| `SMDHC_PAINEL_DIRETORIO` | `.` | Diretório padrão onde ficam os arquivos JSON exportados do Painel. |
+| `SMDHC_PAINEL_DIRETORIO` | `.` | Diretório padrão onde ficam os arquivos CSV exportados do Painel (`gestao-orcamentaria-*.csv`). |
 | `SMDHC_API_HOST` | `127.0.0.1` | Endereço de bind do servidor HTTP FastAPI. |
 | `SMDHC_API_PORTA` | `8000` | Porta TCP do servidor HTTP FastAPI. |
 | `SMDHC_API_CORS_ORIGENS` | `[]` | Lista JSON de origens permitidas no middleware CORS da API. |
 | `SMDHC_OPERADOR_LOCAL` | `operador-local@prefeitura.sp.gov.br` | Identificador do operador retornado por `obter_operador()` enquanto o login Entra ID não está ativo. |
+| `SMDHC_ENV_FILE` | *(nenhum — lê `.env` do diretório atual)* | Caminho completo do arquivo `.env` a ser lido. Não é um campo de `Configuracao`: é lida diretamente do ambiente por `carregar_configuracao()`. |
 
 ### 3. Comandos da CLI (`smdhc-etl`)
 
@@ -165,14 +121,14 @@ Todas as variáveis utilizam o prefixo `SMDHC_` e podem ser definidas no ambient
 .venv/bin/smdhc-etl --help
 .venv/bin/smdhc-etl carregar --help
 
-# Carregar um arquivo JSON do Painel Orçamentário
-.venv/bin/smdhc-etl carregar painel /caminho/gestao_orcamentaria_dotacoes.json --data-extracao 2026-10-31
+# Carregar um arquivo CSV do Painel Orçamentário (UTF-8, separador ";", vírgula decimal)
+.venv/bin/smdhc-etl carregar painel "/caminho/gestao-orcamentaria-dotacoes (5).csv" --data-extracao 2026-10-31
 
 # Carregar um endpoint específico da API-SOF v4
 .venv/bin/smdhc-etl carregar sof --endpoint despesas --ano 2026 --mes 10
 
 # Executar todas as 4 ondas (ORDEM_EXECUCAO) de uma competência
-.venv/bin/smdhc-etl carregar competencia --ano 2026 --mes 10 --diretorio-painel /caminho/json
+.venv/bin/smdhc-etl carregar competencia --ano 2026 --mes 10 --diretorio-painel /caminho/csv
 
 # Consultar o histórico recente em dw_smdhc.vw_qualidade_carga
 .venv/bin/smdhc-etl status --ultimas 20
@@ -196,7 +152,9 @@ Também é possível subir a API diretamente pelo `uvicorn` usando a factory:
 # Suíte de testes (arquitetura, oráculo do DDL, contratos e especificações xfail)
 .venv/bin/pytest
 
-# Testes de integração com PostgreSQL (exige SMDHC_TEST_DATABASE_URL apontando para banco *_teste)
+# Testes de integração com PostgreSQL: usam os logins do .env (criar_pool_escrita/criar_pool_leitura)
+# ou, se definida, SMDHC_TEST_DATABASE_URL (login dono/superusuário, com SET ROLE). Cada teste
+# termina em ROLLBACK. O banco precisa ter o DDL v5.1.0 e os papéis; nunca rode o DDL em banco com dados.
 .venv/bin/pytest -m integracao -v
 
 # Linter, formatação, tipagem estrita e contratos de camadas

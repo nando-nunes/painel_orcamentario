@@ -22,6 +22,7 @@ from pydantic.fields import FieldInfo
 from smdhc_etl.domain.dimensoes import DIMENSOES, ChaveNatural, Dimensao
 from smdhc_etl.domain.enums import TipoEventoContrato
 from smdhc_etl.domain.tipos import ValorJson
+from smdhc_etl.errors import ErroNormalizacao
 from smdhc_etl.transformers import dimensions
 from smdhc_etl.transformers.dimensions import CONSTRUTORES_CHAVE, chave_empenho
 from smdhc_etl.transformers.facts import (
@@ -840,13 +841,99 @@ def test_argumentos_de_teste_cobrem_as_30_dimensoes() -> None:
 
 
 @pytest.mark.parametrize("dimensao", list(Dimensao), ids=lambda d: d.value)
-def test_construtor_de_chave_e_stub_e_aceita_argumentos_validos(dimensao: Dimensao) -> None:
-    """Contrato de cobertura: o stub aceita a assinatura e levanta ``NotImplementedError``."""
+def test_construtor_de_chave_monta_a_chave_da_dimensao_na_ordem_da_chave_natural(
+    dimensao: Dimensao,
+) -> None:
+    """Um valor por coluna de ``chave_natural``; nas colunas ``sk_*``, a chave do pai."""
     construtor = CONSTRUTORES_CHAVE[dimensao]
     argumentos, nomeados = _ARGUMENTOS_VALIDOS[dimensao]
     inspect.signature(construtor).bind(*argumentos, **nomeados)
-    with pytest.raises(NotImplementedError):
-        construtor(*argumentos, **nomeados)
+    chave = construtor(*argumentos, **nomeados)
+    assert chave.dimensao is dimensao
+    colunas = DIMENSOES[dimensao].chave_natural
+    assert len(chave.valores) == len(colunas)
+    for coluna, valor in zip(colunas, chave.valores, strict=True):
+        if coluna.startswith("sk_"):
+            assert isinstance(valor, ChaveNatural), coluna
+            assert DIMENSOES[valor.dimensao].coluna_sk == coluna
+            assert valor.valores[0] == chave.valores[0], "o pai é do mesmo ano"
+        else:
+            assert isinstance(valor, (int, str)) and not isinstance(valor, bool), coluna
+
+
+@pytest.mark.parametrize(
+    "dimensao",
+    [d for d in Dimensao if isinstance(_ARGUMENTOS_VALIDOS[d][0][0], int)],
+    ids=lambda d: d.value,
+)
+def test_construtor_de_chave_recusa_ano_fora_de_2000_a_2100(dimensao: Dimensao) -> None:
+    construtor = CONSTRUTORES_CHAVE[dimensao]
+    argumentos, nomeados = _ARGUMENTOS_VALIDOS[dimensao]
+    for ano in (1999, 2101, True):
+        with pytest.raises(ErroNormalizacao):
+            construtor(ano, *argumentos[1:], **nomeados)
+
+
+@pytest.mark.parametrize(
+    ("construtor", "argumentos"),
+    [
+        (chave_empenho, (2024, "01", 0)),
+        (chave_empenho, (2024, "1", 10)),
+        (chave_empenho, (2024, "01", "10")),
+        (CONSTRUTORES_CHAVE[Dimensao.ORGAO], (2024, "01", "008")),
+        (CONSTRUTORES_CHAVE[Dimensao.NATUREZA_DESPESA], (2024, "33.90")),
+        (CONSTRUTORES_CHAVE[Dimensao.CREDOR], ("123",)),
+        (CONSTRUTORES_CHAVE[Dimensao.DOTACAO], (2024, " 01.08 ")),
+        (CONSTRUTORES_CHAVE[Dimensao.COMPROMISSO_PAGAR], (2024, "01", 1234)),
+    ],
+    ids=[
+        "empenho-codigo-zero",
+        "empresa-sem-zero",
+        "empenho-codigo-texto",
+        "orgao-longo",
+        "conta-fora-do-padrao",
+        "documento-curto",
+        "dotacao-com-espacos",
+        "compromisso-sem-documento-nem-nlp",
+    ],
+)
+def test_construtor_de_chave_recusa_valores_fora_das_validacoes_comuns(
+    construtor: Any, argumentos: tuple[Any, ...]
+) -> None:
+    with pytest.raises(ErroNormalizacao):
+        construtor(*argumentos)
+
+
+def test_chave_empenho_aninha_a_empresa_do_ano_do_empenho() -> None:
+    chave = chave_empenho(2024, "01", 1234)
+    assert chave == ChaveNatural(
+        dimensao=Dimensao.EMPENHO,
+        valores=(2024, ChaveNatural(dimensao=Dimensao.EMPRESA, valores=(2024, "01")), 1234),
+    )
+
+
+def test_chave_fonte_recurso_completa_os_componentes_opcionais_com_texto_vazio() -> None:
+    construtor = CONSTRUTORES_CHAVE[Dimensao.FONTE_RECURSO]
+    assert construtor(2026, "08").valores == (2026, "08", "", "", "", "", "", "")
+    assert construtor(2026, "08", cod_exercicio_fonte="0", cod_destinacao_recurso="1").valores == (
+        2026,
+        "08",
+        "0",
+        "",
+        "1",
+        "",
+        "",
+        "",
+    )
+
+
+def test_chaves_de_contrato_e_compromisso_seguem_o_formato_proposto() -> None:
+    assert CONSTRUTORES_CHAVE[Dimensao.CONTRATO](2024, "01", 123).valores == ("2024|01|123",)
+    compromisso = CONSTRUTORES_CHAVE[Dimensao.COMPROMISSO_PAGAR]
+    assert compromisso(2024, "01", 1234, numero_documento=567).valores == ("2024|01|1234|567||",)
+    assert compromisso(2024, "01", 1234, ano_nlp=2024, nr_nlp=89).valores == (
+        "2024|01|1234||2024|89",
+    )
 
 
 def test_assinatura_de_chave_empenho() -> None:

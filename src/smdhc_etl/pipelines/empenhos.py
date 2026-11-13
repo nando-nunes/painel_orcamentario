@@ -1,4 +1,4 @@
-"""Pipeline dos empenhos: o JSON do PAINEL, ``empenhos`` e ``despesasCredor`` da API-SOF."""
+"""Pipeline dos empenhos: o CSV do PAINEL, ``empenhos`` e ``despesasCredor`` da API-SOF."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ class PipelineEmpenhos(PipelineBase):
     )
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega os empenhos de ``pedido.endpoint`` (ainda não implementado).
+        """Carrega os empenhos de ``pedido.endpoint``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -53,6 +53,6 @@ class PipelineEmpenhos(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

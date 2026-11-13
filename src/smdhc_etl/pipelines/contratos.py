@@ -42,7 +42,7 @@ class PipelineContratos(PipelineBase):
     )
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega os contratos de ``pedido.endpoint`` (ainda não implementado).
+        """Carrega os contratos de ``pedido.endpoint``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -51,6 +51,6 @@ class PipelineContratos(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

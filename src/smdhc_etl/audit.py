@@ -4,10 +4,8 @@ Abre a carga, registra páginas e rejeições, finaliza com ``SUCESSO``, ``PARCI
 encerra cargas órfãs.
 
 ``RegistradorCarga`` é o contrato usado pelos pipelines. ``GerenciadorAuditoria`` é a implementação
-sobre uma fábrica de ``UnidadeDeTrabalho``; nesta fase os métodos de I/O são stubs
-(``NotImplementedError``) e documentam o comportamento esperado. ``calcular_status`` e
-``gerar_codigo_execucao`` são funções puras (sem I/O), também stubs, para que a Task 10.3 as teste
-como ``xfail`` estrito.
+sobre uma fábrica de ``UnidadeDeTrabalho``. ``calcular_status`` e ``gerar_codigo_execucao`` são
+funções puras (sem I/O).
 
 Ciclo de vida e transações
 --------------------------
@@ -101,12 +99,10 @@ os extrai de ``pagina.pedido.parametros`` com ``ESPECIFICACOES[endpoint].chave_a
 ``ESPECIFICACOES[endpoint].chave_mes``; endpoint sem chave, ou pedido sem esse parâmetro, grava
 ``NULL``. O trigger ``validar_origem_requisicao`` confere o resultado.
 
-Dependência de repositório (cargas órfãs)
------------------------------------------
-``RepositorioCarga`` **não** tem operação para fechar cargas ``EM_ANDAMENTO`` antigas, e
-``atualizar_status`` exige um ``id_carga`` conhecido. ``encerrar_orfas`` precisa de um método novo
-(a ser criado quando a Task 10 for implementada de verdade; esta fase não altera os
-repositórios)::
+Cargas órfãs
+------------
+``atualizar_status`` exige um ``id_carga`` conhecido, então ``encerrar_orfas`` usa o método
+próprio do repositório::
 
     def encerrar_orfas(self, *, iniciadas_antes_de: datetime, mensagem_erro: str) -> int: ...
 

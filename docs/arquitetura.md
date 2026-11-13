@@ -6,9 +6,9 @@ Este documento descreve a arquitetura em camadas do pacote `smdhc_etl`, os contr
 
 ## 1. Visão Geral e Camadas
 
-O pacote `smdhc_etl` tem duas responsabilidades complementares sobre o mesmo banco PostgreSQL 17+ (acessado por túnel SSH em `127.0.0.1:54321`):
+O pacote `smdhc_etl` tem duas responsabilidades complementares sobre o mesmo banco PostgreSQL 17+ (acessado por conexão TCP direta dentro da VPC da AWS):
 
-1. **Extração, Transformação e Carga (ETL):** extrair dados da API-SOF v4 (24 endpoints `SOF_API`) e dos arquivos JSON exportados do Painel Orçamentário (4 endpoints `PAINEL`), normalizar e validar cada registro sem perda de precisão e gravar dimensões, fatos, pontes e trilha de auditoria no schema privado `dw_smdhc`.
+1. **Extração, Transformação e Carga (ETL):** extrair dados da API-SOF v4 (24 endpoints `SOF_API`) e dos arquivos CSV exportados do Painel Orçamentário (4 endpoints `PAINEL`), normalizar e validar cada registro sem perda de precisão e gravar dimensões, fatos, pontes e trilha de auditoria no schema privado `dw_smdhc`.
 2. **API HTTP de Leitura:** expor exclusivamente as **22 views** do schema público `api_smdhc` para consumo do front-end via FastAPI (`127.0.0.1`), utilizando um pool de conexão estritamente somente leitura.
 
 ### Diagrama de Camadas
@@ -24,8 +24,8 @@ flowchart TB
   audit --> db
   extractors & transformers & db --> utils --> domain --> errors
   config --> errors
-  db -- "pool escrita: smdhc_etl ∈ service_role" --> DW[("dw_smdhc (55 tabelas)")]
-  db -- "pool leitura: smdhc_api_leitura ∈ authenticated, read-only" --> V[("api_smdhc (22 views)")]
+  db -- "pool escrita: login de SMDHC_DB_ESCRITA_USUARIO ∈ service_role" --> DW[("dw_smdhc (55 tabelas)")]
+  db -- "pool leitura: login de SMDHC_DB_LEITURA_USUARIO ∈ authenticated, read-only" --> V[("api_smdhc (22 views)")]
 ```
 
 ### Responsabilidades por Camada
@@ -36,7 +36,7 @@ flowchart TB
 | `config` | `smdhc_etl.config` | Configuração tipada via `pydantic-settings` (prefixo `SMDHC_`, `SecretStr` para segredos). | `errors` |
 | `domain` | `enums`, `tipos`, `catalogo`, `dimensoes`, `modelos` | Tipos estritos (`ValorMonetario`, `HashSha512`, `Competencia`), enums espelhados dos `CHECK`s do DDL, catálogo dos 31 endpoints (`ESPECIFICACOES`), registro das 30 dimensões com membro `-1` (`DIMENSOES`) e DTOs imutáveis. | `errors` |
 | `utils` | `hashes`, `parsers`, `emendas` | JSON canônico determinístico, SHA-512 e parsers de formato das fontes para tipos do DW. | `domain`, `errors` |
-| `extractors` | `base`, `sof_api_modelos`, `sof_api`, `painel_json` | Clientes de leitura da API-SOF v4 e dos arquivos JSON do Painel, produzindo `PaginaBruta`. | `utils`, `domain`, `config`, `errors` |
+| `extractors` | `base`, `sof_api_modelos`, `sof_api`, `painel_csv` | Clientes de leitura da API-SOF v4 e dos arquivos CSV do Painel, produzindo `PaginaBruta`. | `utils`, `domain`, `config`, `errors` |
 | `transformers` | `base`, `registros_painel`, `registros_sof`, `dimensions`, `facts`, `registro` | Validação de registros brutos e transformação pura (sem I/O) em `MembroDimensao`, linhas de fato/ponte e `RegistroRejeitado`. | `utils`, `domain`, `errors` |
 | `db` | `pools`, `sql`, `schema_dw`, `schema_api`, `uow`, `repositorios/*` | Pools `psycopg_pool`, metadados SQLAlchemy Core (`dw_smdhc` e `api_smdhc`), compilador SQL, `UnidadeDeTrabalho` e repositórios `psycopg`. | `utils`, `domain`, `config`, `errors` |
 | `audit` | `smdhc_etl.audit` | Ciclo de vida da auditoria de carga (`controle_carga`, `etl_requisicao`, `stg_raw_json`, `erro_registro_carga`). | `db`, `utils`, `domain`, `errors` |
@@ -98,13 +98,14 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
 | `service_role` | Role (`NOLOGIN`) | Papel de escrita do ETL | `USAGE` em `dw_smdhc` e `api_smdhc`; `SELECT, INSERT, UPDATE, DELETE` em todas as tabelas de `dw_smdhc`; `USAGE, SELECT` em todas as sequences; `SELECT` nas views de `api_smdhc`. |
 | `authenticated` | Role (`NOLOGIN`) | Papel de leitura autenticada | `USAGE` em `api_smdhc`; `SELECT` nas 22 views de `api_smdhc`; `EXECUTE` nas funções `exibir_*`; **nenhum** acesso direto a `dw_smdhc`. |
 | `anon` | Role (`NOLOGIN`) | Papel anônimo | `USAGE` em `api_smdhc`; `SELECT` nas 22 views de `api_smdhc`; **nenhum** acesso a `dw_smdhc`. |
-| `smdhc_etl` | Login (`LOGIN`) | Membro de `service_role` | Usado exclusivamente pelo `criar_pool_escrita` nos comandos de carga da CLI. |
-| `smdhc_api_leitura` | Login (`LOGIN`) | Membro de `authenticated` + `ALTER ROLE ... SET default_transaction_read_only = on` | Usado exclusivamente pelo `criar_pool_leitura` na API HTTP e em consultas de leitura. |
+| `etl_smdhc_user` | Login (`LOGIN`) | Membro de `service_role` | Login de escrita padrão do `.env` (`SMDHC_DB_ESCRITA_USUARIO`); usado exclusivamente pelo `criar_pool_escrita` nos comandos de carga da CLI. |
+| `smdhc_etl` | Login (`LOGIN`) | Membro de `service_role` | Nome histórico do login de escrita, mantido por compatibilidade. |
+| `api_smdhc_leitura` | Login (`LOGIN`) | Membro de `authenticated` + `ALTER ROLE ... SET default_transaction_read_only = on` | Usado exclusivamente pelo `criar_pool_leitura` na API HTTP e em consultas de leitura. |
 
 ### Pools de Conexão (`src/smdhc_etl/db/pools.py`)
 
-- **`criar_pool_escrita(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_escrita_usuario` (`smdhc_etl`), senha passada via `kwargs={"password": ...}` (nunca na string `conninfo`, evitando vazamento em `repr(pool)` e logs) e `options="-c statement_timeout=..."`.
-- **`criar_pool_leitura(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_leitura_usuario` (`smdhc_api_leitura`), senha em `kwargs` e `options="-c statement_timeout=... -c default_transaction_read_only=on"`. Dessa forma, a proteção somente leitura é garantida duplamente: na sessão de cada conexão do pool e nos `GRANT`s do papel no PostgreSQL.
+- **`criar_pool_escrita(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_escrita_usuario` (definido por `SMDHC_DB_ESCRITA_USUARIO`), senha passada via `kwargs={"password": ...}` (nunca na string `conninfo`, evitando vazamento em `repr(pool)` e logs) e `options="-c statement_timeout=..."`.
+- **`criar_pool_leitura(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_leitura_usuario` (definido por `SMDHC_DB_LEITURA_USUARIO`), senha em `kwargs` e `options="-c statement_timeout=... -c default_transaction_read_only=on"`. Dessa forma, a proteção somente leitura é garantida duplamente: na sessão de cada conexão do pool e nos `GRANT`s do papel no PostgreSQL.
 
 ---
 
@@ -112,10 +113,10 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
 
 | Regra Invariante | Onde e como o código a garante |
 | --- | --- |
-| **1. Schemas privado (`dw_smdhc`) e público (`api_smdhc`)** | Dois pools e dois logins distintos (`smdhc_etl` e `smdhc_api_leitura`); leitura da API restrita a `db.schema_api` (`VIEWS_API`); contratos do `import-linter` impedindo que `services.leitura`, `db.repositorios.leitura` e `api.rotas` acessem `db.schema_dw`; sessão de leitura com `default_transaction_read_only=on`; `ContextoApi` não recebe credencial nem pool de escrita. |
+| **1. Schemas privado (`dw_smdhc`) e público (`api_smdhc`)** | Dois pools e dois logins distintos (`smdhc_etl` e `api_smdhc_leitura`); leitura da API restrita a `db.schema_api` (`VIEWS_API`); contratos do `import-linter` impedindo que `services.leitura`, `db.repositorios.leitura` e `api.rotas` acessem `db.schema_dw`; sessão de leitura com `default_transaction_read_only=on`; `ContextoApi` não recebe credencial nem pool de escrita. |
 | **2. Python orquestra o ETL e calcula os hashes** | `utils.hashes` implementa `json_canonico` e calcula `HashSha512` em Python (`hash_parametros`, `hash_payload`, `hash_registro`, `hash_atributos`). A mesma função `hash_parametros(pagina.pedido.parametros)` gera `etl_requisicao.hash_parametros` e `hash_filtros` nas tabelas de despesa, satisfazendo o trigger `validar_contexto_fato`. |
 | **3. `NULL` é diferente de `0` (sem arredondamento silencioso)** | `ValorMonetario` exige `Decimal` estrito com até 18 dígitos e 2 casas decimais (`allow_inf_nan=False`). `parsers.valor_monetario` converte `""` e `None` em `None` (`NULL` no banco) e `0` em `Decimal("0.00")`. Valores `float` ou com mais de 2 casas decimais levantam `ErroNormalizacao`. Na API HTTP, toda coluna `Numeric` é serializada como string (`"1234.50"`) ou `null`. |
-| **4. Códigos de negócio como texto com zeros à esquerda** | `LARGURA_CODIGO` define a largura canônica de cada código (`empresa=2`, `orgao=2`, `unidade=2`, `funcao=2`, `subfuncao=3`, `programa=4`, `projeto_atividade=4`, `categoria=1`, `grupo=1`, `modalidade=2`, `elemento=2`, `subelemento=2`). `parsers.codigo` preenche zeros à esquerda (`8` → `"08"`), `parsers.orgao_unidade` reconstrói o zero à direita perdido pelo float do JSON (`Decimal("78.1")` → `("78", "10")`), e os modelos de origem usam `strict=True`. |
+| **4. Códigos de negócio como texto com zeros à esquerda** | `LARGURA_CODIGO` define a largura canônica de cada código (`empresa=2`, `orgao=2`, `unidade=2`, `funcao=2`, `subfuncao=3`, `programa=4`, `projeto_atividade=4`, `categoria=1`, `grupo=1`, `modalidade=2`, `elemento=2`, `subelemento=2`). `parsers.codigo` preenche zeros à esquerda (`8` → `"08"`), `parsers.orgao_unidade` reconstrói o zero à direita perdido no número do CSV (`Decimal("78.1")` → `("78", "10")`), e os modelos de origem usam `strict=True`. |
 | **5. Membro desconhecido `-1` (`Nao Informado`)** | `MEMBRO_DESCONHECIDO = -1` e `DIMENSOES` mapeiam as 30 dimensões que possuem a linha sentinela `-1`. `schema_dw.valor_sk_ausente(tabela, coluna)` devolve `-1` para toda FK `sk_*` `NOT NULL` (inclusive `f_liquidacao.sk_empenho`, que não possui `DEFAULT` no DDL) e `None` (`NULL`) nas FKs anuláveis de `f_despesa_sof_snapshot` e `f_despesa_credor_sof_snapshot`. |
 | **6. Alteração manual auditada na mesma transação** | `ServicoCadastroContratos.aplicar()` documenta a execução atômica numa única `UnidadeDeTrabalho`: (1) abre `controle_carga` com `cod_origem_dado = 'CADASTRO'`, (2) insere `etl_requisicao` com `CADASTRO_CONTRATOS` (`FILE`, `OK`), (3) arquiva o comando em `stg_raw_json`, (4) atualiza `d_contrato` e fatos/pontes de contrato e (5) finaliza a carga. Qualquer erro faz rollback completo. |
 
@@ -144,7 +145,7 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
 ## 6. Decisões Arquiteturais
 
 - **`psycopg_pool` + SQLAlchemy Core (sem ORM):** o SQLAlchemy Core é utilizado apenas como construtor declarativo de metadados (`schema_dw.py` e `schema_api.py`) e compilador de instruções SQL parametrizadas (`db/sql.py` com placeholders `%(nome)s`). Toda execução de I/O, controle transacional (`UnidadeDeTrabalho`) e carga em lote via protocolo `COPY` é feita diretamente sobre conexões `psycopg` v3 gerenciadas por `psycopg_pool.ConnectionPool`.
-- **`Decimal` ponta a ponta:** payloads JSON são lidos com `json.loads(..., parse_float=Decimal)`, transformados como `ValorMonetario` (`Decimal` quantizado em `0.01`), gravados no PostgreSQL como `NUMERIC` pelo adaptador nativo do `psycopg` e expostos pela API HTTP como strings decimais (`"1234.50"`), eliminando qualquer imprecisão binária de ponto flutuante (`float`).
+- **`Decimal` ponta a ponta:** payloads JSON da API-SOF são lidos com `json.loads(..., parse_float=Decimal)` e números com ponto dos CSVs do Painel viram `Decimal` no extrator, transformados como `ValorMonetario` (`Decimal` quantizado em `0.01`), gravados no PostgreSQL como `NUMERIC` pelo adaptador nativo do `psycopg` e expostos pela API HTTP como strings decimais (`"1234.50"`), eliminando qualquer imprecisão binária de ponto flutuante (`float`).
 - **Política de falha parcial (`PARCIAL`):** um registro com erro de schema, normalização ou chave natural não interrompe o lote; ele é capturado como `RegistroRejeitado`, gravado em `dw_smdhc.erro_registro_carga` com a linha bruta original e a carga prossegue para publicar os registros válidos com status final `PARCIAL` (código de saída `3` na CLI). O mesmo vale quando uma requisição da API-SOF falha após as tentativas configuradas, desde que ao menos uma página da carga tenha sido processada com `OK`.
 - **Uso restrito do `pandas`:** o `pandas` é restrito a operações internas em lote na camada `transformers` (deduplicação e extração de combinações distintas de chaves), nunca atravessa fronteiras entre camadas, nunca usa `pd.read_sql` e nunca converte valores monetários para `float64` (opera sempre com `dtype=object` preservando `Decimal`).
 

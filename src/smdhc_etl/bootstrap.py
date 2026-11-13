@@ -11,25 +11,31 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Protocol
 
 from smdhc_etl.audit import GerenciadorAuditoria, RegistradorCarga
 from smdhc_etl.config import Configuracao, carregar_configuracao
 from smdhc_etl.db.pools import PoolConexoes, criar_pool_escrita, criar_pool_leitura
+from smdhc_etl.db.repositorios.consultas import RepositorioConsultas, RepositorioConsultasPsycopg
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura, RepositorioLeituraPsycopg
 from smdhc_etl.db.schema_api import EspecView
 from smdhc_etl.db.uow import UnidadeDeTrabalho, UnidadeDeTrabalhoPsycopg
 from smdhc_etl.domain.catalogo import Endpoint
-from smdhc_etl.domain.enums import OrigemDado
+from smdhc_etl.domain.enums import FinalidadeRequisicao, OrigemDado
 from smdhc_etl.domain.modelos import ResumoCarga
 from smdhc_etl.domain.tipos import Competencia
-from smdhc_etl.errors import ErroIntegridadeInterna
+from smdhc_etl.errors import ErroConfiguracao, ErroIntegridadeInterna
 from smdhc_etl.extractors.base import Extrator
-from smdhc_etl.extractors.painel_json import LeitorArquivoPainel
+from smdhc_etl.extractors.painel_csv import LeitorArquivoPainel
 from smdhc_etl.extractors.sof_api import ClienteSofApi
 from smdhc_etl.pipelines.base import PedidoCarga, Pipeline
-from smdhc_etl.pipelines.orquestrador import ORDEM_EXECUCAO, PIPELINES
+from smdhc_etl.pipelines.orquestrador import (
+    PIPELINES,
+    executar_competencia,
+    localizar_arquivos_painel,
+)
 from smdhc_etl.pipelines.planejamento import PlanejadorRequisicoes, PlanejadorRequisicoesSof
 from smdhc_etl.services.cadastro_contratos import (
     Operador,
@@ -60,17 +66,24 @@ class PoolGerenciavel(Protocol):
 
 
 class _RepositorioLeituraTardio:
-    """Repositório de leitura que adia a exigência de credencial até o momento do I/O.
+    """Repositório de leitura usado quando não há credencial de leitura configurada.
 
-    Permite subir a aplicação ou inspecionar o OpenAPI e ``/saude`` sem ``.env``, mantendo a
-    exigência de ``SMDHC_DB_LEITURA_SENHA`` quando ``verificar_conexao`` é chamado.
+    Permite subir a aplicação ou inspecionar o OpenAPI e ``/saude`` sem ``.env``. Toda leitura
+    exige ``SMDHC_DB_LEITURA_SENHA`` e, sem ela, levanta ``ErroConfiguracao`` (a API responde
+    503); a mensagem cita só o nome da variável.
     """
 
     def __init__(self, cfg: Configuracao) -> None:
         self._cfg = cfg
 
     def __repr__(self) -> str:
-        return f"{type(self).__name__}(db_host={self._cfg.db_host!r})"
+        return f"{type(self).__name__}()"
+
+    def _exigir_credencial(self) -> ErroConfiguracao:
+        self._cfg.credenciais_leitura()
+        return ErroConfiguracao(  # pragma: no cover - a credencial ausente já levantou acima
+            "O repositório de leitura foi criado sem credencial; recrie o contexto da API."
+        )
 
     def listar(
         self,
@@ -80,14 +93,42 @@ class _RepositorioLeituraTardio:
         limite: int,
         deslocamento: int,
     ) -> list[dict[str, Any]]:
-        raise NotImplementedError("A leitura das views no banco ainda não foi implementada.")
+        _ = (view, filtros, ordenar_por, limite, deslocamento)
+        raise self._exigir_credencial()
 
     def contar(self, view: EspecView, filtros: Mapping[str, Any]) -> int:
-        raise NotImplementedError("A contagem das views no banco ainda não foi implementada.")
+        _ = (view, filtros)
+        raise self._exigir_credencial()
 
     def verificar_conexao(self) -> None:
-        self._cfg.credenciais_leitura()
-        raise NotImplementedError("A verificação de conexão ainda não foi implementada.")
+        raise self._exigir_credencial()
+
+
+class _PoolTardio:
+    """Abre o pool de escrita do ETL na primeira vez que alguém precisa de conexão.
+
+    Sem a credencial de escrita, ``obter`` levanta ``ErroConfiguracao`` (pela mesma regra de
+    ``criar_pool_escrita``). O pool é aberto com ``wait=True``: um banco inacessível falha logo,
+    com o erro do pool, em vez de na primeira consulta.
+    """
+
+    def __init__(self, cfg: Configuracao, pool: PoolConexoes | None) -> None:
+        self._cfg = cfg
+        self._pool = pool
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(pool_criado={self._pool is not None})"
+
+    def obter(self) -> PoolConexoes:
+        if self._pool is None:
+            self._pool = criar_pool_escrita(self._cfg)
+        if self._pool.closed:
+            self._pool.open(wait=True)
+        return self._pool
+
+    @property
+    def pool(self) -> PoolConexoes | None:
+        return self._pool
 
 
 @dataclass
@@ -130,6 +171,7 @@ class ContextoEtl:
         pipelines: instâncias de ``Pipeline`` indexadas pelos 28 ``Endpoint`` em escopo.
         servico_cadastro: serviço de cadastro manual de contratos (Regra 6).
         servico_leitura: serviço de leitura das views públicas.
+        consultas: leituras do ETL em ``dw_smdhc`` (planejamento, status e verificação).
         pool_escrita: pool de escrita do ETL, quando a credencial de escrita está configurada.
         pool_leitura: pool de leitura, quando a credencial de leitura está configurada.
     """
@@ -142,8 +184,10 @@ class ContextoEtl:
     pipelines: Mapping[Endpoint, Pipeline]
     servico_cadastro: ServicoCadastroContratos
     servico_leitura: ServicoLeitura
+    consultas: RepositorioConsultas | None = None
     pool_escrita: PoolConexoes | None = None
     pool_leitura: PoolConexoes | None = None
+    _pool_tardio: _PoolTardio | None = None
 
     def obter_pipeline(self, endpoint: Endpoint) -> Pipeline:
         """Devolve o pipeline responsável por ``endpoint``.
@@ -162,40 +206,60 @@ class ContextoEtl:
         """Executa o pipeline correspondente a ``pedido.endpoint``."""
         return self.obter_pipeline(pedido.endpoint).executar(pedido)
 
-    def carregar_competencia(self, competencia: Competencia) -> list[ResumoCarga]:
-        """Executa a carga completa de uma competência seguindo ``ORDEM_EXECUCAO`` (stub).
+    def carregar_competencia(
+        self,
+        competencia: Competencia,
+        *,
+        diretorio_painel: Path | None = None,
+        finalidade: FinalidadeRequisicao = FinalidadeRequisicao.PUBLICACAO,
+    ) -> list[ResumoCarga]:
+        """Executa a carga completa de uma competência seguindo ``ORDEM_EXECUCAO``.
+
+        Os CSVs do PAINEL são procurados em ``diretorio_painel`` (ou em
+        ``Configuracao.painel_diretorio``); os que não existem são pulados.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroCarga: se o diretório do PAINEL não existe.
         """
-        _ = (competencia, ORDEM_EXECUCAO)
-        raise NotImplementedError(
-            "A orquestração completa de competência não está implementada nesta fase."
+        diretorio = diretorio_painel if diretorio_painel is not None else self.cfg.painel_diretorio
+        return executar_competencia(
+            self.pipelines,
+            competencia,
+            arquivos_painel=localizar_arquivos_painel(diretorio),
+            finalidade=finalidade,
         )
+
+    def _exigir_consultas(self) -> RepositorioConsultas:
+        if self.consultas is None:
+            self.cfg.credenciais_escrita()
+            raise ErroConfiguracao(  # pragma: no cover - a credencial ausente já levantou acima
+                "O contexto do ETL foi criado sem acesso ao banco."
+            )
+        return self.consultas
 
     def consultar_status(
         self, *, id_carga: int | None = None, ultimas: int = 10
     ) -> list[dict[str, Any]]:
-        """Consulta ``dw_smdhc.vw_qualidade_carga`` para o subcomando ``status`` (stub).
+        """Consulta ``dw_smdhc.vw_qualidade_carga`` para o subcomando ``status``.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroConfiguracao: se a credencial de escrita do ETL não está configurada.
         """
-        _ = (id_carga, ultimas)
-        raise NotImplementedError(
-            "A consulta de status de cargas não está implementada nesta fase."
-        )
+        return self._exigir_consultas().consultar_status(id_carga=id_carga, ultimas=ultimas)
 
     def verificar_banco(self) -> dict[str, Any]:
-        """Confere endpoints, views, membros ``-1`` e permissões do banco (stub).
+        """Confere endpoints, views, membros ``-1`` e permissões do banco (só leitura).
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroConfiguracao: se a credencial de escrita do ETL não está configurada.
         """
-        raise NotImplementedError("A verificação do banco não está implementada nesta fase.")
+        return self._exigir_consultas().verificar_banco(usuario_leitura=self.cfg.usuario_leitura())
 
     def fechar(self) -> None:
         """Fecha os pools de conexão criados no contexto."""
+        pool_tardio = self._pool_tardio.pool if self._pool_tardio is not None else None
+        if pool_tardio is not None and pool_tardio is not self.pool_escrita:
+            pool_tardio.close()
         if self.pool_escrita is not None:
             self.pool_escrita.close()
         if self.pool_leitura is not None:
@@ -229,15 +293,24 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
 
 
 def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
-    """Compõe o ``ContextoEtl`` ligando extratores, planejador, auditoria e todos os pipelines."""
+    """Compõe o ``ContextoEtl`` ligando extratores, planejador, auditoria e todos os pipelines.
+
+    Não conecta: o pool de escrita é aberto na primeira unidade de trabalho ou consulta. Sem a
+    credencial de escrita, o contexto é criado mesmo assim (``--help`` e os testes não precisam
+    de ``.env``), e a primeira operação no banco levanta ``ErroConfiguracao``.
+    """
     config = cfg if cfg is not None else carregar_configuracao()
     pool_escrita: PoolConexoes | None = None
     if config.db_escrita_senha is not None:
         pool_escrita = criar_pool_escrita(config)
+    pool_tardio = _PoolTardio(config, pool_escrita)
 
     def _criar_uow() -> UnidadeDeTrabalho:
-        pool = pool_escrita if pool_escrita is not None else criar_pool_escrita(config)
-        return UnidadeDeTrabalhoPsycopg(pool)
+        return UnidadeDeTrabalhoPsycopg(pool_tardio.obter())
+
+    consultas: RepositorioConsultas | None = None
+    if pool_escrita is not None:
+        consultas = RepositorioConsultasPsycopg(pool_tardio.obter)
 
     pool_leitura: PoolConexoes | None = None
     repositorio_leitura: RepositorioLeitura
@@ -257,6 +330,7 @@ def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
     planejador = PlanejadorRequisicoesSof(
         cod_empresa=config.escopo_empresa,
         orgaos=config.escopo_orgaos,
+        fonte=consultas,
     )
 
     instancias_por_classe: dict[type[Pipeline], Pipeline] = {}
@@ -271,6 +345,8 @@ def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
                 extratores=extratores,
                 planejador=planejador,
                 cod_empresa_escopo=config.escopo_empresa,
+                fuso=config.fuso,
+                diretorio_painel=config.painel_diretorio,
             )
             instancias_por_classe[classe_pipeline] = instancia
         mapa_pipelines[endpoint] = instancia
@@ -286,6 +362,8 @@ def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
         pipelines=MappingProxyType(mapa_pipelines),
         servico_cadastro=servico_cadastro,
         servico_leitura=servico_leitura,
+        consultas=consultas,
         pool_escrita=pool_escrita,
         pool_leitura=pool_leitura,
+        _pool_tardio=pool_tardio,
     )

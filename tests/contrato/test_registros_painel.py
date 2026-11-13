@@ -1,8 +1,7 @@
-"""Contratos dos registros brutos dos quatro arquivos JSON do painel."""
+"""Contratos dos registros brutos dos quatro arquivos CSV do painel."""
 
 from __future__ import annotations
 
-import json
 import os
 from decimal import Decimal
 from pathlib import Path
@@ -11,6 +10,8 @@ from typing import Any
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from smdhc_etl.errors import ErroCarga
+from smdhc_etl.extractors.painel_csv import ler_csv_painel
 from smdhc_etl.transformers.registros_painel import (
     RegistroDotacaoPainel,
     RegistroEmpenhoPainel,
@@ -29,43 +30,17 @@ _CASOS_PAINEL: tuple[tuple[str, type[BaseModel]], ...] = (
 )
 
 
-def _carregar_json(caminho: Path) -> list[dict[str, Any]]:
-    """Carrega JSON sem converter números decimais para ``float`` binário."""
-    conteudo = json.loads(caminho.read_text(encoding="utf-8"), parse_float=Decimal)
-    assert isinstance(conteudo, list), "a raiz do arquivo deve ser uma lista"
-    assert all(isinstance(registro, dict) for registro in conteudo), (
-        "todos os itens do arquivo devem ser objetos"
-    )
-    return conteudo
+def _carregar_csv(caminho: Path) -> list[dict[str, Any]]:
+    """Carrega o CSV como o extrator do PAINEL: inteiros viram ``int`` e ``78.1``, ``Decimal``."""
+    return ler_csv_painel(caminho)
 
 
 def _carregar_amostra_autorizada(caminho: Path, nome: str) -> list[dict[str, Any]]:
-    """Carrega uma amostra sem expor valores em erros de teste.
-
-    A amostra observada de liquidações não contém apenas o ``]`` final. Para essa amostra,
-    acrescentamos exclusivamente esse delimitador em memória e aceitamos o resultado somente
-    quando o documento inteiro passa a ser um JSON válido. Qualquer outro erro estrutural é
-    rejeitado, e o arquivo autorizado nunca é modificado.
-    """
-    texto = caminho.read_text(encoding="utf-8")
+    """Carrega uma amostra sem expor valores em erros de teste."""
     try:
-        conteudo = json.loads(texto, parse_float=Decimal)
-    except json.JSONDecodeError:
-        texto_sem_espacos = texto.rstrip()
-        if nome != "liquidacoes" or not texto_sem_espacos.endswith("}"):
-            raise AssertionError(f"{nome}: estrutura JSON inválida") from None
-        try:
-            conteudo = json.loads(f"{texto_sem_espacos}]", parse_float=Decimal)
-        except json.JSONDecodeError:
-            raise AssertionError(
-                f"{nome}: truncamento não se limita ao delimitador final da lista"
-            ) from None
-
-    if not isinstance(conteudo, list):
-        raise AssertionError(f"{nome}: a raiz JSON não é uma lista")
-    if not all(isinstance(registro, dict) for registro in conteudo):
-        raise AssertionError(f"{nome}: existe item que não é objeto JSON")
-    return conteudo
+        return ler_csv_painel(caminho)
+    except ErroCarga:
+        raise AssertionError(f"{nome}: estrutura CSV inválida") from None
 
 
 def _aliases(modelo: type[BaseModel]) -> set[str]:
@@ -98,15 +73,15 @@ def test_fixture_sintetica_valida_e_tem_exatamente_os_aliases_do_modelo(
     nome: str,
     modelo: type[BaseModel],
 ) -> None:
-    registros = _carregar_json(_DIRETORIO_FIXTURES / f"{nome}.json")
+    registros = _carregar_csv(_DIRETORIO_FIXTURES / f"{nome}.csv")
 
     _validar_registros_sem_expor_valores(nome, modelo, registros)
 
 
 def test_fixtures_sinteticas_cobrem_explicitamente_os_casos_de_borda() -> None:
-    dotacoes = _carregar_json(_DIRETORIO_FIXTURES / "dotacoes.json")
-    empenhos = _carregar_json(_DIRETORIO_FIXTURES / "empenhos.json")
-    liquidacoes = _carregar_json(_DIRETORIO_FIXTURES / "liquidacoes.json")
+    dotacoes = _carregar_csv(_DIRETORIO_FIXTURES / "dotacoes.csv")
+    empenhos = _carregar_csv(_DIRETORIO_FIXTURES / "empenhos.csv")
+    liquidacoes = _carregar_csv(_DIRETORIO_FIXTURES / "liquidacoes.csv")
 
     assert dotacoes[0]["ORCADO_ATUAL"] == "61511,59"
     assert dotacoes[0]["ORCADO_DISPONIVEL"] == 90000
@@ -128,7 +103,7 @@ def test_amostra_autorizada_valida_e_tem_exatamente_os_aliases_do_modelo(
         pytest.skip("SMDHC_AMOSTRAS_DIR não definida")
 
     diretorio = Path(diretorio_configurado)
-    encontrados = sorted(diretorio.glob(f"gestao_orcamentaria_{nome}*.json"))
+    encontrados = sorted(diretorio.glob(f"gestao[-_]orcamentaria[-_]{nome}*.csv"))
     assert len(encontrados) == 1, (
         f"{nome}: esperado um arquivo autorizado; encontrados {len(encontrados)}"
     )
@@ -141,7 +116,7 @@ _CAMPOS_DO_EMPENHO = ("ANO_EPH", "COD_EPH")
 
 
 def _liquidacao_com(**alteracoes: Any) -> RegistroLiquidacaoPainel:
-    base = _carregar_json(_DIRETORIO_FIXTURES / "liquidacoes.json")[0]
+    base = _carregar_csv(_DIRETORIO_FIXTURES / "liquidacoes.csv")[0]
     return RegistroLiquidacaoPainel.model_validate({**base, **alteracoes})
 
 
@@ -157,7 +132,7 @@ def test_liquidacao_aceita_none_texto_e_inteiro_em_ano_e_codigo_do_empenho(
 
 @pytest.mark.parametrize("campo", _CAMPOS_DO_EMPENHO)
 def test_liquidacao_aceita_chave_ausente_em_ano_e_codigo_do_empenho(campo: str) -> None:
-    base = _carregar_json(_DIRETORIO_FIXTURES / "liquidacoes.json")[0]
+    base = _carregar_csv(_DIRETORIO_FIXTURES / "liquidacoes.csv")[0]
     del base[campo]
     registro = RegistroLiquidacaoPainel.model_validate(base)
     assert getattr(registro, campo.lower()) is None
@@ -173,7 +148,7 @@ def test_liquidacao_continua_recusando_float_decimal_e_bool_em_ano_e_codigo_do_e
 
 
 def test_liquidacao_continua_exigindo_os_demais_campos() -> None:
-    base = _carregar_json(_DIRETORIO_FIXTURES / "liquidacoes.json")[0]
+    base = _carregar_csv(_DIRETORIO_FIXTURES / "liquidacoes.csv")[0]
     del base["COD_IDT_EMP_SOF"]
     with pytest.raises(ValidationError):
         RegistroLiquidacaoPainel.model_validate(base)

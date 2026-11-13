@@ -32,7 +32,7 @@ class PipelineReceitas(PipelineBase):
     endpoints: ClassVar[frozenset[Endpoint]] = frozenset({Endpoint.MOVIMENTOS_RECEITA})
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega os movimentos de receita de ``pedido`` (ainda não implementado).
+        """Carrega os movimentos de receita de ``pedido``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -41,6 +41,6 @@ class PipelineReceitas(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

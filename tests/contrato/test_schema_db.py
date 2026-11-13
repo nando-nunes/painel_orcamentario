@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from apoio.ddl_catalogo import CAMINHO_DDL, Catalogo, Coluna, Tabela, carregar_catalogo
+from apoio.ddl_catalogo import Catalogo, Coluna, Tabela, carregar_catalogo, ler_ddl
 from sqlalchemy import (
     BIGINT,
     BOOLEAN,
@@ -226,7 +226,7 @@ def _itens_select_vw_qualidade_carga() -> list[str]:
     O oráculo só expõe as views de ``api_smdhc``. Cada item do ``SELECT`` começa em linha nova com
     4 espaços de recuo; as linhas de continuação têm recuo maior.
     """
-    ddl = CAMINHO_DDL.read_text(encoding="utf-8")
+    ddl = ler_ddl()
     achado = re.search(
         r"CREATE\s+VIEW\s+dw_smdhc\.vw_qualidade_carga\s+AS\s+SELECT\s+(?P<corpo>.*?)\n\s*FROM\s",
         ddl,

@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, get_args
 
 import pytest
-from apoio.ddl_catalogo import CAMINHO_DDL, Catalogo, carregar_catalogo
+from apoio.ddl_catalogo import Catalogo, carregar_catalogo, ler_ddl
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -392,7 +392,7 @@ def test_hash_sha512_rejeita_quebra_de_linha_no_fim_e_bytes() -> None:
 
 def _intervalo_de_d_tempo() -> tuple[date, date]:
     """Primeiro e último dia carregados em ``d_tempo``, lidos da chamada de ``popular_d_tempo``."""
-    ddl = CAMINHO_DDL.read_text(encoding="utf-8")
+    ddl = ler_ddl()
     carga = re.search(
         r"SELECT dw_smdhc\.popular_d_tempo\(DATE '(\d{4}-\d\d-\d\d)', DATE '(\d{4}-\d\d-\d\d)'\)",
         ddl,

@@ -40,11 +40,38 @@ _SK_OBRIGATORIAS_POR_TABELA: Final[Mapping[str, frozenset[str]]] = MappingProxyT
 )
 
 
+_PONTES: Final[Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]]] = MappingProxyType(
+    {
+        "b_dotacao_coordenacao": (("sk_dotacao", "sk_coordenacao"), ("percentual_alocacao",)),
+        "b_dotacao_politica": (("sk_dotacao", "sk_politica"), ("percentual_alocacao",)),
+        "b_contrato_credor": (("sk_contrato", "sk_credor", "cod_origem_dado"), ()),
+        "b_contrato_dotacao": (
+            ("sk_contrato", "sk_dotacao", "cod_origem_dado"),
+            ("percentual_alocacao", "valor_alocado"),
+        ),
+        "b_contrato_coordenacao": (("sk_contrato", "sk_coordenacao"), ()),
+    }
+)
+"""Por ponte: colunas do vínculo (as de ``validar_intervalo_ponte``) e atributos comparados."""
+
+
 class RepositorioFatos(Protocol):
     """Grava linhas de tabelas fato e ponte de ``dw_smdhc``."""
 
     def inserir(self, tabela: str, linhas: Sequence[Mapping[str, Any]]) -> int:
         """Insere ``linhas`` em ``tabela`` via COPY e devolve quantas gravou."""
+        ...
+
+    def sincronizar_ponte(
+        self,
+        tabela: str,
+        linhas: Sequence[Mapping[str, Any]],
+        *,
+        id_carga: int,
+        colunas_grupo: Sequence[str],
+        grupos: Sequence[Mapping[str, Any]] | None = None,
+    ) -> int:
+        """Deixa ativos só os vínculos de ``linhas`` em cada grupo; devolve quantos abriu."""
         ...
 
 
@@ -200,3 +227,147 @@ class RepositorioFatosPsycopg:
             ) from exc
 
         return len(linhas_preparadas)
+
+    def sincronizar_ponte(
+        self,
+        tabela: str,
+        linhas: Sequence[Mapping[str, Any]],
+        *,
+        id_carga: int,
+        colunas_grupo: Sequence[str],
+        grupos: Sequence[Mapping[str, Any]] | None = None,
+    ) -> int:
+        """Sincroniza a vigência de uma ponte ``b_*``: abre os vínculos novos e fecha os ausentes.
+
+        Uma ponte não aceita dois vínculos ativos para o mesmo par (``uq_*_ativo``) nem períodos
+        sobrepostos (``validar_intervalo_ponte``), então o COPY simples de ``inserir`` falharia
+        na segunda carga do mesmo contrato. Para cada grupo (por exemplo, um contrato:
+        ``colunas_grupo=("sk_contrato", "cod_origem_dado")``):
+
+        1. lê os vínculos ativos do grupo (``ativo``), com ``FOR UPDATE``;
+        2. fecha (``ativo = FALSE``, ``valido_ate = CURRENT_TIMESTAMP``,
+           ``id_carga_fim = id_carga``) os que não estão em ``linhas`` ou cujos atributos
+           (``percentual_alocacao``, ``valor_alocado``) mudaram;
+        3. insere, via ``inserir``, os vínculos de ``linhas`` que não estão ativos (ou que foram
+           fechados no passo 2). ``valido_de`` e ``ativo`` ficam com o ``DEFAULT`` do banco; um
+           vínculo reaberto começa no instante em que o anterior foi encerrado.
+
+        O fechamento grava ``valido_ate = GREATEST(CURRENT_TIMESTAMP,
+        valido_de + 1 microssegundo)``, para respeitar ``valido_ate > valido_de`` em transações
+        rápidas.
+
+        Um vínculo ativo igual ao pedido fica como está. Os grupos são os de ``grupos`` ou, se
+        ``None``, os que aparecem em ``linhas``; um grupo sem linhas fecha todos os seus vínculos.
+
+        Args:
+            tabela: uma das cinco pontes (``b_*``).
+            linhas: vínculos desejados, já com as ``sk_*`` resolvidas e as colunas de contexto
+                (``id_carga`` e, quando a tabela tem, ``cod_origem_dado``).
+            id_carga: carga que fecha os vínculos ausentes (``id_carga_fim``).
+            colunas_grupo: colunas que delimitam o conjunto completo de vínculos sincronizado.
+            grupos: valores de ``colunas_grupo`` de cada grupo; ``None`` deriva de ``linhas``.
+
+        Returns:
+            Quantos vínculos foram abertos.
+
+        Raises:
+            ErroIntegridadeInterna: tabela que não é ponte, coluna de grupo fora do vínculo ou
+                linha sem uma coluna do vínculo.
+            ErroCarga: se o banco recusa a leitura, o fechamento ou a inserção.
+        """
+        especificacao = _PONTES.get(tabela)
+        if especificacao is None:
+            raise ErroIntegridadeInterna(f"{tabela!r} não é uma ponte de dw_smdhc.")
+        colunas_vinculo, colunas_atributo = especificacao
+        if not colunas_grupo or not set(colunas_grupo) <= set(colunas_vinculo):
+            raise ErroIntegridadeInterna(
+                f"colunas_grupo {tuple(colunas_grupo)!r} deve ser parte de {colunas_vinculo!r}."
+            )
+        for linha in linhas:
+            faltantes = [col for col in colunas_vinculo if linha.get(col) is None]
+            if faltantes:
+                raise ErroIntegridadeInterna(
+                    f"Vínculo de {tabela} sem as colunas {faltantes!r}: {dict(linha)!r}."
+                )
+
+        def _grupo(valores: Mapping[str, Any]) -> tuple[Any, ...]:
+            return tuple(valores[col] for col in colunas_grupo)
+
+        chaves_grupo = (
+            {_grupo(g) for g in grupos} if grupos is not None else {_grupo(li) for li in linhas}
+        )
+        if not chaves_grupo:
+            return 0
+
+        definicao = TABELAS[tabela]
+        coluna_pk = next(col.name for col in definicao.columns if col.primary_key)
+        colunas_lidas = (coluna_pk, *colunas_vinculo, *colunas_atributo)
+        desejados = {
+            tuple(li[col] for col in colunas_vinculo): tuple(li.get(c) for c in colunas_atributo)
+            for li in linhas
+        }
+
+        a_fechar: dict[Any, tuple[Any, ...]] = {}
+        fechados_em: dict[tuple[Any, ...], Any] = {}
+        ja_ativos: set[tuple[Any, ...]] = set()
+        try:
+            with self._conexao.cursor() as cur:
+                for chave in sorted(chaves_grupo, key=repr):
+                    consulta = sql.SQL(
+                        "SELECT {} FROM {}.{} WHERE ativo AND {} ORDER BY {} FOR UPDATE"
+                    ).format(
+                        sql.SQL(", ").join(sql.Identifier(c) for c in colunas_lidas),
+                        sql.Identifier(SCHEMA_DW),
+                        sql.Identifier(tabela),
+                        sql.SQL(" AND ").join(
+                            sql.SQL("{} = {}").format(sql.Identifier(c), sql.Placeholder())
+                            for c in colunas_grupo
+                        ),
+                        sql.Identifier(coluna_pk),
+                    )
+                    cur.execute(consulta, chave)
+                    for linha_db in cur.fetchall():
+                        pk = linha_db[0]
+                        vinculo = tuple(linha_db[1 : 1 + len(colunas_vinculo)])
+                        atributos = tuple(linha_db[1 + len(colunas_vinculo) :])
+                        if vinculo in desejados and desejados[vinculo] == atributos:
+                            ja_ativos.add(vinculo)
+                        else:
+                            a_fechar[pk] = vinculo
+                if a_fechar:
+                    # valido_ate > valido_de (chk_*_validade): o fechamento nunca é anterior a
+                    # valido_de + 1 microssegundo, mesmo numa transação que abriu o vínculo agora
+                    # ou com o relógio do banco atrás do início do vínculo.
+                    fechamento = sql.SQL(
+                        "UPDATE {}.{} SET ativo = FALSE, "
+                        "valido_ate = GREATEST(CURRENT_TIMESTAMP, "
+                        "valido_de + INTERVAL '1 microsecond'), "
+                        "id_carga_fim = %s WHERE {} = ANY(%s) RETURNING {}, valido_ate"
+                    ).format(
+                        sql.Identifier(SCHEMA_DW),
+                        sql.Identifier(tabela),
+                        sql.Identifier(coluna_pk),
+                        sql.Identifier(coluna_pk),
+                    )
+                    cur.execute(fechamento, (id_carga, list(a_fechar)))
+                    for pk, valido_ate in cur.fetchall():
+                        fechados_em[a_fechar[pk]] = valido_ate
+        except psycopg.Error as exc:
+            raise ErroCarga(
+                f"Falha ao sincronizar a vigência de dw_smdhc.{tabela} ({type(exc).__name__})."
+            ) from exc
+
+        novos: dict[tuple[Any, ...], Mapping[str, Any]] = {}
+        for li in linhas:
+            vinculo = tuple(li[col] for col in colunas_vinculo)
+            if vinculo not in ja_ativos:
+                novos.setdefault(vinculo, li)
+        # O vínculo reaberto (atributos mudaram) começa quando o anterior termina: o trigger
+        # validar_intervalo_ponte recusa intervalos [) sobrepostos para o mesmo vínculo.
+        reabertos = [
+            {**li, "valido_de": fechados_em[vinculo]}
+            for vinculo, li in novos.items()
+            if vinculo in fechados_em
+        ]
+        demais = [li for vinculo, li in novos.items() if vinculo not in fechados_em]
+        return self.inserir(tabela, demais) + self.inserir(tabela, reabertos)

@@ -1,6 +1,6 @@
 # Contratos entre Camadas do `smdhc_etl`
 
-Este documento especifica os contratos (`Protocol`s, modelos e DTOs) de cada camada do pacote `smdhc_etl`, o mapeamento completo de cada `Endpoint` para pipelines, tabelas de destino e views públicas, as chaves naturais das 30 dimensões, as regras de normalização com exemplos reais, o mapeamento campo a campo dos quatro JSONs do Painel, o planejamento das requisições da API-SOF v4 e os contratos da API HTTP e da CLI.
+Este documento especifica os contratos (`Protocol`s, modelos e DTOs) de cada camada do pacote `smdhc_etl`, o mapeamento completo de cada `Endpoint` para pipelines, tabelas de destino e views públicas, as chaves naturais das 30 dimensões, as regras de normalização com exemplos reais, o mapeamento campo a campo dos quatro CSVs do Painel, o planejamento das requisições da API-SOF v4 e os contratos da API HTTP e da CLI.
 
 ---
 
@@ -31,7 +31,7 @@ Este documento especifica os contratos (`Protocol`s, modelos e DTOs) de cada cam
 
 - **`Extrator` (`Protocol`):** `extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]`.
 - **`ClienteSofApi`:** implementa `Extrator` para os 24 endpoints `SOF_API` (autenticação `Bearer` apenas no header, paginação de `1` até `qtdPaginas`, `json.loads(..., parse_float=Decimal)`, 3 tentativas com backoff em 429/5xx/rede).
-- **`LeitorArquivoPainel`:** implementa `Extrator` para os 4 arquivos JSON do Painel (`metodo = MetodoRequisicao.FILE`, página única `num_pagina = 1`), acompanhado de `inferir_endpoint(caminho)` e `data_extracao(caminho, fuso)`.
+- **`LeitorArquivoPainel`** (`extractors.painel_csv`): implementa `Extrator` para os 4 arquivos CSV do Painel (`metodo = MetodoRequisicao.FILE`, página única `num_pagina = 1`), acompanhado de `ler_csv_painel(caminho)`, `inferir_endpoint(caminho)` e `data_extracao(caminho, fuso)`. Formato: UTF-8 com ou sem BOM (`cp1252` como alternativa), separador `;`, aspas `"` com aspas internas duplicadas e cabeçalho na primeira linha. Cada célula vira o tipo que o JSON trazia: inteiro sem zeros à esquerda → `int`, número com ponto (`78.1`) → `Decimal` e o resto → `str` (inclusive `"5149154,99"` e vazio); colunas `TXT_*`, `NOM_*`, `HIST_*`, `DESC*`, `TEXTO_*`, `COD_CPF_CNPJ_SOF` e `COD_NRO_PCSS_SOF*` ficam sempre `str`. `inferir_endpoint` trata hífens como `_` e ignora sufixos de cópia (`gestao-orcamentaria-dotacoes (5).csv`).
 - **`EnvelopeSof` e `MetadadosSof`:** validação da resposta da API-SOF v4 aceitando `metadados` ou `metaDados` (case-insensitive) e localizando a lista de retorno por `lista_retorno`, `lista_alternativa` ou única chave do tipo `list`.
 
 ### 1.3 Transformadores (`smdhc_etl.transformers`)
@@ -46,6 +46,8 @@ Este documento especifica os contratos (`Protocol`s, modelos e DTOs) de cada cam
 - **`RepositorioCarga` (`Protocol`):** `inserir_carga`, `inserir_requisicao`, `inserir_payload`, `inserir_rejeitados`, `atualizar_status`.
 - **`RepositorioDimensoes` (`Protocol`):** `resolver(self, membros: Sequence[MembroDimensao], *, id_carga: int) -> Mapping[ChaveNatural, int]`. Resolve recursivamente pais aninhados do mesmo exercício, preserva atributos já gravados quando `inferido=True` e versiona dimensões SCD2 (`d_credor` e `d_dotacao`).
 - **`RepositorioFatos` (`Protocol`):** `inserir(self, tabela: str, linhas: Sequence[Mapping[str, Any]]) -> int` (via `COPY`, convertendo `ChaveNatural | None` ausente por `schema_dw.valor_sk_ausente`).
+  `sincronizar_ponte(tabela, linhas, *, id_carga, colunas_grupo, grupos=None) -> int` mantém a vigência das pontes `b_*`: fecha (`ativo = FALSE`, `valido_ate`, `id_carga_fim`) os vínculos ativos do grupo que não vieram (ou cujo percentual/valor mudou) e insere os novos.
+- **`RepositorioConsultas` (`Protocol`, `db.repositorios.consultas`):** leituras do ETL em `dw_smdhc` — `caminhos_natureza`, `empenhos_da_competencia`, `contratos_do_exercicio` e `credores_inferidos` (fonte do planejador), `consultar_status` (`vw_qualidade_carga`) e `verificar_banco`.
 - **`RepositorioLeitura` (`Protocol`):** `listar(view, filtros, ordenar_por, limite, deslocamento)`, `contar(view, filtros)` e `verificar_conexao()`.
 
 ### 1.5 Auditoria (`smdhc_etl.audit`), Pipelines (`smdhc_etl.pipelines`) e Serviços (`smdhc_etl.services`)
@@ -81,7 +83,7 @@ A tabela abaixo lista todos os **28 endpoints em escopo na Fase 1** (`escopo_fas
 | `elementos` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_elemento` | `d_elemento` | `vw_catalogo_natureza_despesa` |
 | `grupos` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_grupo_despesa` | `d_grupo_despesa` | `vw_catalogo_natureza_despesa` |
 | `categorias` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_categoria_despesa` | `d_categoria_despesa` | `vw_catalogo_natureza_despesa` |
-| `credoresDeContrato` | `SOF_API` | `GET` | Sim | `pipelines.contratos` (`PipelineContratos`) | `d_credor`, `b_contrato_credor` | `d_credor`, `d_contrato` (inferido) | `vw_contrato_atual`, `vw_catalogo_credor` |
+| `credoresDeContrato` | `SOF_API` | `GET` | Sim | `pipelines.contratos` (`PipelineContratos`) | `d_credor`, `b_contrato_credor` | `d_credor` (inferido), `d_contrato` (inferido) | `vw_contrato_atual`, `vw_catalogo_credor` |
 | `subElementos` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_subelemento` | `d_subelemento` | `vw_catalogo_natureza_despesa` |
 | `programas` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_programa` | `d_programa` | `vw_catalogo_programatico` |
 | `fonteRecursos` | `SOF_API` | `GET` | Sim | `pipelines.catalogos` (`PipelineCatalogos`) | `d_fonte_recurso` | `d_fonte_recurso` | `vw_catalogo_fonte_recurso` |
@@ -185,11 +187,11 @@ Onde:
 
 ---
 
-## 5. Mapeamento Campo a Campo dos 4 JSONs do PAINEL
+## 5. Mapeamento Campo a Campo dos 4 CSVs do PAINEL
 
 ### 5.1 `PAINEL_DOTACOES` (`RegistroDotacaoPainel` → `d_dotacao`, dimensões e `f_dotacao_sof_snapshot`)
 
-| Chave no JSON | Tipo Bruto | Destino em Dimensões (`d_*`) | Destino em `f_dotacao_sof_snapshot` | Parser / Regra |
+| Coluna do CSV | Tipo Bruto | Destino em Dimensões (`d_*`) | Destino em `f_dotacao_sof_snapshot` | Parser / Regra |
 | --- | --- | --- | --- | --- |
 | `DOTACAO_FORMATADA` | `str` | `d_dotacao.nk_dotacao` e `cod_dotacao_formatado` | `sk_dotacao = chave_dotacao(ano, DOTACAO_FORMATADA)` | Texto estrito |
 | `DOTACAO_FORMATADA_RESUMIDA` | `str` | `d_dotacao.dotacao_formatada_resumida` | — | Texto |
@@ -208,14 +210,14 @@ Onde:
 | `COD_CTA_DESP` / `TXT_CTA_DESP` | `int` / `str` | `d_natureza_despesa` (`nk_natureza`, `cod_cta_desp_sof`, `desc_natureza`), hierarquia (`d_categoria_despesa`..`d_subelemento`) e `d_dotacao.sk_natureza_despesa` | — | `parsers.conta_despesa` |
 | `COD_FONT_REC`, `COD_EX_FONT_REC`, `COD_DSTN_REC`, `COD_VINC_REC_PMSP`, `TXT_FONT_REC` | `int` / `str` | `d_fonte_recurso` e `d_dotacao.sk_fonte_recurso` | — | `parsers.fonte_recurso` |
 | `COD_TIP_CRED_ORCM` | `int` | `d_tipo_credito_orcamentario` e `d_dotacao.sk_tipo_credito_orc` | — | `str(v)` |
-| `VAL_DOTA_AUTR` | `int` | — | `vl_orcado_ano` | `parsers.valor_monetario` |
+| `VAL_DOTA_AUTR` | `str \| int` | — | `vl_orcado_ano` | `parsers.valor_monetario` |
 | `VAL_TOT_CRED_SPLM` | `str \| int` | — | `vl_suplementado` | `parsers.valor_monetario` |
-| `VAL_TOT_CRED_ESPC` | `int` | — | `vl_credito_especial` | `parsers.valor_monetario` |
-| `VAL_TOT_CRED_EXT` | `int` | — | `vl_credito_extraordinario` | `parsers.valor_monetario` |
+| `VAL_TOT_CRED_ESPC` | `str \| int` | — | `vl_credito_especial` | `parsers.valor_monetario` |
+| `VAL_TOT_CRED_EXT` | `str \| int` | — | `vl_credito_extraordinario` | `parsers.valor_monetario` |
 | `VAL_TOT_REDC` | `str \| int` | — | `vl_reduzido` | `parsers.valor_monetario` |
 | `ORCADO_ATUAL` | `str \| int` | — | `vl_orcado_atualizado` | `parsers.valor_monetario` |
 | `VAL_TOT_CNGL` | `str \| int` | — | `vl_congelado` | `parsers.valor_monetario` |
-| `VAL_TOT_BLOQ_DECR` | `int` | — | `vl_bloqueado_decreto` | `parsers.valor_monetario` |
+| `VAL_TOT_BLOQ_DECR` | `str \| int` | — | `vl_bloqueado_decreto` | `parsers.valor_monetario` |
 | `ORCADO_DISPONIVEL` | `str \| int` | — | `vl_disponivel` | `parsers.valor_monetario` |
 | `VAL_SLDO_RESV_DOTA` | `str \| int` | — | `vl_saldo_reserva_dotacao` | `parsers.valor_monetario` |
 | `SALDO_RESERVADO` | `str \| int` | — | `vl_saldo_reservado` | `parsers.valor_monetario` |
@@ -228,7 +230,7 @@ Onde:
 
 ### 5.2 `PAINEL_RESERVAS` (`RegistroReservaPainel` → `d_reserva` e `f_reserva_snapshot`)
 
-| Chave no JSON | Tipo Bruto | Destino em `d_reserva` / Dimensões | Destino em `f_reserva_snapshot` | Parser / Regra |
+| Coluna do CSV | Tipo Bruto | Destino em `d_reserva` / Dimensões | Destino em `f_reserva_snapshot` | Parser / Regra |
 | --- | --- | --- | --- | --- |
 | `ANO_RESV`, `COD_RESV_DOTA_SOF` | `int`, `int` | `d_reserva` (`ano_reserva`, `cod_reserva_sof`) | `sk_reserva = chave_reserva(ANO_RESV, COD_RESV_DOTA_SOF)` | `int > 0` |
 | `DT_EFET_RESV` | `str` | `d_reserva.data_efetivacao` | — | `parsers.data` |
@@ -244,7 +246,7 @@ Onde:
 
 ### 5.3 `PAINEL_EMPENHOS` (`RegistroEmpenhoPainel` → `d_empenho` e `f_empenho_snapshot_mensal`)
 
-| Chave no JSON | Tipo Bruto | Destino em `d_empenho` / Dimensões | Destino em `f_empenho_snapshot_mensal` | Parser / Regra |
+| Coluna do CSV | Tipo Bruto | Destino em `d_empenho` / Dimensões | Destino em `f_empenho_snapshot_mensal` | Parser / Regra |
 | --- | --- | --- | --- | --- |
 | `ANO_EPH`, `COD_EPH`, `COD_EMP_PMSP`, `NOM_EMP_SOF` | `int`, `str` | `d_empenho` (`ano_empenho`, `cod_empenho`, `sk_empresa`) | `sk_empenho = chave_empenho(ANO_EPH, cod_empresa, COD_EPH)` | `codigo(v, 2)` / `int > 0` |
 | `COD_IDT_EPH`, `COD_TIP_EPH_SOF`, `COD_TIP_DOC`, `COD_IDT_MODL_LICI`, `COD_MODL_LICI_SOF`, `TXT_MODL_LICI` | `int` / `str` | `d_empenho` (`cod_idt_empenho_sof`, `cod_tipo_empenho_sof`, `cod_tipo_documento`, `cod_idt_modalidade_licitacao`, `cod_modalidade_licitacao_sof`, `desc_modalidade_licitacao`) | — | Texto / `int` |
@@ -260,15 +262,15 @@ Onde:
 
 ### 5.4 `PAINEL_LIQUIDACOES` (`RegistroLiquidacaoPainel` → `d_empenho`, `d_credor` e `f_liquidacao`)
 
-| Chave no JSON | Tipo Bruto | Destino em Dimensões | Destino em `f_liquidacao` | Parser / Regra |
+| Coluna do CSV | Tipo Bruto | Destino em Dimensões | Destino em `f_liquidacao` | Parser / Regra |
 | --- | --- | --- | --- | --- |
 | `ANO_EPH`, `COD_EPH`, `COD_IDT_EMP_SOF` | `int \| str \| None`, `int` | `d_empenho` (inferido, Ajuste 2) | `sk_empenho`, `ano_empenho`, `cod_empenho_origem` | `chave_empenho` (ausente → `None` → `-1`; inválido → rejeitado) |
 | `COD_CPF_CNPJ_SOF`, `NOM_RZAO_SOCI_SOF` | `str` | `d_credor` (inferido) | `sk_credor` | `parsers.documento` |
 | `COD_IDT_EPH_MVTO`, `COD_NLP`, `COD_NLP_CANC` | `int` | — | `cod_idt_eph_mvto` (e `cod_liquidacao`), `cod_nlp`, `cod_nlp_canc` | `int` |
 | `DT_MVTO_EPH`, `DT_INIC_RLZC_LQDC`, `DT_FIM_RLZC_LQDC`, `DT_PREV_PGTO`, `DT_PGTO` | `str` | — | `data_movimento`, `data_inicio_realizacao`, `data_fim_realizacao`, `data_previsao_pagamento`, `data_pagamento` | `parsers.data` |
-| `COD_NRO_PCSS_SOF`, `PROCESSO_SOF`, `COD_NRO_PCSS_SOF_NE`, `PROCESSO_SOF_NE` | `str`, `int` | — | `cod_processo_liquidacao`, `processo_sof`, `cod_processo_ne`, `processo_sof_ne` | Texto / `processo_digitos` |
-| `ORGAOUNIDADE`, `ORGUNEXECUTORA` | `Decimal` | — | `orgao_unidade_origem`, `orgao_unidade_executora` | `parsers.orgao_unidade` (`"78.10"`) |
-| `COD_REC_SOF`, `COD_CTA_DESP`, `COD_SUB_ELEM_DESP`, `TXT_DCR_DOC_LQDD`, `B2`, `B3` | `int` / `str` | — | `cod_receita_sof`, `cod_conta_despesa`, `cod_subelemento_despesa`, `txt_descricao_doc_liquidado`, `ind_b2`, `ind_b3` | `conta_despesa` / texto |
+| `COD_NRO_PCSS_SOF`, `PROCESSO_SOF`, `COD_NRO_PCSS_SOF_NE`, `PROCESSO_SOF_NE` | `str`, `str \| int` | — | `cod_processo_liquidacao`, `processo_sof`, `cod_processo_ne`, `processo_sof_ne` | Texto / `processo_digitos` |
+| `ORGAOUNIDADE`, `ORGUNEXECUTORA` | `Decimal \| str` (`78.1`, `"08.10"`) | — | `orgao_unidade_origem`, `orgao_unidade_executora` | `parsers.orgao_unidade` (`"78.10"`) |
+| `COD_REC_SOF`, `COD_CTA_DESP`, `COD_SUB_ELEM_DESP`, `TXT_DCR_DOC_LQDD`, `B2`, `B3` | `int` / `str` (`COD_SUB_ELEM_DESP`: `str \| int`, ex. `"05"`) | — | `cod_receita_sof`, `cod_conta_despesa`, `cod_subelemento_despesa`, `txt_descricao_doc_liquidado`, `ind_b2`, `ind_b3` | `conta_despesa` / `int` / texto |
 | `VAL_MVTO_EPH`, `VAL_ESTN_MVTO`, `VL_INSS`, `VL_IRRF`, `VL_ISS`, `VL_OUTROS`, `VL_LIQUIDO`, `VL_LIQUIDO_CANC`, `VALOR_BRUTO_CANC` | `str \| int` | — | `val_transacao`, `val_estorno_movimento`, `vl_inss`, `vl_irrf`, `vl_iss`, `vl_outros`, `vl_liquido`, `vl_liquido_canc`, `valor_bruto_canc` | `parsers.valor_monetario` |
 | `CODIGO_RETENCAO_IR`, `DESCRICAO_RETENCAO_IR`, `NUMERO_LANCAMENTO_IR`, `ANO_LANCAMENTO_IR`, `NUMERO_GUIA_IR`, `ANO_GUIA_IR`, `CODIGO_MOTIVO_ISENCAO_IR`, `TEXTO_MOTIVO_ISENCAO_IR` | `str \| int` | — | Colunas homônimas de IR em `f_liquidacao` | `int` / texto |
 | `COD_IDT_OPEA`, `ATUALIZADO_POR`, `ATUALIZADO_EM` | `str` | — | `cod_idt_operador`, `atualizado_por`, `atualizado_na_origem_em` | Texto / `parsers.data_hora` |
@@ -315,7 +317,7 @@ Notação das fontes:
    - Fase 3: `elementos`
    - Fase 4: `subElementos`
    - Fase 5: `itensDespesa`
-2. **Onda 2 — JSONs do PAINEL (Fases 6 a 8):**
+2. **Onda 2 — CSVs do PAINEL (Fases 6 a 8):**
    - Fase 6: `PAINEL_DOTACOES`
    - Fase 7: `PAINEL_RESERVAS`, `PAINEL_EMPENHOS`
    - Fase 8: `PAINEL_LIQUIDACOES`
@@ -333,20 +335,21 @@ Notação das fontes:
 
 - **Rotas de Saúde (sem autenticação):**
   - `GET /saude` → `200 OK` (`{"status": "ok", "versao": "0.1.0", "ambiente": "..."}`).
-  - `GET /saude/banco` → `200 OK` quando `verificar_conexao()` tem sucesso, `503 Service Unavailable` (`application/problem+json`) quando falha, ou `501 Not Implemented` enquanto o repositório é stub.
+  - `GET /saude/banco` → `200 OK` quando `verificar_conexao()` tem sucesso e `503 Service Unavailable` (`application/problem+json`) quando falha ou quando falta `SMDHC_DB_LEITURA_SENHA`.
 - **Rotas de Dados (`/v1`, protegidas por `Depends(obter_operador)`):**
   - `GET /v1/views` → catálogo `list[DescricaoView]` das 22 views de `api_smdhc`.
   - `GET /v1/{recurso}` → uma rota tipada para cada uma das 22 views (`dotacao_atual`, `execucao_orgao`, `reserva_atual`, `despesa_sof`, `despesa_credor`, `empenho_mensal`, `empenho_atual`, `contrato_atual`, `contrato_mensal`, `contrato_evento`, `contrato_indice_anual`, `compromisso_pagar_atual`, `execucao_anual`, `liquidacao`, `movimento_receita`, `catalogo_orgao_unidade`, `catalogo_programatico`, `catalogo_natureza_despesa`, `catalogo_fonte_recurso`, `catalogo_conta_receita`, `catalogo_credor`, `reconciliacao_painel_api_sof`).
   - **Parâmetros de Query:** igualdade exata em qualquer coluna de `EspecView.colunas_filtraveis` (todas as colunas não `Numeric`), `ordenar_por` (`col` ou `-col`), `limite` (`1..1000`, padrão `100`), `deslocamento` (`>= 0`, padrão `0`) e `incluir_total` (`bool`, padrão `false`). Qualquer query param fora dessa lista retorna `422 Unprocessable Content` (`application/problem+json`).
   - **Serialização de `NUMERIC`:** toda coluna `Numeric` é serializada como `str` com casas decimais fixas (`"1234.50"`) ou `null`, nunca como `float` JSON.
-  - **Erros (RFC 9457):** todas as respostas de erro (`422`, `500`, `501`, `503`) usam `Content-Type: application/problem+json` com `type`, `title`, `status`, `detail` e `instance`.
+  - **Filtros tipados:** o valor de cada filtro é convertido para o tipo da coluna (inteiro, booleano `true`/`false`, data ou instante ISO 8601, texto); valor que não converte retorna `422`.
+  - **Erros (RFC 9457):** todas as respostas de erro (`422`, `500`, `503`) usam `Content-Type: application/problem+json` com `type`, `title`, `status`, `detail` e `instance`. Sem credencial de leitura, `GET /v1/{recurso}` responde `503`.
   - **Somente Leitura:** não existem rotas `POST`, `PUT`, `PATCH` ou `DELETE`.
 
 ### 7.2 CLI (`smdhc-etl`)
 
 | Subcomando | Argumentos | Papel |
 | --- | --- | --- |
-| `smdhc-etl carregar painel ARQUIVO` | `[--endpoint COD] [--data-extracao AAAA-MM-DD] [--finalidade PUBLICACAO\|DIAGNOSTICO]` | Carrega um dos 4 arquivos JSON do Painel. |
+| `smdhc-etl carregar painel ARQUIVO` | `[--endpoint COD] [--data-extracao AAAA-MM-DD] [--finalidade PUBLICACAO\|DIAGNOSTICO]` | Carrega um dos 4 arquivos CSV do Painel. |
 | `smdhc-etl carregar sof` | `--endpoint COD --ano AAAA [--mes 1..12] [--finalidade PUBLICACAO\|DIAGNOSTICO]` | Carrega um dos 24 endpoints da API-SOF v4. |
 | `smdhc-etl carregar competencia` | `--ano AAAA --mes 1..12 [--diretorio-painel DIR] [--finalidade PUBLICACAO\|DIAGNOSTICO]` | Executa as 4 ondas (`ORDEM_EXECUCAO`) para a competência. |
 | `smdhc-etl status` | `[--id-carga N] [--ultimas N]` | Consulta `dw_smdhc.vw_qualidade_carga`. |
@@ -355,7 +358,7 @@ Notação das fontes:
 
 **Códigos de saída da CLI:**
 - `0`: `SUCESSO`
-- `1`: `ERRO` (falha de configuração, banco, execução ou funcionalidade ainda não implementada nesta fase)
+- `1`: `ERRO` (falha de configuração, banco, arquivo ou API-SOF; `verificar-banco` com alguma conferência reprovada; `status --id-carga` de carga inexistente)
 - `2`: erro de sintaxe/validação de argumentos (`argparse`)
 - `3`: `PARCIAL` (carga concluída com registros rejeitados ou páginas com erro)
 

@@ -19,6 +19,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
 
+import pytest
+
 CAMINHO_DDL = Path(__file__).resolve().parents[2] / "referencias" / "ddl" / "dw_smdhc_v5.1.0.sql"
 SCHEMA_DW = "dw_smdhc"
 SCHEMA_API = "api_smdhc"
@@ -1035,9 +1037,16 @@ def analisar_ddl(sql: str) -> Catalogo:
 
 
 @lru_cache(maxsize=1)
+def ler_ddl(caminho: Path = CAMINHO_DDL) -> str:
+    """Le o DDL; sem a pasta ``referencias/`` (ela nao vai para o GitHub), o teste e pulado."""
+    if not caminho.is_file():
+        pytest.skip("Pasta referencias/ não disponível neste ambiente")
+    return caminho.read_text(encoding="utf-8")
+
+
 def carregar_catalogo(caminho: Path = CAMINHO_DDL) -> Catalogo:
     """Le e analisa o DDL (resultado em cache; o catalogo e imutavel)."""
-    return analisar_ddl(caminho.read_text(encoding="utf-8"))
+    return analisar_ddl(ler_ddl(caminho))
 
 
 def contagens(catalogo: Catalogo) -> dict[str, int]:

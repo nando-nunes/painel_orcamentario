@@ -62,6 +62,19 @@ jobs:
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
+    # Os testes leem a configuração pelas mesmas variáveis do .env (SMDHC_DB_*), com os logins
+    # de escrita e de leitura. SMDHC_TEST_DATABASE_URL não é definida: no modo URL o teste que
+    # valida os pools é pulado, e a trava de SKIPPED reprovaria o job.
+    # As senhas são de um contêiner descartável, definidas no passo "Definir senhas dos logins".
+    env:
+      SMDHC_DB_HOST: 127.0.0.1
+      SMDHC_DB_PORTA: "5432"
+      SMDHC_DB_NOME: smdhc_teste
+      SMDHC_DB_SSLMODE: disable
+      SMDHC_DB_ESCRITA_USUARIO: etl_smdhc_user
+      SMDHC_DB_ESCRITA_SENHA: etl_teste_ci
+      SMDHC_DB_LEITURA_USUARIO: api_smdhc_leitura
+      SMDHC_DB_LEITURA_SENHA: leitura_teste_ci
     steps:
       - name: Checkout do repositório
         uses: actions/checkout@v4
@@ -87,8 +100,20 @@ jobs:
           psql -h 127.0.0.1 -p 5432 -U postgres -d smdhc_teste -v ON_ERROR_STOP=1 -f referencias/ddl/dw_smdhc_v5.1.0.sql
           psql -h 127.0.0.1 -p 5432 -U postgres -d smdhc_teste -v ON_ERROR_STOP=1 -f sql/bootstrap/002_grants.sql
 
-      - name: Executar suíte de integração contra smdhc_teste
+      - name: Definir senhas dos logins de teste
         env:
-          SMDHC_TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/smdhc_teste
-        run: pytest -m integracao -v
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -p 5432 -U postgres -d smdhc_teste -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE etl_smdhc_user PASSWORD '$SMDHC_DB_ESCRITA_SENHA'" \
+            -c "ALTER ROLE api_smdhc_leitura PASSWORD '$SMDHC_DB_LEITURA_SENHA'"
 
+      - name: Executar suíte de integração contra smdhc_teste
+        run: |
+          set -o pipefail
+          # Obrigatória: qualquer teste pulado reprova o job.
+          pytest -m integracao -v -rs | tee integracao.log
+          if grep -q "SKIPPED" integracao.log; then
+            echo "::error::A suíte de integração não pode ter testes pulados."
+            exit 1
+          fi

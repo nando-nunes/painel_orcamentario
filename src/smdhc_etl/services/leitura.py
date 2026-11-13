@@ -7,22 +7,65 @@ exclusivamente de ``EspecView`` e ``VIEWS_API`` em ``smdhc_etl.db.schema_api``.
 
 from __future__ import annotations
 
-from typing import Any, Protocol, runtime_checkable
+import re
+from datetime import date, datetime
+from typing import Any, Final, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import BigInteger, Boolean, Date, DateTime, Integer, SmallInteger
+from sqlalchemy.types import TypeEngine
 
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura
 from smdhc_etl.db.schema_api import VIEWS_API, EspecView
+from smdhc_etl.errors import ErroIntegridadeInterna, ErroSmdhc
 
 __all__ = [
     "VIEWS_POR_RECURSO",
     "ConsultaView",
     "DescricaoView",
+    "ErroConsultaView",
     "PaginaView",
     "ServicoLeitura",
     "ServicoLeituraPadrao",
     "descrever_views_catalogo",
 ]
+
+_RE_INTEIRO: Final = re.compile(r"^[+-]?[0-9]+$")
+_VERDADEIROS: Final = frozenset({"true", "1", "t", "sim", "s"})
+_FALSOS: Final = frozenset({"false", "0", "f", "nao", "não", "n"})
+
+
+class ErroConsultaView(ErroSmdhc):
+    """Consulta inválida para a view (a API responde 422).
+
+    ``erros`` segue o formato dos erros de validação da API: ``loc``, ``msg`` e ``type``.
+    """
+
+    def __init__(self, detalhe: str, erros: list[dict[str, Any]]) -> None:
+        super().__init__(detalhe)
+        self.detalhe = detalhe
+        self.erros = erros
+
+
+def _converter_filtro(tipo: TypeEngine[Any], texto: str) -> object:
+    """Converte o texto da query string para o tipo Python da coluna (``ValueError`` se não der)."""
+    if isinstance(tipo, (BigInteger, Integer, SmallInteger)):
+        if not _RE_INTEIRO.fullmatch(texto.strip()):
+            raise ValueError("esperado um número inteiro")
+        return int(texto)
+    if isinstance(tipo, Boolean):
+        normalizado = texto.strip().lower()
+        if normalizado in _VERDADEIROS:
+            return True
+        if normalizado in _FALSOS:
+            return False
+        raise ValueError("esperado true ou false")
+    if isinstance(tipo, DateTime):
+        return datetime.fromisoformat(texto.strip())
+    if isinstance(tipo, Date):
+        return date.fromisoformat(texto.strip())
+    return texto
+
 
 VIEWS_POR_RECURSO: dict[str, EspecView] = {espec.recurso: espec for espec in VIEWS_API.values()}
 """Mapeamento ``recurso`` (sem ``vw_``) -> ``EspecView`` para as 22 views de ``api_smdhc``."""
@@ -120,12 +163,12 @@ class ServicoLeitura(Protocol):
 
 
 class ServicoLeituraPadrao:
-    """Implementação padrão de ``ServicoLeitura`` sobre ``RepositorioLeitura`` (stub nesta fase).
+    """Implementação padrão de ``ServicoLeitura`` sobre ``RepositorioLeitura``.
 
-    O construtor apenas armazena o repositório de leitura, sem abrir conexões. Nesta fase,
-    ``listar`` levanta ``NotImplementedError`` (traduzido pela API em ``501 Not Implemented`` no
-    formato ``application/problem+json``), ``descrever`` devolve os metadados declarativos de
-    ``VIEWS_API`` e ``verificar_conexao`` delega ao repositório de leitura.
+    O construtor apenas armazena o repositório de leitura, sem abrir conexões. ``listar`` valida
+    a consulta contra a ``EspecView`` do recurso, converte os filtros para o tipo de cada coluna e
+    lê a página (e, se pedido, o total) no repositório; ``descrever`` devolve os metadados
+    declarativos de ``VIEWS_API``; ``verificar_conexao`` delega ao repositório.
     """
 
     def __init__(self, repositorio: RepositorioLeitura) -> None:
@@ -136,23 +179,72 @@ class ServicoLeituraPadrao:
         return f"{type(self).__name__}(repositorio={self._repositorio!r})"
 
     def listar(self, recurso: str, consulta: ConsultaView) -> PaginaView:
-        """Consulta uma página da view correspondente a ``recurso`` (stub nesta fase).
+        """Consulta uma página da view correspondente a ``recurso``.
 
-        Comportamento esperado na implementação:
-
-        1. Resolver ``recurso`` em ``VIEWS_POR_RECURSO``; recurso desconhecido é erro de
-           programação (``ErroIntegridadeInterna``) quando chamado fora das rotas tipadas.
-        2. Validar que todas as chaves de ``consulta.filtros`` pertencem a
-           ``view.colunas_filtraveis`` e que todas as colunas de ``consulta.ordenar_por`` (sem o
-           prefixo ``-``) pertencem a ``view.colunas``.
-        3. Consultar ``RepositorioLeitura.listar`` e, se ``consulta.incluir_total`` for verdadeiro,
-           ``RepositorioLeitura.contar``.
-        4. Devolver ``PaginaView`` com os itens e metadados de paginação.
+        1. Resolve ``recurso`` em ``VIEWS_POR_RECURSO``.
+        2. Confere que cada filtro é coluna de ``view.colunas_filtraveis`` e converte o texto para
+           o tipo da coluna (inteiro, booleano, data, instante ou texto), e que cada coluna de
+           ``consulta.ordenar_por`` (sem o prefixo ``-``) existe em ``view.colunas``.
+        3. Lê a página com ``RepositorioLeitura.listar`` e, se ``consulta.incluir_total``, o
+           total com ``RepositorioLeitura.contar``.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``recurso`` não é uma view de ``api_smdhc`` (as rotas são
+                tipadas, então é erro de programação).
+            ErroConsultaView: se um filtro, um valor de filtro ou uma ordenação é inválido.
         """
-        raise NotImplementedError("A leitura das views no banco ainda não foi implementada.")
+        view = VIEWS_POR_RECURSO.get(recurso)
+        if view is None:
+            raise ErroIntegridadeInterna(f"Recurso desconhecido em api_smdhc: {recurso!r}.")
+        filtros: dict[str, object] = {}
+        erros: list[dict[str, Any]] = []
+        filtraveis = set(view.colunas_filtraveis)
+        for coluna, texto in consulta.filtros.items():
+            if coluna not in filtraveis:
+                erros.append(
+                    {
+                        "loc": ["query", coluna],
+                        "msg": f"A coluna {coluna!r} não aceita filtro em {view.nome!r}.",
+                        "type": "value_error.invalid_filter",
+                    }
+                )
+                continue
+            try:
+                filtros[coluna] = _converter_filtro(view.tabela_sa.c[coluna].type, texto)
+            except ValueError as exc:
+                erros.append(
+                    {
+                        "loc": ["query", coluna],
+                        "msg": f"Valor inválido para {coluna!r}: {exc}.",
+                        "type": "value_error.invalid_value",
+                    }
+                )
+        colunas = set(view.colunas)
+        for termo in consulta.ordenar_por:
+            if termo.removeprefix("-") not in colunas:
+                erros.append(
+                    {
+                        "loc": ["query", "ordenar_por"],
+                        "msg": f"Coluna de ordenação inválida {termo!r} em {view.nome!r}.",
+                        "type": "value_error.invalid_sort",
+                    }
+                )
+        if erros:
+            raise ErroConsultaView(
+                f"Parâmetros de consulta inválidos para o recurso {recurso!r}.", erros
+            )
+
+        itens = self._repositorio.listar(
+            view, filtros, list(consulta.ordenar_por), consulta.limite, consulta.deslocamento
+        )
+        total = self._repositorio.contar(view, filtros) if consulta.incluir_total else None
+        return PaginaView(
+            recurso=recurso,
+            itens=itens,
+            limite=consulta.limite,
+            deslocamento=consulta.deslocamento,
+            total=total,
+        )
 
     def descrever(self) -> list[DescricaoView]:
         """Devolve o catálogo declarativo das 22 views de ``api_smdhc``."""

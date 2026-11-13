@@ -3,11 +3,13 @@
 - ``PIPELINES``, ``DEPENDENCIAS`` e ``ORDEM_EXECUCAO`` cobrem exatamente os 28 endpoints com
   ``escopo_fase1=True`` de ``ESPECIFICACOES``; os três fora de escopo não aparecem.
 - As 8 classes de pipeline satisfazem o ``Protocol`` ``Pipeline`` (conferido pelo mypy em
-  ``_como_pipeline``), herdam de ``PipelineBase`` e têm ``executar`` stub.
+  ``_como_pipeline``) e herdam de ``PipelineBase``; o fluxo de ``executar`` é conferido com
+  registrador, extrator e unidade de trabalho em memória.
 - A ordem de execução respeita as dependências (fase estritamente anterior) e a estrutura das
   ondas do plano.
 - ``PedidoCarga`` valida o arquivo conforme o método do endpoint e recusa valores inválidos.
-- ``GerenciadorAuditoria`` e ``PlanejadorRequisicoesSof`` satisfazem os ``Protocol`` e têm stubs.
+- ``GerenciadorAuditoria`` e ``PlanejadorRequisicoesSof`` satisfazem os ``Protocol``; o planejador
+  monta os parâmetros de cada endpoint da API-SOF.
 
 Um fixture automático bloqueia ``socket.connect`` e ``psycopg.Connection.connect``: se algum teste
 tentasse conectar, falharia na hora.
@@ -17,8 +19,8 @@ from __future__ import annotations
 
 import re
 import socket
-from collections.abc import Iterable, Iterator, Mapping
-from datetime import date, timedelta
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final, cast
@@ -30,13 +32,33 @@ from pydantic import ValidationError
 
 import smdhc_etl.audit as modulo_audit
 import smdhc_etl.pipelines.planejamento as modulo_planejamento
-from smdhc_etl.audit import GerenciadorAuditoria, RegistradorCarga
+from smdhc_etl.audit import GerenciadorAuditoria, RegistradorCarga, calcular_status
+from smdhc_etl.config import Configuracao
 from smdhc_etl.db.uow import UnidadeDeTrabalho
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
-from smdhc_etl.domain.enums import FinalidadeRequisicao, MetodoRequisicao, OrigemDado
-from smdhc_etl.domain.tipos import Competencia
-from smdhc_etl.errors import ErroIntegridadeInterna
+from smdhc_etl.domain.dimensoes import ChaveNatural, Dimensao, MembroDimensao
+from smdhc_etl.domain.enums import (
+    CategoriaErro,
+    FinalidadeRequisicao,
+    MetodoRequisicao,
+    OrigemDado,
+    StatusCarga,
+    StatusSof,
+    TipoCarga,
+)
+from smdhc_etl.domain.modelos import (
+    ContagensCarga,
+    ContextoCarga,
+    PaginaBruta,
+    PedidoExtracao,
+    ReferenciaRequisicao,
+    RegistroRejeitado,
+    ResumoCarga,
+)
+from smdhc_etl.domain.tipos import Competencia, ValorJson
+from smdhc_etl.errors import ErroConfiguracao, ErroIntegridadeInterna, ErroRequisicao
 from smdhc_etl.extractors.base import Extrator
+from smdhc_etl.extractors.painel_csv import LeitorArquivoPainel
 from smdhc_etl.pipelines.base import PedidoCarga, Pipeline, PipelineBase
 from smdhc_etl.pipelines.catalogos import PipelineCatalogos
 from smdhc_etl.pipelines.compromissos import PipelineCompromissos
@@ -65,7 +87,7 @@ _CLASSES: Final[tuple[type[PipelineBase], ...]] = (
     PipelineReceitas,
 )
 _QUALQUER: Any = None
-"""Argumento que os stubs nunca leem: eles levantam ``NotImplementedError`` antes de usá-lo."""
+"""Argumento que as validações recusam antes de qualquer uso."""
 
 
 @pytest.fixture(autouse=True)
@@ -127,7 +149,7 @@ def _instanciar(classe: type[PipelineBase]) -> Pipeline:
 def _pedido(endpoint: Endpoint) -> PedidoCarga:
     """Pedido válido para o endpoint (com ``arquivo`` quando o método é ``FILE``)."""
     if ESPECIFICACOES[endpoint].metodo is MetodoRequisicao.FILE:
-        return PedidoCarga(endpoint=endpoint, arquivo=Path("entrada.json"))
+        return PedidoCarga(endpoint=endpoint, arquivo=Path("entrada.csv"))
     return PedidoCarga(endpoint=endpoint)
 
 
@@ -271,11 +293,25 @@ def test_classe_herda_de_pipeline_base_e_declara_endpoints_imutaveis(
 
 
 @pytest.mark.parametrize("classe", _CLASSES, ids=lambda c: c.__name__)
-def test_executar_e_stub_para_todos_os_endpoints_da_classe(classe: type[PipelineBase]) -> None:
-    pipeline = _instanciar(classe)
-    for endpoint in sorted(classe.endpoints):
-        with pytest.raises(NotImplementedError):
-            pipeline.executar(_pedido(endpoint))
+def test_executar_recusa_endpoint_de_outro_pipeline_antes_de_abrir_a_carga(
+    classe: type[PipelineBase],
+) -> None:
+    registrador = MagicMock(spec=RegistradorCarga)
+    pipeline = cast(
+        "Pipeline",
+        classe(
+            registrador=registrador,
+            fabrica_uow=_fabrica_uow_proibida,
+            extratores={},
+            planejador=MagicMock(spec=PlanejadorRequisicoes),
+            cod_empresa_escopo="01",
+        ),
+    )
+    for endpoint in _EM_ESCOPO:
+        if endpoint not in classe.endpoints:
+            with pytest.raises(ErroIntegridadeInterna):
+                pipeline.executar(_pedido(endpoint))
+    assert registrador.method_calls == []
 
 
 @pytest.mark.parametrize("classe", _CLASSES, ids=lambda c: c.__name__)
@@ -466,13 +502,13 @@ def test_ancestrais_exigidos_pelo_catalogo_vem_antes_do_endpoint() -> None:
 def test_pedido_de_arquivo_exige_arquivo() -> None:
     with pytest.raises(ValidationError, match="exige 'arquivo'"):
         PedidoCarga(endpoint=Endpoint.PAINEL_DOTACOES)
-    pedido = PedidoCarga(endpoint=Endpoint.PAINEL_DOTACOES, arquivo=Path("dotacoes.json"))
-    assert pedido.arquivo == Path("dotacoes.json")
+    pedido = PedidoCarga(endpoint=Endpoint.PAINEL_DOTACOES, arquivo=Path("dotacoes.csv"))
+    assert pedido.arquivo == Path("dotacoes.csv")
 
 
 def test_pedido_de_api_proibe_arquivo() -> None:
     with pytest.raises(ValidationError, match="não aceita 'arquivo'"):
-        PedidoCarga(endpoint=Endpoint.EMPENHOS, arquivo=Path("x.json"))
+        PedidoCarga(endpoint=Endpoint.EMPENHOS, arquivo=Path("x.csv"))
     assert PedidoCarga(endpoint=Endpoint.EMPENHOS).arquivo is None
 
 
@@ -481,10 +517,10 @@ def test_regra_do_arquivo_acompanha_o_metodo_de_todos_os_endpoints(endpoint: End
     if ESPECIFICACOES[endpoint].metodo is MetodoRequisicao.FILE:
         with pytest.raises(ValidationError):
             PedidoCarga(endpoint=endpoint)
-        assert PedidoCarga(endpoint=endpoint, arquivo=Path("a.json")).arquivo is not None
+        assert PedidoCarga(endpoint=endpoint, arquivo=Path("a.csv")).arquivo is not None
     else:
         with pytest.raises(ValidationError):
-            PedidoCarga(endpoint=endpoint, arquivo=Path("a.json"))
+            PedidoCarga(endpoint=endpoint, arquivo=Path("a.csv"))
         assert PedidoCarga(endpoint=endpoint).arquivo is None
 
 
@@ -499,7 +535,7 @@ def test_pedido_aceita_competencia_e_data_de_extracao() -> None:
     pedido = PedidoCarga(
         endpoint=Endpoint.PAINEL_EMPENHOS,
         competencia=Competencia(ano=2026, mes=3),
-        arquivo=Path("empenhos.json"),
+        arquivo=Path("empenhos.csv"),
         data_extracao=date(2026, 3, 31),
         finalidade=FinalidadeRequisicao.DIAGNOSTICO,
     )
@@ -528,7 +564,7 @@ def test_pedido_recusa_campo_extra() -> None:
         {"endpoint": Endpoint.EMPENHOS, "finalidade": "OUTRA"},
         {"endpoint": Endpoint.EMPENHOS, "data_extracao": "2026-03-31"},
         {"endpoint": Endpoint.EMPENHOS, "competencia": "2026-03"},
-        {"endpoint": Endpoint.PAINEL_DOTACOES, "arquivo": "dotacoes.json"},
+        {"endpoint": Endpoint.PAINEL_DOTACOES, "arquivo": "dotacoes.csv"},
         {"competencia": Competencia(ano=2026, mes=3)},
     ],
     ids=[
@@ -608,10 +644,448 @@ def test_repr_do_planejador_mostra_so_o_escopo() -> None:
         assert proibido not in texto.lower()
 
 
-def test_planejar_e_stub() -> None:
+class _FonteFalsa:
+    """``FonteDadosPlanejamento`` em memória."""
+
+    def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
+        _ = ano
+        caminho = ("3", "3", "90", "39", "01")
+        profundidade = list(Dimensao).index(nivel) - list(Dimensao).index(
+            Dimensao.CATEGORIA_DESPESA
+        )
+        return [caminho[: profundidade + 1]]
+
+    def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
+        _ = (ano, mes)
+        return [(2024, "01", 1234), (2026, "01", 77)]
+
+    def contratos_do_exercicio(self, ano: int) -> list[tuple[int, str, int]]:
+        return [(ano, "01", 5)]
+
+    def credores_inferidos(self) -> list[str]:
+        return ["50076064000144", "12345678909"]
+
+
+_COMPETENCIA: Final = Competencia(ano=2026, mes=3)
+
+
+def test_planejador_faz_uma_requisicao_por_orgao_com_codigos_sem_zeros() -> None:
+    planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08", "34"))
+    pedidos = planejador.planejar(Endpoint.EMPENHOS, _COMPETENCIA)
+    assert [p.parametros for p in pedidos] == [
+        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "1", "codOrgao": "8"},
+        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "1", "codOrgao": "34"},
+    ]
+    assert all(p.endpoint is Endpoint.EMPENHOS for p in pedidos)
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "esperado"),
+    [
+        (Endpoint.EMPRESAS, [{"anoExercicio": "2026", "codEmpresa": "1"}]),
+        (Endpoint.FUNCOES, [{"anoExercicio": "2026"}]),
+        (Endpoint.CONTAS_RECEITA, [{"anoExercicio": "2026"}]),
+        (
+            Endpoint.MOVIMENTOS_RECEITA,
+            [{"anoExercicio": "2026", "mesAteMovimento": "3", "codEmpresa": "1"}],
+        ),
+        (Endpoint.CONTRATOS, [{"anoContrato": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
+        (Endpoint.ORGAOS, [{"anoExercicio": "2026", "codOrgao": "8"}]),
+        (Endpoint.UNIDADES, [{"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
+    ],
+    ids=lambda v: v.value if isinstance(v, Endpoint) else "",
+)
+def test_planejador_sem_dependencia_de_dados(
+    endpoint: Endpoint, esperado: list[dict[str, str]]
+) -> None:
     planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",))
-    with pytest.raises(NotImplementedError):
-        planejador.planejar(Endpoint.EMPENHOS, Competencia(ano=2026, mes=3))
+    assert [p.parametros for p in planejador.planejar(endpoint, _COMPETENCIA)] == esperado
+
+
+def test_planejador_usa_a_fonte_de_dados_nos_endpoints_dependentes() -> None:
+    planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",), fonte=_FonteFalsa())
+
+    def parametros(endpoint: Endpoint) -> list[dict[str, str]]:
+        return [p.parametros for p in planejador.planejar(endpoint, _COMPETENCIA)]
+
+    assert parametros(Endpoint.LIQUIDACOES) == [
+        {"codEmpenho": "1234", "anoEmpenho": "2024", "codEmpresa": "1"},
+        {"codEmpenho": "77", "anoEmpenho": "2026", "codEmpresa": "1"},
+    ]
+    assert parametros(Endpoint.COMPROMISSOS_PAGAR)[0] == {
+        "anoEmpenho": "2024",
+        "cdEmpresa": "1",
+        "numeroEmpenho": "1234",
+    }
+    assert parametros(Endpoint.CREDORES_DE_CONTRATO) == [
+        {"anoExercicio": "2026", "codEmpresa": "1", "codContrato": "5"}
+    ]
+    assert parametros(Endpoint.CREDORES) == [{"numCpfCnpj": "50076064000144"}]
+    assert parametros(Endpoint.MODALIDADES) == [
+        {"anoExercicio": "2026", "codCategoria": "3", "codGrupo": "3"}
+    ]
+    assert parametros(Endpoint.ITENS_DESPESA) == [
+        {
+            "anoExercicio": "2026",
+            "codCategoria": "3",
+            "codGrupo": "3",
+            "codModalidade": "90",
+            "codElemento": "39",
+            "codSubElemento": "1",
+        }
+    ]
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [ep for ep in _EM_ESCOPO if ESPECIFICACOES[ep].origem is OrigemDado.SOF_API],
+    ids=lambda e: e.value,
+)
+def test_todo_pedido_planejado_tem_os_parametros_obrigatorios_do_catalogo(
+    endpoint: Endpoint,
+) -> None:
+    planejador = PlanejadorRequisicoesSof(
+        cod_empresa="01", orgaos=("08", "34"), fonte=_FonteFalsa()
+    )
+    pedidos = planejador.planejar(endpoint, _COMPETENCIA)
+    assert pedidos
+    for pedido in pedidos:
+        assert set(ESPECIFICACOES[endpoint].parametros_obrigatorios) <= set(pedido.parametros)
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        Endpoint.LIQUIDACOES,
+        Endpoint.COMPROMISSOS_PAGAR,
+        Endpoint.CREDORES_DE_CONTRATO,
+        Endpoint.CREDORES,
+        Endpoint.GRUPOS,
+        Endpoint.ITENS_DESPESA,
+    ],
+    ids=lambda e: e.value,
+)
+def test_planejador_sem_fonte_recusa_endpoint_que_depende_do_banco(endpoint: Endpoint) -> None:
+    planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",))
+    with pytest.raises(ErroConfiguracao):
+        planejador.planejar(endpoint, _COMPETENCIA)
+
+
+@pytest.mark.parametrize("endpoint", _PAINEL, ids=lambda e: e.value)
+def test_planejador_recusa_fontes_de_arquivo(endpoint: Endpoint) -> None:
+    planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",))
+    with pytest.raises(ErroIntegridadeInterna):
+        planejador.planejar(endpoint, _COMPETENCIA)
+
+
+# --- Fluxo de executar com registrador, extrator e unidade de trabalho em memória --------------
+
+
+class _RegistradorFalso:
+    """``RegistradorCarga`` em memória; o status final usa ``calcular_status``."""
+
+    def __init__(self) -> None:
+        self.paginas: list[PaginaBruta] = []
+        self.rejeitados: list[RegistroRejeitado] = []
+        self.finalizacoes: list[dict[str, Any]] = []
+        self.contexto: ContextoCarga | None = None
+
+    def abrir(
+        self,
+        *,
+        origem: OrigemDado,
+        endpoint: Endpoint,
+        competencia: Competencia | None,
+        tipo: TipoCarga,
+        janela: tuple[date, date] | None,
+        parametros: Mapping[str, ValorJson],
+    ) -> ContextoCarga:
+        _ = (tipo, janela, parametros)
+        self.contexto = ContextoCarga(
+            id_carga=7,
+            origem=origem,
+            endpoint=endpoint,
+            competencia=competencia,
+            codigo_execucao="X:Y:Z:00000000",
+        )
+        return self.contexto
+
+    def registrar_pagina(
+        self, contexto: ContextoCarga, pagina: PaginaBruta
+    ) -> ReferenciaRequisicao:
+        self.paginas.append(pagina)
+        return ReferenciaRequisicao(id_requisicao=len(self.paginas), id_carga=contexto.id_carga)
+
+    def registrar_rejeitados(
+        self,
+        contexto: ContextoCarga,
+        referencia: ReferenciaRequisicao,
+        rejeitados: Sequence[RegistroRejeitado],
+    ) -> int:
+        _ = (contexto, referencia)
+        self.rejeitados.extend(rejeitados)
+        return len(rejeitados)
+
+    def finalizar(
+        self,
+        contexto: ContextoCarga,
+        *,
+        linhas_inseridas: int = 0,
+        linhas_atualizadas: int = 0,
+        erro: BaseException | None = None,
+    ) -> ResumoCarga:
+        self.finalizacoes.append(
+            {"inseridas": linhas_inseridas, "atualizadas": linhas_atualizadas, "erro": erro}
+        )
+        por_status: dict[StatusSof, int] = {}
+        for pagina in self.paginas:
+            por_status[pagina.status_sof] = por_status.get(pagina.status_sof, 0) + 1
+        status = calcular_status(
+            paginas_por_status=por_status,
+            qtd_rejeitados=len(self.rejeitados),
+            houve_excecao=erro is not None,
+        )
+        return ResumoCarga(
+            id_carga=contexto.id_carga,
+            status=status,
+            codigos_execucao=[contexto.codigo_execucao],
+            contagens=ContagensCarga(
+                qtd_requisicoes=len(self.paginas),
+                qtd_linhas_inseridas=linhas_inseridas,
+                qtd_linhas_atualizadas=linhas_atualizadas,
+                qtd_linhas_rejeitadas=len(self.rejeitados),
+            ),
+            mensagens=[] if erro is None else [str(erro)],
+        )
+
+    def encerrar_orfas(self, *, idade_maxima: timedelta) -> int:
+        _ = idade_maxima
+        return 0
+
+
+class _DimensoesFalsas:
+    def __init__(self) -> None:
+        self.membros: list[MembroDimensao] = []
+
+    def resolver(
+        self, membros: Sequence[MembroDimensao], *, id_carga: int
+    ) -> Mapping[ChaveNatural, int]:
+        _ = id_carga
+        self.membros.extend(membros)
+        sks: dict[ChaveNatural, int] = {}
+
+        def visitar(chave: ChaveNatural) -> None:
+            sks.setdefault(chave, len(sks) + 100)
+            for valor in chave.valores:
+                if isinstance(valor, ChaveNatural):
+                    visitar(valor)
+
+        for membro in membros:
+            visitar(membro.chave)
+        return sks
+
+
+class _FatosFalsos:
+    def __init__(self) -> None:
+        self.inseridas: list[tuple[str, list[dict[str, Any]]]] = []
+        self.pontes: list[tuple[str, list[dict[str, Any]], tuple[str, ...]]] = []
+
+    def inserir(self, tabela: str, linhas: Sequence[Mapping[str, Any]]) -> int:
+        self.inseridas.append((tabela, [dict(li) for li in linhas]))
+        return len(linhas)
+
+    def sincronizar_ponte(
+        self,
+        tabela: str,
+        linhas: Sequence[Mapping[str, Any]],
+        *,
+        id_carga: int,
+        colunas_grupo: Sequence[str],
+        grupos: Sequence[Mapping[str, Any]] | None = None,
+    ) -> int:
+        _ = (id_carga, grupos)
+        self.pontes.append((tabela, [dict(li) for li in linhas], tuple(colunas_grupo)))
+        return len(linhas)
+
+
+class _UnidadeFalsa:
+    def __init__(self) -> None:
+        self.dimensoes = _DimensoesFalsas()
+        self.fatos = _FatosFalsos()
+        self.carga: Any = None
+        self.commits = 0
+
+    def __enter__(self) -> _UnidadeFalsa:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        if not exc or exc[0] is None:
+            self.commits += 1
+
+
+class _ExtratorFalso:
+    """Devolve as páginas montadas pelo teste; um ``ErroRequisicao`` na lista é levantado."""
+
+    def __init__(self, respostas: Mapping[str, list[dict[str, ValorJson]] | ErroRequisicao]):
+        self._respostas = respostas
+
+    def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
+        resposta = self._respostas[str(sorted(pedido.parametros.items()))]
+        if isinstance(resposta, ErroRequisicao):
+            raise resposta
+        agora = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
+        yield PaginaBruta(
+            pedido=pedido,
+            num_pagina=1,
+            metodo=MetodoRequisicao.GET,
+            url_sem_credencial="https://sof.exemplo.invalid/v4",
+            http_status=200,
+            status_sof=StatusSof.OK if resposta else StatusSof.SEM_REGISTROS,
+            mensagem_sof=None,
+            qtd_paginas=1,
+            payload={"itens": list(resposta)},
+            registros=resposta,
+            iniciado_em=agora,
+            finalizado_em=agora,
+        )
+
+
+def _pipeline_com_fakes(
+    classe: type[PipelineBase],
+    *,
+    extratores: Mapping[OrigemDado, Extrator],
+    planejador: PlanejadorRequisicoes | None = None,
+) -> tuple[Pipeline, _RegistradorFalso, _UnidadeFalsa]:
+    registrador = _RegistradorFalso()
+    unidade = _UnidadeFalsa()
+    pipeline = classe(
+        registrador=registrador,
+        fabrica_uow=lambda: cast("UnidadeDeTrabalho", unidade),
+        extratores=extratores,
+        planejador=planejador or PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",)),
+        cod_empresa_escopo="01",
+        relogio=lambda: datetime(2026, 3, 31, 12, 0, tzinfo=UTC),
+    )
+    return cast("Pipeline", pipeline), registrador, unidade
+
+
+def test_executar_painel_liquidacoes_grava_as_linhas_com_sk_resolvida_e_contexto() -> None:
+    arquivo = Path(__file__).parents[1] / "fixtures" / "painel" / "liquidacoes.csv"
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineLiquidacoes,
+        extratores={OrigemDado.PAINEL: LeitorArquivoPainel(Configuracao(_env_file=None))},
+    )
+    resumo = pipeline.executar(
+        PedidoCarga(
+            endpoint=Endpoint.PAINEL_LIQUIDACOES, arquivo=arquivo, data_extracao=date(2099, 4, 30)
+        )
+    )
+
+    assert resumo.status is StatusCarga.SUCESSO
+    assert registrador.contexto is not None
+    assert registrador.contexto.competencia == Competencia(ano=2099, mes=4)
+    [pagina] = registrador.paginas
+    assert pagina.pedido.parametros == {"anoReferencia": "2099"}
+    [(tabela, linhas)] = unidade.fatos.inseridas
+    assert tabela == "f_liquidacao"
+    assert len(linhas) == 3
+    for linha in linhas:
+        assert isinstance(linha["sk_empenho"], int)
+        assert (linha["id_carga"], linha["id_requisicao"]) == (7, 1)
+        assert linha["cod_origem_dado"] == "PAINEL"
+        assert linha["extraido_em"] == pagina.finalizado_em
+    assert unidade.commits == 1
+    assert registrador.finalizacoes == [{"inseridas": 3, "atualizadas": 0, "erro": None}]
+
+
+def test_executar_credores_de_contrato_sincroniza_a_ponte_por_contrato() -> None:
+    planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",), fonte=_FonteFalsa())
+    pedido_planejado = planejador.planejar(Endpoint.CREDORES_DE_CONTRATO, _COMPETENCIA)[0]
+    extrator = _ExtratorFalso(
+        {
+            str(sorted(pedido_planejado.parametros.items())): [
+                {"numCpfCnpj": "50076064000144", "txtRazaoSocial": "ACME", "txtTipoNatureza": "J"},
+                {"numCpfCnpj": "123"},
+            ]
+        }
+    )
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineContratos, extratores={OrigemDado.SOF_API: extrator}, planejador=planejador
+    )
+    resumo = pipeline.executar(
+        PedidoCarga(endpoint=Endpoint.CREDORES_DE_CONTRATO, competencia=_COMPETENCIA)
+    )
+
+    assert resumo.status is StatusCarga.PARCIAL
+    assert [r.categoria_erro for r in registrador.rejeitados] == [CategoriaErro.NORMALIZACAO_VALOR]
+    [(tabela, linhas, grupo)] = unidade.fatos.pontes
+    assert tabela == "b_contrato_credor"
+    assert grupo == ("sk_contrato", "cod_origem_dado")
+    assert linhas == [
+        {
+            "sk_contrato": linhas[0]["sk_contrato"],
+            "sk_credor": linhas[0]["sk_credor"],
+            "cod_origem_dado": "SOF_API",
+            "id_carga": 7,
+        }
+    ]
+    assert {m.chave.dimensao for m in unidade.dimensoes.membros} == {
+        Dimensao.CONTRATO,
+        Dimensao.CREDOR,
+    }
+
+
+def test_falha_de_requisicao_vira_pagina_erro_http_e_a_carga_segue() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    pedidos = [
+        PedidoExtracao(endpoint=Endpoint.FUNCOES, parametros={"anoExercicio": "2026"}),
+        PedidoExtracao(
+            endpoint=Endpoint.FUNCOES, parametros={"anoExercicio": "2026", "codFuncao": "14"}
+        ),
+    ]
+    planejador.planejar.return_value = pedidos
+    extrator = _ExtratorFalso(
+        {
+            str(sorted(pedidos[0].parametros.items())): ErroRequisicao("HTTP 503 persistente"),
+            str(sorted(pedidos[1].parametros.items())): [
+                {"codFuncao": "14", "txtDescricaoFuncao": "DIREITOS DA CIDADANIA"}
+            ],
+        }
+    )
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineCatalogos, extratores={OrigemDado.SOF_API: extrator}, planejador=planejador
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.PARCIAL
+    assert [p.status_sof for p in registrador.paginas] == [StatusSof.ERRO_HTTP, StatusSof.OK]
+    assert registrador.paginas[0].mensagem_sof == "HTTP 503 persistente"
+    [membro] = unidade.dimensoes.membros
+    assert membro.atributos == {"desc_funcao": "DIREITOS DA CIDADANIA"}
+    assert registrador.finalizacoes[-1]["atualizadas"] == 1
+
+
+def test_erro_do_pacote_encerra_a_carga_como_erro_e_devolve_o_resumo() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    planejador.planejar.side_effect = ErroConfiguracao("sem banco")
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: MagicMock(spec=Extrator)},
+        planejador=planejador,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.GRUPOS, competencia=_COMPETENCIA))
+    assert resumo.status is StatusCarga.ERRO
+    assert resumo.mensagens == ["sem banco"]
+    assert isinstance(registrador.finalizacoes[0]["erro"], ErroConfiguracao)
+
+
+def test_endpoint_sof_sem_competencia_e_recusado_antes_de_abrir_a_carga() -> None:
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineEmpenhos, extratores={OrigemDado.SOF_API: MagicMock(spec=Extrator)}
+    )
+    with pytest.raises(ErroIntegridadeInterna):
+        pipeline.executar(PedidoCarga(endpoint=Endpoint.EMPENHOS))
+    assert registrador.contexto is None
 
 
 def test_planejador_guarda_a_ordem_dos_orgaos() -> None:
@@ -653,3 +1127,51 @@ def test_a_docstring_de_audit_documenta_os_termos_centrais(termo: str) -> None:
     documentacao = modulo_audit.__doc__
     assert documentacao is not None
     assert termo in documentacao
+
+
+class _ExtratorEmPaginas:
+    """Devolve uma página por lista de registros, na ordem."""
+
+    def __init__(self, paginas: list[list[dict[str, ValorJson]]]) -> None:
+        self._paginas = paginas
+
+    def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
+        agora = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
+        for numero, registros in enumerate(self._paginas, start=1):
+            yield PaginaBruta(
+                pedido=pedido,
+                num_pagina=numero,
+                metodo=MetodoRequisicao.GET,
+                url_sem_credencial="https://sof.exemplo.invalid/v4",
+                http_status=200,
+                status_sof=StatusSof.OK,
+                mensagem_sof=None,
+                qtd_paginas=len(self._paginas),
+                payload={"itens": list(registros)},
+                registros=registros,
+                iniciado_em=agora,
+                finalizado_em=agora,
+            )
+
+
+def test_ordinal_registro_nao_reinicia_entre_paginas_da_mesma_carga() -> None:
+    """Evita violar ``uq_liquidacao_natural``/``uq_fcs_snapshot``/``uq_fcps_snapshot``."""
+    parametros = {"anoEmpenho": "2024", "codEmpenho": "9", "codEmpresa": "1"}
+    pedido = PedidoExtracao(endpoint=Endpoint.LIQUIDACOES, parametros=parametros)
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    planejador.planejar.return_value = [pedido]
+    pagina: list[dict[str, ValorJson]] = [
+        {"codLiquidacao": 1, "anoLiquidacao": 2024},
+        {"codLiquidacao": 1, "anoLiquidacao": 2024},
+    ]
+    extrator = _ExtratorEmPaginas([pagina, pagina[:1]])
+    pipeline, _, unidade = _pipeline_com_fakes(
+        PipelineLiquidacoes, extratores={OrigemDado.SOF_API: extrator}, planejador=planejador
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.LIQUIDACOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.SUCESSO
+    ordinais = [
+        [linha["ordinal_registro"] for linha in linhas] for _, linhas in unidade.fatos.inseridas
+    ]
+    assert ordinais == [[1, 2], [3]]

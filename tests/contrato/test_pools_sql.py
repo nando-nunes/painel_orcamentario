@@ -75,8 +75,19 @@ def _sem_rede_e_sem_banco(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Connection, "connect", _proibido)
 
 
+HOST_FICTICIO = "banco-ficticio.test"
+BANCO_FICTICIO = "banco_ficticio"
+USUARIO_ESCRITA_FICTICIO = "usuario_escrita_ficticio"
+USUARIO_LEITURA_FICTICIO = "usuario_leitura_ficticio"
+
+
 def _cfg(**extra: Any) -> Configuracao:
     base: dict[str, Any] = {
+        "db_host": HOST_FICTICIO,
+        "db_porta": 5432,
+        "db_nome": BANCO_FICTICIO,
+        "db_escrita_usuario": USUARIO_ESCRITA_FICTICIO,
+        "db_leitura_usuario": USUARIO_LEITURA_FICTICIO,
         "db_escrita_senha": SENHA_ESCRITA,
         "db_leitura_senha": SENHA_LEITURA,
         "db_pool_min": 3,
@@ -213,7 +224,7 @@ def test_pool_escrita_nasce_fechado_com_a_configuracao(pool_escrita: PoolConexoe
     assert pool_escrita.closed is True
     assert pool_escrita.name == "smdhc-escrita"
     assert (pool_escrita.min_size, pool_escrita.max_size) == (3, 7)
-    assert _kwargs(pool_escrita)["user"] == "smdhc_etl"
+    assert _kwargs(pool_escrita)["user"] == USUARIO_ESCRITA_FICTICIO
     assert _kwargs(pool_escrita)["password"] == SENHA_ESCRITA
 
 
@@ -221,7 +232,7 @@ def test_pool_leitura_nasce_fechado_com_a_configuracao(pool_leitura: PoolConexoe
     assert pool_leitura.closed is True
     assert pool_leitura.name == "smdhc-leitura"
     assert (pool_leitura.min_size, pool_leitura.max_size) == (3, 7)
-    assert _kwargs(pool_leitura)["user"] == "smdhc_api_leitura"
+    assert _kwargs(pool_leitura)["user"] == USUARIO_LEITURA_FICTICIO
     assert _kwargs(pool_leitura)["password"] == SENHA_LEITURA
 
 
@@ -259,7 +270,12 @@ def test_conninfo_so_tem_host_porta_banco_e_sslmode(criar: Any) -> None:
     conninfo = _conninfo(criar(_cfg()))
     assert "password" not in conninfo
     assert "user" not in conninfo
-    for parte in ("host=127.0.0.1", "port=54321", "dbname=app_production", "sslmode=disable"):
+    for parte in (
+        f"host={HOST_FICTICIO}",
+        "port=5432",
+        f"dbname={BANCO_FICTICIO}",
+        "sslmode=disable",
+    ):
         assert parte in conninfo
 
 
@@ -280,17 +296,33 @@ def test_pool_de_escrita_tem_statement_timeout_e_nao_e_somente_leitura(
 
 
 def test_pool_escrita_sem_senha_levanta_erro_de_configuracao() -> None:
-    cfg = Configuracao(_env_file=None, db_leitura_senha=SENHA_LEITURA)
+    cfg = _cfg(db_escrita_senha=None)
     with pytest.raises(ErroConfiguracao, match="DB_ESCRITA_SENHA") as erro:
         criar_pool_escrita(cfg)
     assert SENHA_LEITURA not in str(erro.value)
 
 
 def test_pool_leitura_sem_senha_levanta_erro_de_configuracao() -> None:
-    cfg = Configuracao(_env_file=None, db_escrita_senha=SENHA_ESCRITA)
+    cfg = _cfg(db_leitura_senha=None)
     with pytest.raises(ErroConfiguracao, match="DB_LEITURA_SENHA") as erro:
         criar_pool_leitura(cfg)
     assert SENHA_ESCRITA not in str(erro.value)
+
+
+@pytest.mark.parametrize(
+    ("campo", "variavel"),
+    [
+        ("db_host", "SMDHC_DB_HOST"),
+        ("db_nome", "SMDHC_DB_NOME"),
+        ("db_escrita_usuario", "SMDHC_DB_ESCRITA_USUARIO"),
+    ],
+)
+def test_pool_sem_dado_de_conexao_levanta_erro_citando_so_o_nome(campo: str, variavel: str) -> None:
+    cfg = _cfg(**{campo: None})
+    with pytest.raises(ErroConfiguracao, match=variavel) as erro:
+        criar_pool_escrita(cfg)
+    for texto in (HOST_FICTICIO, BANCO_FICTICIO, SENHA_ESCRITA):
+        assert texto not in str(erro.value)
 
 
 # --- Protocols ------------------------------------------------------------------------------
@@ -498,7 +530,7 @@ def test_repositorio_dimensoes_resolve_pais_recursivos_e_valida_ano_e_scd2() -> 
         )
     )
     cur.fetchall.side_effect = [[(70, 1, hash_antigo, "12345678000195")]]
-    cur.fetchone.side_effect = [(71,)]
+    cur.fetchone.side_effect = [(datetime(2026, 3, 1, tzinfo=UTC),), (71,)]
     resolvidos_scd2 = repositorio.resolver(
         [
             MembroDimensao(

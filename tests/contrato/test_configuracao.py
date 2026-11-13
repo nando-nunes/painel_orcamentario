@@ -53,16 +53,13 @@ def _chaves_do_arquivo(caminho: Path) -> list[str]:
 # --- Defaults -------------------------------------------------------------------------------
 
 
-def test_defaults_batem_com_tunel_ssh_e_plano() -> None:
+def test_defaults_batem_com_o_plano() -> None:
     cfg = Configuracao(_env_file=None)
 
     assert cfg.ambiente == "desenvolvimento"
     assert cfg.fuso == "America/Sao_Paulo"
-    assert (cfg.db_host, cfg.db_porta) == ("127.0.0.1", 54321)
-    assert cfg.db_nome == "app_production"
+    assert cfg.db_porta == 5432
     assert cfg.db_sslmode == "disable"
-    assert cfg.db_escrita_usuario == "smdhc_etl"
-    assert cfg.db_leitura_usuario == "smdhc_api_leitura"
     assert (cfg.db_pool_min, cfg.db_pool_max) == (2, 10)
     assert cfg.db_statement_timeout_ms == 30000
     assert cfg.sof_api_base_url == "https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4"
@@ -84,6 +81,50 @@ def test_segredos_sao_none_por_default() -> None:
     assert cfg.db_escrita_senha is None
     assert cfg.db_leitura_senha is None
     assert cfg.sof_api_token is None
+
+
+def test_dados_de_conexao_nao_tem_padrao_no_codigo() -> None:
+    cfg = Configuracao(_env_file=None)
+
+    assert cfg.db_host is None
+    assert cfg.db_nome is None
+    assert cfg.db_escrita_usuario is None
+    assert cfg.db_leitura_usuario is None
+
+
+@pytest.mark.parametrize(
+    ("acessor", "variavel"),
+    [
+        ("host_banco", "SMDHC_DB_HOST"),
+        ("nome_banco", "SMDHC_DB_NOME"),
+        ("usuario_escrita", "SMDHC_DB_ESCRITA_USUARIO"),
+        ("usuario_leitura", "SMDHC_DB_LEITURA_USUARIO"),
+    ],
+)
+def test_dados_de_conexao_ausentes_levantam_erro_citando_so_o_nome(
+    acessor: str, variavel: str
+) -> None:
+    cfg = Configuracao(_env_file=None)
+
+    with pytest.raises(ErroConfiguracao) as excecao:
+        getattr(cfg, acessor)()
+
+    assert variavel in str(excecao.value)
+
+
+def test_dados_de_conexao_vindos_do_ambiente_sao_devolvidos(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("SMDHC_DB_HOST", "banco-ficticio.test")
+    monkeypatch.setenv("SMDHC_DB_NOME", "banco_ficticio")
+    monkeypatch.setenv("SMDHC_DB_ESCRITA_USUARIO", "usuario_escrita_ficticio")
+    monkeypatch.setenv("SMDHC_DB_LEITURA_USUARIO", "usuario_leitura_ficticio")
+    cfg = Configuracao(_env_file=None)
+
+    assert cfg.host_banco() == "banco-ficticio.test"
+    assert cfg.nome_banco() == "banco_ficticio"
+    assert cfg.usuario_escrita() == "usuario_escrita_ficticio"
+    assert cfg.usuario_leitura() == "usuario_leitura_ficticio"
 
 
 # --- Leitura de listas do ambiente ----------------------------------------------------------
@@ -183,12 +224,19 @@ def test_mensagem_de_credencial_ausente_nao_contem_segredos(
     assert SEGREDOS["SMDHC_DB_ESCRITA_SENHA"] not in str(excecao.value)
 
 
-def test_com_senhas_devolve_os_valores(com_segredos: dict[str, str]) -> None:
+def test_com_senhas_devolve_os_valores(
+    com_segredos: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SMDHC_DB_ESCRITA_USUARIO", "usuario_escrita_ficticio")
+    monkeypatch.setenv("SMDHC_DB_LEITURA_USUARIO", "usuario_leitura_ficticio")
     cfg = Configuracao(_env_file=None)
 
-    assert cfg.credenciais_escrita() == ("smdhc_etl", com_segredos["SMDHC_DB_ESCRITA_SENHA"])
+    assert cfg.credenciais_escrita() == (
+        "usuario_escrita_ficticio",
+        com_segredos["SMDHC_DB_ESCRITA_SENHA"],
+    )
     assert cfg.credenciais_leitura() == (
-        "smdhc_api_leitura",
+        "usuario_leitura_ficticio",
         com_segredos["SMDHC_DB_LEITURA_SENHA"],
     )
     assert cfg.token_sof() == com_segredos["SMDHC_SOF_API_TOKEN"]
@@ -336,3 +384,35 @@ def test_carregar_configuracao_pool_invertido_levanta_erro_configuracao(
 
     with pytest.raises(ErroConfiguracao, match="db_pool_min"):
         carregar_configuracao()
+
+
+def test_env_file_informado_e_lido_de_outro_diretorio(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    arquivo = tmp_path / "config.env"
+    arquivo.write_text("SMDHC_DB_PORTA=6543\n", encoding="utf-8")
+    diretorio_vazio = tmp_path / "outro"
+    diretorio_vazio.mkdir()
+    monkeypatch.chdir(diretorio_vazio)
+    monkeypatch.setenv("SMDHC_ENV_FILE", str(arquivo))
+
+    assert carregar_configuracao().db_porta == 6543
+
+
+def test_env_file_inexistente_levanta_erro_sem_exibir_o_caminho_inteiro(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("SMDHC_ENV_FILE", str(tmp_path / "nao_existe.env"))
+
+    with pytest.raises(ErroConfiguracao, match="SMDHC_ENV_FILE"):
+        carregar_configuracao()
+
+
+def test_env_file_vazio_usa_o_env_do_diretorio_corrente(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / ".env").write_text("SMDHC_DB_PORTA=6543\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("SMDHC_ENV_FILE", "")
+
+    assert carregar_configuracao().db_porta == 6543

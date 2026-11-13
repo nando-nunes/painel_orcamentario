@@ -2,10 +2,8 @@
 
 O status final é ``SUCESSO``, ``PARCIAL`` ou ``ERRO``.
 
-Os casos descrevem o comportamento futuro de ``calcular_status``, ``gerar_codigo_execucao`` e
-``GerenciadorAuditoria``, sem rede nem banco. Enquanto essas funções e métodos forem stubs, cada
-caso termina em ``NotImplementedError`` antes de qualquer asserção (xfail estrito); quando a
-implementação existir, o xfail passa a falhar e obriga a retirar a marca.
+Os casos fixam o comportamento de ``calcular_status``, ``gerar_codigo_execucao`` e
+``GerenciadorAuditoria``, sem rede nem banco.
 
 ``GerenciadorAuditoria`` é exercitado com uma fábrica de ``UnidadeDeTrabalho`` falsa (``Banco``,
 ``RepositorioCargaFalso``, ``UnidadeFalsa`` e ``FabricaFalsa`` abaixo): ela guarda tudo em memória e

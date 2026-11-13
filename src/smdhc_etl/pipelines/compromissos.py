@@ -37,7 +37,7 @@ class PipelineCompromissos(PipelineBase):
     endpoints: ClassVar[frozenset[Endpoint]] = frozenset({Endpoint.COMPROMISSOS_PAGAR})
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega os compromissos a pagar de ``pedido`` (ainda não implementado).
+        """Carrega os compromissos a pagar de ``pedido``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -46,6 +46,6 @@ class PipelineCompromissos(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

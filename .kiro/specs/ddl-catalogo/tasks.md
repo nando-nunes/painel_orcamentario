@@ -85,7 +85,7 @@ O texto do plano aprovado e dos três ajustes está em `/tmp/plano/msg351.md` (p
 - [x] 4. Configuração
   - [x] 4.1 Implementar `src/smdhc_etl/config.py` e atualizar `.env.example`
     - `Configuracao(BaseSettings)` com `env_prefix="SMDHC_"`, `.env` opcional e `extra="ignore"`
-    - Campos e defaults do plano: geral (`ambiente`, `fuso`), banco (`db_host=127.0.0.1`, `db_porta=54321`, `db_nome`, `db_sslmode`, usuários e senhas de escrita e leitura, `db_pool_min`, `db_pool_max`, `db_statement_timeout_ms`), API-SOF (`sof_api_base_url`, `sof_api_token`, `sof_api_timeout_s`, `sof_api_max_tentativas`, `sof_api_requisicoes_por_segundo`, `sof_api_concorrencia`), escopo (`escopo_empresa="01"`, `escopo_orgaos` lido de lista JSON), arquivos e segurança (`painel_diretorio`, `hmac_cpf_chave`) e API HTTP (`api_host=127.0.0.1`, `api_porta=8000`, `api_cors_origens=[]`, `operador_local`)
+    - Campos e defaults do plano: geral (`ambiente`, `fuso`), banco (`db_host`, `db_porta=5432`, `db_nome`, `db_sslmode`, usuários e senhas de escrita e leitura, sem padrão para host, nome e usuários, `db_pool_min`, `db_pool_max`, `db_statement_timeout_ms`), API-SOF (`sof_api_base_url`, `sof_api_token`, `sof_api_timeout_s`, `sof_api_max_tentativas`, `sof_api_requisicoes_por_segundo`, `sof_api_concorrencia`), escopo (`escopo_empresa="01"`, `escopo_orgaos` lido de lista JSON), arquivos e segurança (`painel_diretorio`, `hmac_cpf_chave`) e API HTTP (`api_host=127.0.0.1`, `api_porta=8000`, `api_cors_origens=[]`, `operador_local`)
     - Segredos (`db_escrita_senha`, `db_leitura_senha`, `sof_api_token`, `hmac_cpf_chave`) em `SecretStr | None`; instanciar sem senhas não pode falhar
     - Métodos que exigem as credenciais só quando um pool for criado ou a API-SOF for chamada (por exemplo `credenciais_escrita()` e `credenciais_leitura()`), levantando `ErroConfiguracao` com mensagem que não revela segredos
     - `carregar_configuracao()` devolve a `Configuracao` lida do ambiente
@@ -93,7 +93,7 @@ O texto do plano aprovado e dos três ajustes está em `/tmp/plano/msg351.md` (p
     - `.env.example` com exatamente as variáveis `SMDHC_<CAMPO>` de `Configuracao`, segredos vazios e comentários por grupo
   - [x] 4.2 Criar os testes de `Configuracao` em `tests/contrato/test_configuracao.py`
     - Isolar do ambiente real: `Configuracao(_env_file=None)` e `monkeypatch` das variáveis `SMDHC_*`
-    - Os defaults batem com o túnel SSH (`127.0.0.1:54321`) e com o plano
+    - Os defaults batem com o plano; host, nome e usuários do banco não têm padrão no código (acesso direto pela VPC, sem túnel SSH)
     - `SMDHC_ESCOPO_ORGAOS='["08","34","78","90"]'` e `SMDHC_API_CORS_ORIGENS='[]'` são lidos como listas
     - Segredos não aparecem em `repr`, `str` nem `model_dump`
     - Sem senhas a instanciação funciona e `credenciais_escrita()` e `credenciais_leitura()` levantam `ErroConfiguracao`; com senhas devolvem os valores

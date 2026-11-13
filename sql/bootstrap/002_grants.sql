@@ -3,8 +3,8 @@
 -- ============================================================================
 -- Garante que:
 --   - PUBLIC não tem acesso nem a dw_smdhc nem a api_smdhc;
---   - service_role (e smdhc_etl) opera sobre dw_smdhc e lê api_smdhc;
---   - anon e authenticated (e smdhc_api_leitura) têm apenas SELECT nas 22 views
+--   - service_role (e etl_smdhc_user / smdhc_etl) opera sobre dw_smdhc e lê api_smdhc;
+--   - anon e authenticated (e api_smdhc_leitura) têm apenas SELECT nas 22 views
 --     de api_smdhc e EXECUTE nas funções públicas de mascaramento de credor.
 -- ============================================================================
 
@@ -110,15 +110,19 @@ BEGIN
             TO authenticated;
     END IF;
 
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'etl_smdhc_user')
+       AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role') THEN
+        GRANT service_role TO etl_smdhc_user;
+    END IF;
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'smdhc_etl')
        AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'service_role') THEN
         GRANT service_role TO smdhc_etl;
     END IF;
 
-    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'smdhc_api_leitura')
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'api_smdhc_leitura')
        AND EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'authenticated') THEN
-        GRANT authenticated TO smdhc_api_leitura;
-        ALTER ROLE smdhc_api_leitura SET default_transaction_read_only = on;
+        GRANT authenticated TO api_smdhc_leitura;
+        ALTER ROLE api_smdhc_leitura SET default_transaction_read_only = on;
     END IF;
 END;
 $$;

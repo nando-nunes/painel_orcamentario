@@ -11,13 +11,15 @@ atributos e se é SCD2) vem de ``smdhc_etl.domain.dimensoes.DIMENSOES``; o SQL �
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
+from datetime import UTC, date, datetime
 from types import MappingProxyType
 from typing import Any, Final, Protocol
 
 import psycopg
 from psycopg import Connection
-from sqlalchemy import Table, and_, case, func, or_, select, update
+from sqlalchemy import Interval, Table, and_, case, func, literal_column, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from smdhc_etl.db.schema_dw import CONTROLE_CARGA, TABELAS
@@ -195,6 +197,37 @@ def _validar_chave_e_coletar_pais(
                 )
 
 
+_UM_MICROSSEGUNDO: Final = literal_column("INTERVAL '1 microsecond'", type_=Interval)
+"""Menor passo de ``TIMESTAMPTZ``: o fechamento de uma vigência é sempre posterior ao início."""
+
+_RE_INSTANTE_ISO: Final = re.compile(
+    r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?([+-]\d{2}:\d{2}|Z)$"
+)
+
+
+def _canonico(valor: Any) -> ValorJson:
+    """Forma estável de um atributo para o ``hash_atributos`` (SCD2).
+
+    O valor novo chega como texto ISO 8601 e o gravado volta do banco como ``date`` ou
+    ``datetime``; sem uma forma comum, o mesmo valor teria hashes diferentes e abriria versão sem
+    mudança real. ``datetime`` (e texto de instante com deslocamento) vira ISO em UTC, ``date``
+    vira ISO, e o resto vira texto, exceto ``None`` e ``int``.
+    """
+    if valor is None or isinstance(valor, (int, bool)):
+        return valor
+    if isinstance(valor, datetime):
+        return valor.astimezone(UTC).isoformat() if valor.tzinfo else valor.isoformat()
+    if isinstance(valor, date):
+        return valor.isoformat()
+    texto = str(valor)
+    if _RE_INSTANTE_ISO.fullmatch(texto):
+        try:
+            return datetime.fromisoformat(texto).astimezone(UTC).isoformat()
+        except ValueError:
+            return texto
+    return texto
+
+
 def _chave_ordenacao_db(valores_db: tuple[Any, ...]) -> tuple[tuple[int, Any], ...]:
     """Chave de ordenação determinística que aceita ``None`` (para ``d_fonte_recurso``)."""
     return tuple((0, "") if v is None else (1, v) for v in valores_db)
@@ -283,7 +316,9 @@ class RepositorioDimensoesPsycopg:
            gravado: se a linha existe, nada muda nela. O membro real (``inferido=False``) da mesma
            chave natural completa **a mesma linha** do inferido (``ON CONFLICT ... DO UPDATE``
            nas colunas de ``colunas_atributo``), sem criar outra linha, mantendo o ``sk``. Um
-           membro real já gravado é atualizado quando os atributos mudam. **SCD2**
+           membro real já gravado é atualizado quando os atributos mudam; atributo ``None`` no
+           membro real não apaga o valor gravado (``COALESCE``), porque várias fontes completam a
+           mesma linha com partes diferentes dos atributos. **SCD2**
            (``d_credor`` e ``d_dotacao``): a chave natural identifica a entidade, e o membro
            resolve para a versão corrente (``versao_ativa``). Se o ``hash_atributos`` do membro
            real difere do da versão corrente, o repositório fecha a versão (``versao_ativa =
@@ -639,8 +674,12 @@ class RepositorioDimensoesPsycopg:
                 linhas_reais.append(linha)
 
             ins_real = pg_insert(tabela_sa).values(linhas_reais)
+            # Várias fontes completam a mesma linha (por exemplo, PAINEL_EMPENHOS e /empenhos em
+            # d_empenho), cada uma com parte dos atributos: o valor ausente (NULL) na fonte atual
+            # não apaga o que outra fonte gravou.
             set_update: dict[str, Any] = {
-                col: ins_real.excluded[col] for col in espec.colunas_atributo
+                col: func.coalesce(ins_real.excluded[col], tabela_sa.c[col])
+                for col in espec.colunas_atributo
             }
             for col_sk in _colunas_sk_referencia(espec):
                 if tabela_sa.columns[col_sk].nullable:
@@ -714,12 +753,15 @@ class RepositorioDimensoesPsycopg:
         itens_ordenados.sort(key=lambda par: _chave_ordenacao_db(par[0]))
 
         chaves_db = [par[0] for par in itens_ordenados]
+        colunas_sk_ref = _colunas_sk_referencia(espec)
+        colunas_mescladas = (*espec.colunas_atributo, *colunas_sk_ref)
         stmt_ativas = (
             select(
                 tabela_sa.c[espec.coluna_sk],
                 tabela_sa.c.versao,
                 tabela_sa.c.hash_atributos,
                 *(tabela_sa.c[c] for c in espec.chave_natural),
+                *(tabela_sa.c[c] for c in colunas_mescladas),
             )
             .where(tabela_sa.c.versao_ativa.is_(True))
             .where(_condicao_chaves(tabela_sa, espec.chave_natural, chaves_db))
@@ -727,15 +769,15 @@ class RepositorioDimensoesPsycopg:
         sql_ativas, params_ativas = compilar(stmt_ativas)
         cur.execute(sql_ativas, params_ativas)
 
-        ativas_por_chave: dict[tuple[Any, ...], tuple[int, int, str | None]] = {}
+        ativas_por_chave: dict[tuple[Any, ...], tuple[int, int, str | None, dict[str, Any]]] = {}
+        n_chave = len(espec.chave_natural)
         for row in cur.fetchall():
             sk_at = int(row[0])
             versao_at = int(row[1])
             hash_at = str(row[2]) if row[2] is not None else None
-            chave_db_at = tuple(row[3:])
-            ativas_por_chave[chave_db_at] = (sk_at, versao_at, hash_at)
-
-        colunas_sk_ref = _colunas_sk_referencia(espec)
+            chave_db_at = tuple(row[3 : 3 + n_chave])
+            gravados = dict(zip(colunas_mescladas, row[3 + n_chave :], strict=False))
+            ativas_por_chave[chave_db_at] = (sk_at, versao_at, hash_at, gravados)
 
         for valores_db, membro in itens_ordenados:
             linha_base = self._montar_linha_base(
@@ -747,18 +789,33 @@ class RepositorioDimensoesPsycopg:
                 padrao_origem=padrao_origem,
             )
 
+            ativa = ativas_por_chave.get(valores_db)
+            if ativa is not None and not membro.inferido:
+                # Um endpoint que traz só parte das colunas (ou o mesmo credor vindo de /credores
+                # e de /credoresDeContrato) não apaga o que a versão ativa já tem: o valor ausente
+                # herda o gravado, e só mudança real de valor abre nova versão.
+                gravados = ativa[3]
+                for col_a in espec.colunas_atributo:
+                    if linha_base.get(col_a) is None and gravados.get(col_a) is not None:
+                        linha_base[col_a] = gravados[col_a]
+                for col_sk in colunas_sk_ref:
+                    novo = linha_base.get(col_sk)
+                    antigo = gravados.get(col_sk)
+                    if novo in (None, MEMBRO_DESCONHECIDO) and antigo not in (
+                        None,
+                        MEMBRO_DESCONHECIDO,
+                    ):
+                        linha_base[col_sk] = antigo
+
             if membro.inferido:
                 novo_hash: str | None = None
             else:
-                mapa_hash: dict[str, ValorJson] = {}
-                for col_a in espec.colunas_atributo:
-                    val_a = linha_base.get(col_a)
-                    mapa_hash[col_a] = str(val_a) if hasattr(val_a, "isoformat") else val_a
+                mapa_hash: dict[str, ValorJson] = {
+                    col_a: _canonico(linha_base.get(col_a)) for col_a in espec.colunas_atributo
+                }
                 for col_sk in colunas_sk_ref:
                     mapa_hash[col_sk] = int(linha_base[col_sk])
                 novo_hash = str(hash_registro(mapa_hash))
-
-            ativa = ativas_por_chave.get(valores_db)
             if ativa is None:
                 valores_v1 = {
                     **linha_base,
@@ -798,7 +855,7 @@ class RepositorioDimensoesPsycopg:
                     resolvidos[membro.chave] = int(row_re[0])
                 continue
 
-            sk_atual, versao_atual, hash_atual = ativa
+            sk_atual, versao_atual, hash_atual, _ = ativa
             if membro.inferido or hash_atual == novo_hash:
                 resolvidos[membro.chave] = sk_atual
                 continue
@@ -821,22 +878,36 @@ class RepositorioDimensoesPsycopg:
                 resolvidos[membro.chave] = sk_atual
                 continue
 
+            # ``chk_*_validade`` exige valido_ate > valido_de. Numa transação que abriu a versão há
+            # menos que a resolução do relógio (ou com o relógio do banco atrás do da versão), o
+            # CURRENT_TIMESTAMP empataria ou ficaria antes: o fechamento nunca é anterior a
+            # valido_de + 1 microssegundo. A nova versão começa exatamente quando a anterior
+            # termina, para os intervalos [) não se sobreporem.
             stmt_fechar = (
                 update(tabela_sa)
                 .where(tabela_sa.c[espec.coluna_sk] == sk_atual)
                 .values(
                     versao_ativa=False,
-                    valido_ate=func.current_timestamp(),
+                    valido_ate=func.greatest(
+                        func.current_timestamp(), tabela_sa.c.valido_de + _UM_MICROSSEGUNDO
+                    ),
                     id_carga_fim=id_carga,
                 )
+                .returning(tabela_sa.c.valido_ate)
             )
             sql_fechar, params_fechar = compilar(stmt_fechar)
             cur.execute(sql_fechar, params_fechar)
+            linha_fechada = cur.fetchone()
+            if linha_fechada is None:
+                raise ErroCarga(
+                    f"Falha ao encerrar a versão {versao_atual} de {membro.chave!r} em "
+                    f"dw_smdhc.{espec.tabela}."
+                )
 
             valores_nova = {
                 **linha_base,
                 "versao": versao_atual + 1,
-                "valido_de": func.current_timestamp(),
+                "valido_de": linha_fechada[0],
                 "valido_ate": None,
                 "versao_ativa": True,
                 "hash_atributos": novo_hash,

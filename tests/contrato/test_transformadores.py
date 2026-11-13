@@ -1,12 +1,14 @@
 """Contrato de ``transformers.registro`` com o catálogo de endpoints e com ``Transformador``.
 
-``TRANSFORMADORES`` tem uma classe para cada endpoint em escopo (28). Cada classe é um stub que
-satisfaz o ``Protocol`` ``Transformador`` e declara o endpoint, as tabelas, os modelos de linha e as
-dimensões que produz, tudo conferido contra ``ESPECIFICACOES`` (que já é conferida com o DDL).
+``TRANSFORMADORES`` tem uma classe para cada endpoint em escopo (28). Cada classe satisfaz o
+``Protocol`` ``Transformador`` e declara o endpoint, as tabelas, os modelos de linha e as dimensões
+que produz, tudo conferido contra ``ESPECIFICACOES`` (que já é conferida com o DDL). O
+comportamento de cada transformador com dados está nas especificações e nos testes de fluxo.
 """
 
 import inspect
 from collections.abc import Callable
+from datetime import date
 from typing import Any
 
 import pytest
@@ -14,6 +16,8 @@ import pytest
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.dimensoes import DIMENSOES
 from smdhc_etl.domain.modelos import ContextoTransformacao
+from smdhc_etl.domain.tipos import Competencia, ValorJson
+from smdhc_etl.errors import ErroIntegridadeInterna
 from smdhc_etl.transformers.base import Transformador
 from smdhc_etl.transformers.facts import MODELOS_FATO, MODELOS_PONTE
 from smdhc_etl.transformers.registro import TRANSFORMADORES, TransformadorLiquidacoesSof
@@ -130,7 +134,55 @@ def test_toda_tabela_de_fato_ou_ponte_dos_endpoints_em_escopo_tem_transformador(
 
 
 @pytest.mark.parametrize("endpoint", _EM_ESCOPO, ids=lambda e: e.value)
-def test_transformar_e_stub(endpoint: Endpoint) -> None:
-    """Contrato de stub: ``transformar`` levanta ``NotImplementedError`` até a fase seguinte."""
-    with pytest.raises(NotImplementedError):
-        _construir(endpoint).transformar([], _contexto(endpoint))
+def test_transformar_sem_registros_devolve_resultado_vazio(endpoint: Endpoint) -> None:
+    resultado = _construir(endpoint).transformar([], _contexto(endpoint))
+    assert (resultado.membros, resultado.linhas, resultado.rejeitados) == ([], [], [])
+
+
+@pytest.mark.parametrize("endpoint", _EM_ESCOPO, ids=lambda e: e.value)
+def test_transformar_recusa_contexto_de_outro_endpoint(endpoint: Endpoint) -> None:
+    outro = next(e for e in _EM_ESCOPO if e is not endpoint)
+    with pytest.raises(ErroIntegridadeInterna):
+        _construir(endpoint).transformar([{}], _contexto(outro))
+
+
+# Os itens de ``despesas`` e ``despesasCredor`` não têm identidade própria (só valores, todos
+# opcionais): um item vazio é válido e vira uma linha.
+_COM_IDENTIDADE = tuple(
+    e for e in _EM_ESCOPO if e not in {Endpoint.DESPESAS, Endpoint.DESPESAS_CREDOR}
+)
+
+
+@pytest.mark.parametrize("endpoint", _COM_IDENTIDADE, ids=lambda e: e.value)
+def test_registro_que_nao_e_do_endpoint_vira_um_rejeitado_e_nao_gera_linha_nem_membro(
+    endpoint: Endpoint,
+) -> None:
+    """Um registro sem os campos da fonte é recusado, isolado, na tabela de rejeição da classe."""
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=endpoint,
+        competencia=Competencia(ano=2026, mes=3),
+        data_extracao=date(2026, 3, 31),
+        parametros=_PARAMETROS_COMPLETOS,
+    )
+    registro: dict[str, ValorJson] = {"campo": object.__name__, "ANO_EPH": True}
+    resultado = _construir(endpoint).transformar([registro], contexto)
+    assert resultado.linhas == []
+    assert resultado.membros == []
+    [rejeitado] = resultado.rejeitados
+    assert rejeitado.dados_rejeitados == registro
+    assert rejeitado.tabela_destino == _classe(endpoint).TABELA_REJEICAO
+    assert rejeitado.motivo_erro
+
+
+_PARAMETROS_COMPLETOS: dict[str, str] = {
+    "anoExercicio": "2026",
+    "codCategoria": "3",
+    "codGrupo": "3",
+    "codModalidade": "90",
+    "codElemento": "39",
+    "codSubElemento": "1",
+    "codOrgao": "8",
+    "codEmpresa": "1",
+    "codContrato": "5",
+}

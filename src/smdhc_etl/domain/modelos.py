@@ -41,7 +41,7 @@ Decisões que o DDL ou o plano não fixam
   endpoint de outra origem).
 - **Resumo**: descreve uma carga já finalizada, então o status não é ``EM_ANDAMENTO``
   (``chk_carga_status_periodo``).
-- **Contexto de transformação**: ``data_extracao`` existe porque, nos JSONs do PAINEL, a
+- **Contexto de transformação**: ``data_extracao`` existe porque, nos CSVs do PAINEL, a
   competência vem da data de extração. ``parametros`` são os da requisição; ``/liquidacoes`` só
   traz ``codLiquidacao``, ``anoLiquidacao``, ``datMovimento`` e ``valTransacao`` nos itens, e o
   transformador monta a chave do empenho com os parâmetros.
@@ -59,6 +59,7 @@ from datetime import date
 from pathlib import Path
 from typing import Annotated, Final
 from urllib.parse import parse_qsl, urlsplit
+from zoneinfo import ZoneInfo
 
 from pydantic import (
     AwareDatetime,
@@ -121,7 +122,7 @@ class PedidoExtracao(BaseModel):
 
     - ``parametros``: sempre texto; sem ``numPagina`` (a paginação é do extrator), sem chave que
       sugira credencial e sem valor vazio ou ``null``.
-    - ``arquivo``: caminho do JSON nas fontes de método ``FILE``; proibido no método ``GET``.
+    - ``arquivo``: caminho do CSV nas fontes de método ``FILE``; proibido no método ``GET``.
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
@@ -313,11 +314,19 @@ class ContextoTransformacao(BaseModel):
     """O que o transformador precisa saber além dos registros.
 
     - ``competencia``: ``None`` quando o endpoint não tem competência.
-    - ``data_extracao``: data da extração do JSON do PAINEL, de onde vem a competência.
+    - ``data_extracao``: data da extração do CSV do PAINEL, de onde vem a competência.
     - ``parametros``: parâmetros da requisição (vazio por padrão).
     - ``cod_empresa_escopo``: empresa do escopo da carga (``SMDHC_ESCOPO_EMPRESA``, 1 a 2 dígitos,
       ``"01"`` por padrão). Os transformadores usam essa empresa quando a fonte não traz uma; eles
       não leem a configuração.
+    - ``fuso``: fuso IANA da fonte (``SMDHC_FUSO``, ``"America/Sao_Paulo"`` por padrão), aplicado
+      aos instantes sem deslocamento (``CRIADO_EM``, ``ATUALIZADO_EM``) ao convertê-los para
+      ``TIMESTAMPTZ``. Pelo mesmo motivo da empresa, chega pelo contexto.
+    - ``offset_ordinal``: quantos registros a carga já processou em páginas anteriores. Os
+      transformadores das tabelas cujo UNIQUE usa ``id_carga`` (``f_contrato_snapshot``,
+      ``f_compromisso_pagar_snapshot`` e ``f_liquidacao``) numeram ``ordinal_registro`` a partir
+      de ``offset_ordinal + 1``, para que o ordinal nunca reinicie em 1 entre páginas da mesma
+      carga (``uq_fcs_snapshot``, ``uq_fcps_snapshot`` e ``uq_liquidacao_natural``).
     """
 
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -327,4 +336,15 @@ class ContextoTransformacao(BaseModel):
     competencia: Competencia | None
     data_extracao: date | None = None
     cod_empresa_escopo: _CodEmpresa = "01"
+    fuso: str = "America/Sao_Paulo"
+    offset_ordinal: int = Field(default=0, ge=0, le=2**31 - 2)
     parametros: Mapping[str, str] = Field(default_factory=dict)
+
+    @field_validator("fuso")
+    @classmethod
+    def _validar_fuso(cls, fuso: str) -> str:
+        try:
+            ZoneInfo(fuso)
+        except (KeyError, ValueError, OSError):  # KeyError: ZoneInfoNotFoundError
+            raise ValueError(f"fuso IANA desconhecido: {fuso!r}") from None
+        return fuso

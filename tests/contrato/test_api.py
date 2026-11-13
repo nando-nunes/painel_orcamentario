@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -28,8 +29,9 @@ from smdhc_etl.bootstrap import (
     criar_contexto_etl,
 )
 from smdhc_etl.config import Configuracao
-from smdhc_etl.db.schema_api import VIEWS_API
+from smdhc_etl.db.schema_api import VIEWS_API, EspecView
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
+from smdhc_etl.errors import ErroConfiguracao
 from smdhc_etl.services.cadastro_contratos import (
     ComandoCadastroContrato,
     Operador,
@@ -67,13 +69,10 @@ class _ServicoLeituraFalso:
 
     itens_por_recurso: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     erro_conexao: Exception | None = None
-    levantar_nao_implementado: bool = True
     consultas_recebidas: list[tuple[str, ConsultaView]] = field(default_factory=list)
 
     def listar(self, recurso: str, consulta: ConsultaView) -> PaginaView:
         self.consultas_recebidas.append((recurso, consulta))
-        if self.levantar_nao_implementado:
-            raise NotImplementedError(f"leitura de {recurso} ainda é stub")
         itens = self.itens_por_recurso.get(recurso, [])
         total = len(itens) if consulta.incluir_total else None
         return PaginaView(
@@ -106,7 +105,9 @@ def _criar_contexto_falso(
     )
 
 
-def test_servicos_satisfazem_protocolos() -> None:
+def test_servicos_satisfazem_protocolos(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("SMDHC_DB_ESCRITA_SENHA", raising=False)
+    monkeypatch.delenv("SMDHC_DB_LEITURA_SENHA", raising=False)
     ctx_api = criar_contexto_api(Configuracao(_env_file=None))
     assert isinstance(ctx_api.servico_leitura, ServicoLeitura)
     assert isinstance(ctx_api.servico_leitura, ServicoLeituraPadrao)
@@ -123,13 +124,18 @@ def test_servicos_satisfazem_protocolos() -> None:
         data_assinatura=date(2026, 2, 1),
         val_original_contrato=Decimal("1500.00"),
     )
-    with pytest.raises(NotImplementedError):
+    # Sem SMDHC_DB_ESCRITA_SENHA, a primeira unidade de trabalho recusa a operação (nada conecta).
+    with pytest.raises(ErroConfiguracao, match="SMDHC_DB_ESCRITA_SENHA"):
         ctx_etl.servico_cadastro.aplicar(comando, ctx_api.operador_local)
 
 
 def test_bootstrap_contexto_etl_conecta_todos_os_28_endpoints_em_escopo() -> None:
     cfg = Configuracao(
         _env_file=None,
+        db_host="banco-ficticio.test",
+        db_nome="banco_ficticio",
+        db_escrita_usuario="usuario_escrita_ficticio",
+        db_leitura_usuario="usuario_leitura_ficticio",
         db_escrita_senha=SecretStr("senha-escrita-ficticia"),
         db_leitura_senha=SecretStr("senha-leitura-ficticia"),
     )
@@ -171,7 +177,7 @@ def test_saude_e_saude_banco() -> None:
         assert resp_banco_ok.status_code == 200
         assert resp_banco_ok.json() == {"status": "ok", "banco": "conectado"}
 
-    servico_falho = _ServicoLeituraFalso(erro_conexao=RuntimeError("túnel SSH desligado"))
+    servico_falho = _ServicoLeituraFalso(erro_conexao=RuntimeError("banco indisponível"))
     with TestClient(create_app(contexto=_criar_contexto_falso(servico=servico_falho))) as client:
         resp_503 = client.get("/saude/banco")
         assert resp_503.status_code == 503
@@ -251,20 +257,84 @@ def test_get_v1_views_lista_as_22_views() -> None:
         assert [item["nome"] for item in dados] == list(VIEWS_API)
 
 
-def test_get_v1_dotacao_atual_retorna_501_problem_json_no_stub() -> None:
-    with TestClient(create_app(contexto=_criar_contexto_falso())) as client:
-        resp = client.get("/v1/dotacao_atual?ano_exercicio=2026&limite=10")
-        assert resp.status_code == 501
-        assert resp.headers["content-type"].startswith(MEDIA_TYPE_PROBLEMA)
-        corpo = resp.json()
-        assert corpo["status"] == 501
-        assert corpo["title"] == "Não implementado nesta fase"
-        assert corpo["instance"] == "/v1/dotacao_atual"
+@dataclass
+class _RepositorioLeituraFalso:
+    """``RepositorioLeitura`` em memória: guarda as chamadas e devolve linhas fixas."""
+
+    linhas: list[dict[str, Any]] = field(default_factory=list)
+    chamadas: list[tuple[str, dict[str, Any], list[str], int, int]] = field(default_factory=list)
+
+    def listar(
+        self,
+        view: EspecView,
+        filtros: Mapping[str, Any],
+        ordenar_por: Sequence[str],
+        limite: int,
+        deslocamento: int,
+    ) -> list[dict[str, Any]]:
+        self.chamadas.append((view.nome, dict(filtros), list(ordenar_por), limite, deslocamento))
+        return self.linhas
+
+    def contar(self, view: EspecView, filtros: Mapping[str, Any]) -> int:
+        _ = (view, filtros)
+        return 41
+
+    def verificar_conexao(self) -> None:
+        return None
+
+
+def test_get_v1_com_servico_padrao_converte_filtros_e_repassa_ordenacao() -> None:
+    repositorio = _RepositorioLeituraFalso(
+        linhas=[{"sk_fato_dotacao_sof": 1, "ano_exercicio": 2026, "vl_orcado_ano": Decimal("1.5")}]
+    )
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(repositorio)
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get(
+            "/v1/dotacao_atual?ano_exercicio=2026&ordenar_por=-ano_execucao,cod_orgao"
+            "&limite=10&deslocamento=20&incluir_total=true"
+        )
+    assert resp.status_code == 200
+    corpo = resp.json()
+    assert corpo["total"] == 41
+    assert corpo["itens"][0]["vl_orcado_ano"] == "1.50"
+    [chamada] = repositorio.chamadas
+    assert chamada == (
+        "vw_dotacao_atual",
+        {"ano_exercicio": 2026},
+        ["-ano_execucao", "cod_orgao"],
+        10,
+        20,
+    )
+
+
+def test_get_v1_com_valor_de_filtro_do_tipo_errado_retorna_422() -> None:
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso())
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get("/v1/dotacao_atual?ano_exercicio=dois-mil")
+    assert resp.status_code == 422
+    assert resp.headers["content-type"].startswith(MEDIA_TYPE_PROBLEMA)
+    assert resp.json()["erros"][0]["loc"] == ["query", "ano_exercicio"]
+
+
+def test_get_v1_sem_credencial_de_leitura_retorna_503_problem_json(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("SMDHC_DB_LEITURA_SENHA", raising=False)
+    cfg = Configuracao(_env_file=None)
+    with TestClient(create_app(cfg=cfg)) as client:
+        resp = client.get("/v1/dotacao_atual?limite=10")
+    assert resp.status_code == 503
+    assert resp.headers["content-type"].startswith(MEDIA_TYPE_PROBLEMA)
+    corpo = resp.json()
+    assert corpo["status"] == 503
+    assert "SMDHC_DB_LEITURA_SENHA" in corpo["detail"]
+    assert corpo["instance"] == "/v1/dotacao_atual"
 
 
 def test_get_v1_dotacao_atual_com_contexto_falso_serializa_decimal_como_string() -> None:
     servico = _ServicoLeituraFalso(
-        levantar_nao_implementado=False,
         itens_por_recurso={
             "dotacao_atual": [
                 {

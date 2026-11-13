@@ -1,9 +1,7 @@
 """Especificação da regra de ``sk_empenho`` das liquidações e dos compromissos (Ajuste 2).
 
-Os casos descrevem o comportamento futuro dos transformadores de ``PAINEL_LIQUIDACOES``,
-``liquidacoes`` e ``compromissosPagar``, sem rede nem banco. Enquanto ``transformar`` for um stub,
-cada caso termina em ``NotImplementedError`` (xfail estrito) e, quando a implementação existir, o
-xfail passa a falhar e obriga a retirar a marca.
+Os casos fixam o comportamento dos transformadores de ``PAINEL_LIQUIDACOES``, ``liquidacoes`` e
+``compromissosPagar``, sem rede nem banco.
 
 Regra, para ano e código do empenho:
 
@@ -15,7 +13,6 @@ Regra, para ano e código do empenho:
 4. ``ano_empenho`` e ``cod_empenho_origem`` guardam os valores da fonte.
 """
 
-import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -28,6 +25,7 @@ from smdhc_etl.domain.dimensoes import Dimensao, MembroDimensao
 from smdhc_etl.domain.enums import CategoriaErro
 from smdhc_etl.domain.modelos import ContextoTransformacao, RegistroRejeitado
 from smdhc_etl.domain.tipos import Competencia, ValorJson
+from smdhc_etl.extractors.painel_csv import ler_csv_painel
 from smdhc_etl.transformers.base import ResultadoTransformacao, Transformador
 from smdhc_etl.transformers.dimensions import (
     chave_compromisso_pagar,
@@ -37,19 +35,12 @@ from smdhc_etl.transformers.dimensions import (
 from smdhc_etl.transformers.facts import FCompromissoPagarSnapshot, FLiquidacao
 from smdhc_etl.transformers.registro import TRANSFORMADORES
 
-_STUB = pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="transformar ainda é stub"
-)
-
-_FIXTURE_LIQUIDACOES: Final = Path(__file__).parents[1] / "fixtures" / "painel" / "liquidacoes.json"
+_FIXTURE_LIQUIDACOES: Final = Path(__file__).parents[1] / "fixtures" / "painel" / "liquidacoes.csv"
 
 
 def _registros_do_painel() -> list[dict[str, ValorJson]]:
-    """Lê a fixture como o extrator lê o arquivo: números fracionários viram ``Decimal``."""
-    conteudo: list[dict[str, ValorJson]] = json.loads(
-        _FIXTURE_LIQUIDACOES.read_text(encoding="utf-8"), parse_float=Decimal
-    )
-    return conteudo
+    """Lê a fixture como o extrator lê o arquivo: números com ponto viram ``Decimal``."""
+    return ler_csv_painel(_FIXTURE_LIQUIDACOES)
 
 
 _BASE_PAINEL: Final = _registros_do_painel()[0]
@@ -158,7 +149,6 @@ def _afirmar_rejeitados(
 # ---------------------------------------------------------------------------
 
 
-@_STUB
 def test_painel_liquidacao_de_2024_infere_o_empenho_com_a_empresa_de_2024() -> None:
     codigo = 900001
     resultado = _transformar_painel([_registro_painel(ANO_EPH=2024, COD_EPH=codigo)])
@@ -179,7 +169,6 @@ def test_painel_liquidacao_de_2024_infere_o_empenho_com_a_empresa_de_2024() -> N
     assert chave_empresa(2026, "01") not in esperada.valores
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("ano", "codigo"),
     [(2024, None), (2024, ""), (None, 900001), ("", 900001)],
@@ -200,7 +189,6 @@ def test_painel_ano_ou_codigo_ausente_gera_sk_empenho_none_sem_rejeitar(
     assert _membros(resultado, Dimensao.EMPENHO) == []
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("ano", "codigo"),
     [
@@ -230,7 +218,6 @@ def test_painel_valor_presente_e_invalido_rejeita_a_linha_em_vez_de_usar_menos_u
     _afirmar_rejeitados(_transformar_painel([registro]), [registro], "f_liquidacao")
 
 
-@_STUB
 def test_painel_registro_invalido_nao_impede_os_demais_da_pagina() -> None:
     validos = _registro_painel(ANO_EPH=2024, COD_EPH=900001)
     invalido = _registro_painel(ANO_EPH=2024, COD_EPH=0)
@@ -250,7 +237,6 @@ def test_painel_registro_invalido_nao_impede_os_demais_da_pagina() -> None:
 # ---------------------------------------------------------------------------
 
 
-@_STUB
 def test_liquidacoes_usa_os_parametros_para_a_chave_do_empenho() -> None:
     itens = _itens_liquidacoes()
     resultado = _transformar_liquidacoes(itens, dict(_PARAMETROS_LIQUIDACOES))
@@ -276,7 +262,6 @@ def test_liquidacoes_usa_os_parametros_para_a_chave_do_empenho() -> None:
     assert {m.chave for m in empenhos} == {esperada}
 
 
-@_STUB
 @pytest.mark.parametrize(
     ("parametros", "ano", "codigo"),
     [
@@ -302,7 +287,6 @@ def test_liquidacoes_parametro_ausente_gera_sk_empenho_none_sem_rejeitar(
     assert _membros(resultado, Dimensao.EMPENHO) == []
 
 
-@_STUB
 @pytest.mark.parametrize(
     "alteracao",
     [
@@ -335,7 +319,6 @@ def test_liquidacoes_parametro_presente_e_invalido_rejeita_todos_os_itens(
 # ---------------------------------------------------------------------------
 
 
-@_STUB
 def test_compromissos_pagar_liga_o_compromisso_ao_empenho_inferido() -> None:
     resultado = _transformar_compromissos([_compromisso()])
     esperada = chave_empenho(2024, "01", 1234)
@@ -353,7 +336,6 @@ def test_compromissos_pagar_liga_o_compromisso_ao_empenho_inferido() -> None:
     assert {m.chave for m in empenhos} == {esperada}
 
 
-@_STUB
 @pytest.mark.parametrize(
     "alteracao",
     [{"numeroEmpenho": 0}, {"numeroEmpenho": -1}, {"anoEmpenho": 1999}, {"anoEmpenho": 2101}],

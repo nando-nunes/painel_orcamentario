@@ -1,7 +1,8 @@
 """Construtores de chave natural de cada dimensão (por exemplo, ``chave_empenho``).
 
-Contratos (stubs): nenhum construtor está implementado e todos levantam ``NotImplementedError``.
-Existe um construtor ``chave_<dimensao>`` para cada uma das 30 dimensões de ``Dimensao``, e
+Funções puras, sem I/O: validam os argumentos e montam a ``ChaveNatural``; valor inválido levanta
+``ErroNormalizacao``. Existe um construtor ``chave_<dimensao>`` para cada uma das 30 dimensões de
+``Dimensao``, e
 ``CONSTRUTORES_CHAVE`` os reúne (somente leitura), na ordem de ``Dimensao``, para a conferência de
 cobertura. Fonte das chaves: ``DIMENSOES[...].chave_natural`` (``domain/dimensoes.py``) e o UNIQUE
 correspondente em ``referencias/ddl/dw_smdhc_v5.1.0.sql``.
@@ -88,11 +89,100 @@ resolvida pelo repositório.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Final
 
 from smdhc_etl.domain.dimensoes import ChaveNatural, Dimensao
+from smdhc_etl.domain.tipos import LARGURA_CODIGO, PADRAO_FONTE_RECURSO, TipoCodigo
+from smdhc_etl.errors import ErroNormalizacao
+
+_ANO_MINIMO: Final = 2000
+_ANO_MAXIMO: Final = 2100
+_BIGINT_MAX: Final = 2**63 - 1
+_TAMANHO_COMPONENTE_FONTE: Final = 10
+
+_MAXIMO_DIGITOS: Final[Mapping[TipoCodigo, int]] = MappingProxyType(
+    {
+        TipoCodigo.EMPRESA: 2,
+        TipoCodigo.ORGAO: 2,
+        TipoCodigo.UNIDADE: 2,
+        TipoCodigo.FUNCAO: 2,
+        TipoCodigo.SUBFUNCAO: 3,
+        TipoCodigo.PROGRAMA: 4,
+        TipoCodigo.PROJETO_ATIVIDADE: 4,
+        TipoCodigo.CATEGORIA: 2,
+        TipoCodigo.GRUPO: 2,
+        TipoCodigo.MODALIDADE: 2,
+        TipoCodigo.ELEMENTO: 2,
+        TipoCodigo.SUBELEMENTO: 4,
+    }
+)
+"""O ``n`` do CHECK ``^[0-9]{1,n}$`` de cada código (igual ao ``VARCHAR(n)`` da coluna)."""
+
+_RE_ITEM_DESPESA: Final = re.compile(r"^[0-9]+$")
+_RE_CONTA_DESPESA: Final = re.compile(r"^[0-9]{6,8}$")
+_RE_FONTE_RECURSO: Final = re.compile(PADRAO_FONTE_RECURSO)
+_RE_DOCUMENTO: Final = re.compile(r"^([0-9]{11}|[0-9]{14})$")
+
+
+def _ano(valor: object, rotulo: str = "ano") -> int:
+    """Exige ``int`` (``bool`` não conta) de 2000 a 2100 (``chk_*_ano``)."""
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise ErroNormalizacao(f"{rotulo} deve ser inteiro, recebeu {type(valor).__name__}.")
+    if not _ANO_MINIMO <= valor <= _ANO_MAXIMO:
+        raise ErroNormalizacao(
+            f"{rotulo} fora do intervalo {_ANO_MINIMO} a {_ANO_MAXIMO}: {valor}."
+        )
+    return valor
+
+
+def _codigo(valor: object, tipo: TipoCodigo, rotulo: str) -> str:
+    """Exige texto só de dígitos, da largura canônica até o ``n`` do CHECK da coluna."""
+    if not isinstance(valor, str) or not (valor.isascii() and valor.isdigit()):
+        raise ErroNormalizacao(f"{rotulo} deve ser texto só de dígitos: {valor!r}.")
+    minimo, maximo = LARGURA_CODIGO[tipo], _MAXIMO_DIGITOS[tipo]
+    if not minimo <= len(valor) <= maximo:
+        raise ErroNormalizacao(f"{rotulo} deve ter de {minimo} a {maximo} dígitos: {valor!r}.")
+    return valor
+
+
+def _inteiro_positivo(valor: object, rotulo: str) -> int:
+    """Exige ``int`` (``bool`` não conta) maior que zero e dentro do ``BIGINT``."""
+    if isinstance(valor, bool) or not isinstance(valor, int):
+        raise ErroNormalizacao(f"{rotulo} deve ser inteiro, recebeu {type(valor).__name__}.")
+    if not 0 < valor <= _BIGINT_MAX:
+        raise ErroNormalizacao(f"{rotulo} deve ser inteiro positivo: {valor}.")
+    return valor
+
+
+def _texto(valor: object, maximo: int, rotulo: str) -> str:
+    """Exige texto não vazio, sem espaços nas pontas e com até ``maximo`` caracteres."""
+    if not isinstance(valor, str):
+        raise ErroNormalizacao(f"{rotulo} deve ser texto, recebeu {type(valor).__name__}.")
+    if not valor or valor != valor.strip():
+        raise ErroNormalizacao(
+            f"{rotulo} não pode ser vazio nem ter espaços nas pontas: {valor!r}."
+        )
+    if len(valor) > maximo:
+        raise ErroNormalizacao(f"{rotulo} excede {maximo} caracteres: {valor!r}.")
+    return valor
+
+
+def _padrao(valor: object, padrao: re.Pattern[str], maximo: int, rotulo: str) -> str:
+    """Exige texto (regras de ``_texto``) que case inteiro com ``padrao``."""
+    texto = _texto(valor, maximo, rotulo)
+    if not padrao.fullmatch(texto):
+        raise ErroNormalizacao(f"{rotulo} fora do padrão {padrao.pattern}: {valor!r}.")
+    return texto
+
+
+def _componente_opcional(valor: object, rotulo: str) -> str:
+    """Componente opcional da chave de fonte: ``None`` e ``""`` viram ``""`` (``NULL`` no banco)."""
+    if valor is None or valor == "":
+        return ""
+    return _texto(valor, _TAMANHO_COMPONENTE_FONTE, rotulo)
 
 
 def chave_empresa(ano: int, cod_empresa: str) -> ChaveNatural:
@@ -116,7 +206,10 @@ def chave_empresa(ano: int, cod_empresa: str) -> ChaveNatural:
         chave_empresa(2026, "01")
         → ChaveNatural(dimensao=Dimensao.EMPRESA, valores=(2026, "01"))
     """
-    raise NotImplementedError
+    return ChaveNatural(
+        dimensao=Dimensao.EMPRESA,
+        valores=(_ano(ano), _codigo(cod_empresa, TipoCodigo.EMPRESA, "cod_empresa")),
+    )
 
 
 def chave_orgao(ano: int, cod_empresa: str, cod_orgao: str) -> ChaveNatural:
@@ -149,7 +242,11 @@ def chave_orgao(ano: int, cod_empresa: str, cod_orgao: str) -> ChaveNatural:
               ),
           )
     """
-    raise NotImplementedError
+    empresa = chave_empresa(ano, cod_empresa)
+    return ChaveNatural(
+        dimensao=Dimensao.ORGAO,
+        valores=(ano, empresa, _codigo(cod_orgao, TipoCodigo.ORGAO, "cod_orgao")),
+    )
 
 
 def chave_unidade(ano: int, cod_empresa: str, cod_orgao: str, cod_unidade: str) -> ChaveNatural:
@@ -180,7 +277,11 @@ def chave_unidade(ano: int, cod_empresa: str, cod_orgao: str, cod_unidade: str) 
               valores=(2026, chave_orgao(2026, "01", "08"), "10"),
           )
     """
-    raise NotImplementedError
+    orgao = chave_orgao(ano, cod_empresa, cod_orgao)
+    return ChaveNatural(
+        dimensao=Dimensao.UNIDADE,
+        valores=(ano, orgao, _codigo(cod_unidade, TipoCodigo.UNIDADE, "cod_unidade")),
+    )
 
 
 def chave_funcao(ano: int, cod_funcao: str) -> ChaveNatural:
@@ -203,7 +304,10 @@ def chave_funcao(ano: int, cod_funcao: str) -> ChaveNatural:
         chave_funcao(2026, "08")
         → ChaveNatural(dimensao=Dimensao.FUNCAO, valores=(2026, "08"))
     """
-    raise NotImplementedError
+    return ChaveNatural(
+        dimensao=Dimensao.FUNCAO,
+        valores=(_ano(ano), _codigo(cod_funcao, TipoCodigo.FUNCAO, "cod_funcao")),
+    )
 
 
 def chave_subfuncao(ano: int, cod_subfuncao: str) -> ChaveNatural:
@@ -226,7 +330,10 @@ def chave_subfuncao(ano: int, cod_subfuncao: str) -> ChaveNatural:
         chave_subfuncao(2026, "241")
         → ChaveNatural(dimensao=Dimensao.SUBFUNCAO, valores=(2026, "241"))
     """
-    raise NotImplementedError
+    return ChaveNatural(
+        dimensao=Dimensao.SUBFUNCAO,
+        valores=(_ano(ano), _codigo(cod_subfuncao, TipoCodigo.SUBFUNCAO, "cod_subfuncao")),
+    )
 
 
 def chave_programa(ano: int, cod_programa: str) -> ChaveNatural:
@@ -249,7 +356,10 @@ def chave_programa(ano: int, cod_programa: str) -> ChaveNatural:
         chave_programa(2026, "3024")
         → ChaveNatural(dimensao=Dimensao.PROGRAMA, valores=(2026, "3024"))
     """
-    raise NotImplementedError
+    return ChaveNatural(
+        dimensao=Dimensao.PROGRAMA,
+        valores=(_ano(ano), _codigo(cod_programa, TipoCodigo.PROGRAMA, "cod_programa")),
+    )
 
 
 def chave_projeto_atividade(ano: int, cod_projeto_atividade: str) -> ChaveNatural:
@@ -273,7 +383,8 @@ def chave_projeto_atividade(ano: int, cod_projeto_atividade: str) -> ChaveNatura
         chave_projeto_atividade(2026, "2100")
         → ChaveNatural(dimensao=Dimensao.PROJETO_ATIVIDADE, valores=(2026, "2100"))
     """
-    raise NotImplementedError
+    codigo = _codigo(cod_projeto_atividade, TipoCodigo.PROJETO_ATIVIDADE, "cod_projeto_atividade")
+    return ChaveNatural(dimensao=Dimensao.PROJETO_ATIVIDADE, valores=(_ano(ano), codigo))
 
 
 def chave_categoria_despesa(ano: int, cod_categoria: str) -> ChaveNatural:
@@ -297,7 +408,10 @@ def chave_categoria_despesa(ano: int, cod_categoria: str) -> ChaveNatural:
         chave_categoria_despesa(2026, "3")
         → ChaveNatural(dimensao=Dimensao.CATEGORIA_DESPESA, valores=(2026, "3"))
     """
-    raise NotImplementedError
+    return ChaveNatural(
+        dimensao=Dimensao.CATEGORIA_DESPESA,
+        valores=(_ano(ano), _codigo(cod_categoria, TipoCodigo.CATEGORIA, "cod_categoria")),
+    )
 
 
 def chave_grupo_despesa(ano: int, cod_categoria: str, cod_grupo: str) -> ChaveNatural:
@@ -326,7 +440,11 @@ def chave_grupo_despesa(ano: int, cod_categoria: str, cod_grupo: str) -> ChaveNa
               valores=(2026, chave_categoria_despesa(2026, "3"), "3"),
           )
     """
-    raise NotImplementedError
+    categoria = chave_categoria_despesa(ano, cod_categoria)
+    return ChaveNatural(
+        dimensao=Dimensao.GRUPO_DESPESA,
+        valores=(ano, categoria, _codigo(cod_grupo, TipoCodigo.GRUPO, "cod_grupo")),
+    )
 
 
 def chave_modalidade(
@@ -357,7 +475,11 @@ def chave_modalidade(
               valores=(2026, chave_grupo_despesa(2026, "3", "3"), "90"),
           )
     """
-    raise NotImplementedError
+    grupo = chave_grupo_despesa(ano, cod_categoria, cod_grupo)
+    return ChaveNatural(
+        dimensao=Dimensao.MODALIDADE,
+        valores=(ano, grupo, _codigo(cod_modalidade, TipoCodigo.MODALIDADE, "cod_modalidade")),
+    )
 
 
 def chave_elemento(
@@ -390,7 +512,11 @@ def chave_elemento(
               valores=(2026, chave_modalidade(2026, "3", "3", "90"), "39"),
           )
     """
-    raise NotImplementedError
+    modalidade = chave_modalidade(ano, cod_categoria, cod_grupo, cod_modalidade)
+    return ChaveNatural(
+        dimensao=Dimensao.ELEMENTO,
+        valores=(ano, modalidade, _codigo(cod_elemento, TipoCodigo.ELEMENTO, "cod_elemento")),
+    )
 
 
 def chave_subelemento(
@@ -429,7 +555,9 @@ def chave_subelemento(
               valores=(2026, chave_elemento(2026, "3", "3", "90", "39"), "00"),
           )
     """
-    raise NotImplementedError
+    elemento = chave_elemento(ano, cod_categoria, cod_grupo, cod_modalidade, cod_elemento)
+    codigo = _codigo(cod_subelemento, TipoCodigo.SUBELEMENTO, "cod_subelemento")
+    return ChaveNatural(dimensao=Dimensao.SUBELEMENTO, valores=(ano, elemento, codigo))
 
 
 def chave_item_despesa(
@@ -473,7 +601,11 @@ def chave_item_despesa(
               valores=(2026, chave_subelemento(2026, "3", "3", "90", "39", "00"), "1"),
           )
     """
-    raise NotImplementedError
+    subelemento = chave_subelemento(
+        ano, cod_categoria, cod_grupo, cod_modalidade, cod_elemento, cod_subelemento
+    )
+    codigo = _padrao(cod_item_despesa, _RE_ITEM_DESPESA, 20, "cod_item_despesa")
+    return ChaveNatural(dimensao=Dimensao.ITEM_DESPESA, valores=(ano, subelemento, codigo))
 
 
 def chave_natureza_despesa(ano: int, cod_cta_desp_sof: str) -> ChaveNatural:
@@ -504,7 +636,8 @@ def chave_natureza_despesa(ano: int, cod_cta_desp_sof: str) -> ChaveNatural:
         chave_natureza_despesa(2026, "33903900")
         → ChaveNatural(dimensao=Dimensao.NATUREZA_DESPESA, valores=(2026, "33903900"))
     """
-    raise NotImplementedError
+    conta = _padrao(cod_cta_desp_sof, _RE_CONTA_DESPESA, 8, "cod_cta_desp_sof")
+    return ChaveNatural(dimensao=Dimensao.NATUREZA_DESPESA, valores=(_ano(ano), conta))
 
 
 def chave_fonte_recurso(
@@ -568,7 +701,16 @@ def chave_fonte_recurso(
               valores=(2026, "00.1.500.9001", "", "", "", "", "", ""),
           )
     """
-    raise NotImplementedError
+    codigo = _padrao(cod_fonte_recurso, _RE_FONTE_RECURSO, 30, "cod_fonte_recurso")
+    componentes = (
+        _componente_opcional(cod_exercicio_fonte, "cod_exercicio_fonte"),
+        _componente_opcional(cod_referencia, "cod_referencia"),
+        _componente_opcional(cod_destinacao_recurso, "cod_destinacao_recurso"),
+        _componente_opcional(cod_vinculacao_recurso, "cod_vinculacao_recurso"),
+        _componente_opcional(cod_vinculacao_pmsp, "cod_vinculacao_pmsp"),
+        _componente_opcional(cod_reduzido_fonte, "cod_reduzido_fonte"),
+    )
+    return ChaveNatural(dimensao=Dimensao.FONTE_RECURSO, valores=(_ano(ano), codigo, *componentes))
 
 
 def chave_tipo_credito_orcamentario(ano: int, cod_tipo_credito_orcamentario: str) -> ChaveNatural:
@@ -595,7 +737,8 @@ def chave_tipo_credito_orcamentario(ano: int, cod_tipo_credito_orcamentario: str
               valores=(2026, "1"),
           )
     """
-    raise NotImplementedError
+    codigo = _texto(cod_tipo_credito_orcamentario, 10, "cod_tipo_credito_orcamentario")
+    return ChaveNatural(dimensao=Dimensao.TIPO_CREDITO_ORCAMENTARIO, valores=(_ano(ano), codigo))
 
 
 def chave_emenda(ano: int, cod_emenda: str) -> ChaveNatural:
@@ -619,7 +762,8 @@ def chave_emenda(ano: int, cod_emenda: str) -> ChaveNatural:
         chave_emenda(2026, "EM-0001")
         → ChaveNatural(dimensao=Dimensao.EMENDA, valores=(2026, "EM-0001"))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_emenda, 40, "cod_emenda")
+    return ChaveNatural(dimensao=Dimensao.EMENDA, valores=(_ano(ano), codigo))
 
 
 def chave_administracao(cod_administracao: str) -> ChaveNatural:
@@ -643,7 +787,8 @@ def chave_administracao(cod_administracao: str) -> ChaveNatural:
         chave_administracao("DIRETA")
         → ChaveNatural(dimensao=Dimensao.ADMINISTRACAO, valores=("DIRETA",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_administracao, 40, "cod_administracao")
+    return ChaveNatural(dimensao=Dimensao.ADMINISTRACAO, valores=(codigo,))
 
 
 def chave_conta_receita(ano: int, cod_receita: str) -> ChaveNatural:
@@ -667,7 +812,8 @@ def chave_conta_receita(ano: int, cod_receita: str) -> ChaveNatural:
         chave_conta_receita(2026, "111250")
         → ChaveNatural(dimensao=Dimensao.CONTA_RECEITA, valores=(2026, "111250"))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_receita, 30, "cod_receita")
+    return ChaveNatural(dimensao=Dimensao.CONTA_RECEITA, valores=(_ano(ano), codigo))
 
 
 def chave_credor(num_cpf_cnpj: str) -> ChaveNatural:
@@ -693,7 +839,8 @@ def chave_credor(num_cpf_cnpj: str) -> ChaveNatural:
         chave_credor("12345678000195")
         → ChaveNatural(dimensao=Dimensao.CREDOR, valores=("12345678000195",))
     """
-    raise NotImplementedError
+    documento = _padrao(num_cpf_cnpj, _RE_DOCUMENTO, 14, "num_cpf_cnpj")
+    return ChaveNatural(dimensao=Dimensao.CREDOR, valores=(documento,))
 
 
 def chave_coordenacao(cod_coordenacao: str) -> ChaveNatural:
@@ -716,7 +863,8 @@ def chave_coordenacao(cod_coordenacao: str) -> ChaveNatural:
         chave_coordenacao("COORD-01")
         → ChaveNatural(dimensao=Dimensao.COORDENACAO, valores=("COORD-01",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_coordenacao, 30, "cod_coordenacao")
+    return ChaveNatural(dimensao=Dimensao.COORDENACAO, valores=(codigo,))
 
 
 def chave_politica(cod_politica: str) -> ChaveNatural:
@@ -739,7 +887,8 @@ def chave_politica(cod_politica: str) -> ChaveNatural:
         chave_politica("POL-01")
         → ChaveNatural(dimensao=Dimensao.POLITICA, valores=("POL-01",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_politica, 60, "cod_politica")
+    return ChaveNatural(dimensao=Dimensao.POLITICA, valores=(codigo,))
 
 
 def chave_tipo_contrato(cod_tipo_contrato: str) -> ChaveNatural:
@@ -762,7 +911,8 @@ def chave_tipo_contrato(cod_tipo_contrato: str) -> ChaveNatural:
         chave_tipo_contrato("3")
         → ChaveNatural(dimensao=Dimensao.TIPO_CONTRATO, valores=("3",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_tipo_contrato, 60, "cod_tipo_contrato")
+    return ChaveNatural(dimensao=Dimensao.TIPO_CONTRATO, valores=(codigo,))
 
 
 def chave_categoria_contrato(cod_categoria_contrato: str) -> ChaveNatural:
@@ -785,7 +935,8 @@ def chave_categoria_contrato(cod_categoria_contrato: str) -> ChaveNatural:
         chave_categoria_contrato("SERVICOS")
         → ChaveNatural(dimensao=Dimensao.CATEGORIA_CONTRATO, valores=("SERVICOS",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_categoria_contrato, 80, "cod_categoria_contrato")
+    return ChaveNatural(dimensao=Dimensao.CATEGORIA_CONTRATO, valores=(codigo,))
 
 
 def chave_origem_contrato(cod_origem_contrato: str) -> ChaveNatural:
@@ -808,7 +959,8 @@ def chave_origem_contrato(cod_origem_contrato: str) -> ChaveNatural:
         chave_origem_contrato("LICITACAO")
         → ChaveNatural(dimensao=Dimensao.ORIGEM_CONTRATO, valores=("LICITACAO",))
     """
-    raise NotImplementedError
+    codigo = _texto(cod_origem_contrato, 80, "cod_origem_contrato")
+    return ChaveNatural(dimensao=Dimensao.ORIGEM_CONTRATO, valores=(codigo,))
 
 
 def chave_dotacao(ano: int, nk_dotacao: str) -> ChaveNatural:
@@ -839,7 +991,8 @@ def chave_dotacao(ano: int, nk_dotacao: str) -> ChaveNatural:
               valores=(2026, "99.99.99.999.9999.9.999.33903900.00.0.008.9001.0"),
           )
     """
-    raise NotImplementedError
+    nk = _texto(nk_dotacao, 240, "nk_dotacao")
+    return ChaveNatural(dimensao=Dimensao.DOTACAO, valores=(_ano(ano), nk))
 
 
 def chave_reserva(ano: int, cod_reserva_sof: int) -> ChaveNatural:
@@ -866,7 +1019,8 @@ def chave_reserva(ano: int, cod_reserva_sof: int) -> ChaveNatural:
         chave_reserva(2026, 4521)
         → ChaveNatural(dimensao=Dimensao.RESERVA, valores=(2026, 4521))
     """
-    raise NotImplementedError
+    codigo = _inteiro_positivo(cod_reserva_sof, "cod_reserva_sof")
+    return ChaveNatural(dimensao=Dimensao.RESERVA, valores=(_ano(ano), codigo))
 
 
 def chave_empenho(ano: int, cod_empresa: str, cod_empenho: int) -> ChaveNatural:
@@ -920,7 +1074,9 @@ def chave_empenho(ano: int, cod_empresa: str, cod_empenho: int) -> ChaveNatural:
         chave_empenho(2024, "01", 0) → ErroNormalizacao
         chave_empenho(1999, "01", 1234) → ErroNormalizacao
     """
-    raise NotImplementedError
+    empresa = chave_empresa(ano, cod_empresa)
+    codigo = _inteiro_positivo(cod_empenho, "cod_empenho")
+    return ChaveNatural(dimensao=Dimensao.EMPENHO, valores=(ano, empresa, codigo))
 
 
 def chave_contrato(ano_contrato: int, cod_empresa: str, cod_contrato: int) -> ChaveNatural:
@@ -953,7 +1109,10 @@ def chave_contrato(ano_contrato: int, cod_empresa: str, cod_contrato: int) -> Ch
         chave_contrato(2024, "01", 123)
         → ChaveNatural(dimensao=Dimensao.CONTRATO, valores=("2024|01|123",))
     """
-    raise NotImplementedError
+    ano = _ano(ano_contrato, "ano_contrato")
+    empresa = _codigo(cod_empresa, TipoCodigo.EMPRESA, "cod_empresa")
+    codigo = _inteiro_positivo(cod_contrato, "cod_contrato")
+    return ChaveNatural(dimensao=Dimensao.CONTRATO, valores=(f"{ano}|{empresa}|{codigo}",))
 
 
 def chave_compromisso_pagar(
@@ -1005,7 +1164,25 @@ def chave_compromisso_pagar(
               valores=("2024|01|1234||2024|89",),
           )
     """
-    raise NotImplementedError
+    ano = _ano(ano_empenho, "ano_empenho")
+    empresa = _codigo(cod_empresa, TipoCodigo.EMPRESA, "cod_empresa")
+    empenho = _inteiro_positivo(cod_empenho, "cod_empenho")
+    documento = (
+        None
+        if numero_documento is None
+        else _inteiro_positivo(numero_documento, "numero_documento")
+    )
+    ano_da_nlp = None if ano_nlp is None else _ano(ano_nlp, "ano_nlp")
+    numero_nlp = None if nr_nlp is None else _inteiro_positivo(nr_nlp, "nr_nlp")
+    if documento is None and numero_nlp is None:
+        raise ErroNormalizacao(
+            "O compromisso exige numero_documento ou nr_nlp para ser identificável."
+        )
+    partes = (ano, empresa, empenho, documento, ano_da_nlp, numero_nlp)
+    nk = "|".join("" if parte is None else str(parte) for parte in partes)
+    if len(nk) > 240:
+        raise ErroNormalizacao(f"nk_compromisso excede 240 caracteres: {nk!r}.")
+    return ChaveNatural(dimensao=Dimensao.COMPROMISSO_PAGAR, valores=(nk,))
 
 
 CONSTRUTORES_CHAVE: Final[Mapping[Dimensao, Callable[..., ChaveNatural]]] = MappingProxyType(

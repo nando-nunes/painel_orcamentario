@@ -66,7 +66,7 @@ class PipelineCatalogos(PipelineBase):
     )
 
     def executar(self, pedido: PedidoCarga) -> ResumoCarga:
-        """Carrega o catálogo de ``pedido.endpoint`` (ainda não implementado).
+        """Carrega o catálogo de ``pedido.endpoint``.
 
         Args:
             pedido: o que carregar; o ``endpoint`` tem de estar em ``endpoints``.
@@ -75,6 +75,6 @@ class PipelineCatalogos(PipelineBase):
             O resumo da carga finalizada.
 
         Raises:
-            NotImplementedError: sempre, nesta fase.
+            ErroIntegridadeInterna: se ``pedido.endpoint`` não está em ``endpoints``.
         """
-        raise NotImplementedError
+        return self._executar_carga(pedido)

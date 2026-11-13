@@ -1,4 +1,4 @@
-"""Modelos dos registros brutos dos quatro JSONs do PAINEL em escopo."""
+"""Modelos dos registros brutos dos quatro CSVs do PAINEL em escopo."""
 
 from decimal import Decimal
 
@@ -53,13 +53,13 @@ class RegistroDotacaoPainel(_RegistroPainel):
     txt_proj_atvd: str = Field(alias="TXT_PROJ_ATVD")
     txt_sub_fcao_govr: str = Field(alias="TXT_SUB_FCAO_GOVR")
     txt_unid_orcm: str = Field(alias="TXT_UNID_ORCM")
-    val_dota_autr: int = Field(alias="VAL_DOTA_AUTR")
+    val_dota_autr: str | int = Field(alias="VAL_DOTA_AUTR")
     val_sldo_resv_dota: str | int = Field(alias="VAL_SLDO_RESV_DOTA")
-    val_tot_bloq_decr: int = Field(alias="VAL_TOT_BLOQ_DECR")
+    val_tot_bloq_decr: str | int = Field(alias="VAL_TOT_BLOQ_DECR")
     val_tot_canc_eph: str | int = Field(alias="VAL_TOT_CANC_EPH")
     val_tot_cngl: str | int = Field(alias="VAL_TOT_CNGL")
-    val_tot_cred_espc: int = Field(alias="VAL_TOT_CRED_ESPC")
-    val_tot_cred_ext: int = Field(alias="VAL_TOT_CRED_EXT")
+    val_tot_cred_espc: str | int = Field(alias="VAL_TOT_CRED_ESPC")
+    val_tot_cred_ext: str | int = Field(alias="VAL_TOT_CRED_EXT")
     val_tot_cred_splm: str | int = Field(alias="VAL_TOT_CRED_SPLM")
     val_tot_eph: str | int = Field(alias="VAL_TOT_EPH")
     val_tot_lqdc_eph: str | int = Field(alias="VAL_TOT_LQDC_EPH")
@@ -198,6 +198,11 @@ class RegistroLiquidacaoPainel(_RegistroPainel):
     rejeitado pelo transformador (``CHAVE_NATURAL_INVALIDA``), não por este modelo. ``float``,
     ``Decimal`` e ``bool`` continuam recusados (modo estrito). Os demais campos seguem
     obrigatórios e estritos.
+
+    Na exportação real, valores com centavos (``"4266,23"``), códigos com zero à esquerda
+    (``COD_SUB_ELEM_DESP = "05"``), processos zerados (``"000000000000"``) e órgão com zero à
+    esquerda (``ORGAOUNIDADE = "08.10"``) chegam como texto; por isso esses campos aceitam
+    ``str`` além do tipo numérico, e os parsers do transformador normalizam os dois.
     """
 
     ano_eph: int | str | None = Field(default=None, alias="ANO_EPH")
@@ -220,7 +225,7 @@ class RegistroLiquidacaoPainel(_RegistroPainel):
     cod_nro_pcss_sof: str = Field(alias="COD_NRO_PCSS_SOF")
     cod_nro_pcss_sof_ne: str = Field(alias="COD_NRO_PCSS_SOF_NE")
     cod_rec_sof: int = Field(alias="COD_REC_SOF")
-    cod_sub_elem_desp: int = Field(alias="COD_SUB_ELEM_DESP")
+    cod_sub_elem_desp: str | int = Field(alias="COD_SUB_ELEM_DESP")
     descricao_retencao_ir: str = Field(alias="DESCRICAO_RETENCAO_IR")
     dt_fim_rlzc_lqdc: str = Field(alias="DT_FIM_RLZC_LQDC")
     dt_inic_rlzc_lqdc: str = Field(alias="DT_INIC_RLZC_LQDC")
@@ -230,18 +235,18 @@ class RegistroLiquidacaoPainel(_RegistroPainel):
     nom_rzao_soci_sof: str = Field(alias="NOM_RZAO_SOCI_SOF")
     numero_guia_ir: str | int = Field(alias="NUMERO_GUIA_IR")
     numero_lancamento_ir: str = Field(alias="NUMERO_LANCAMENTO_IR")
-    orgaounidade: Decimal = Field(alias="ORGAOUNIDADE")
-    orgunexecutora: Decimal = Field(alias="ORGUNEXECUTORA")
-    processo_sof: int = Field(alias="PROCESSO_SOF")
-    processo_sof_ne: int = Field(alias="PROCESSO_SOF_NE")
+    orgaounidade: Decimal | str = Field(alias="ORGAOUNIDADE")
+    orgunexecutora: Decimal | str = Field(alias="ORGUNEXECUTORA")
+    processo_sof: str | int = Field(alias="PROCESSO_SOF")
+    processo_sof_ne: str | int = Field(alias="PROCESSO_SOF_NE")
     texto_motivo_isencao_ir: str = Field(alias="TEXTO_MOTIVO_ISENCAO_IR")
     txt_dcr_doc_lqdd: str = Field(alias="TXT_DCR_DOC_LQDD")
-    valor_bruto_canc: int = Field(alias="VALOR_BRUTO_CANC")
-    val_estn_mvto: int = Field(alias="VAL_ESTN_MVTO")
+    valor_bruto_canc: str | int = Field(alias="VALOR_BRUTO_CANC")
+    val_estn_mvto: str | int = Field(alias="VAL_ESTN_MVTO")
     val_mvto_eph: str | int = Field(alias="VAL_MVTO_EPH")
-    vl_inss: int = Field(alias="VL_INSS")
+    vl_inss: str | int = Field(alias="VL_INSS")
     vl_irrf: str | int = Field(alias="VL_IRRF")
-    vl_iss: int = Field(alias="VL_ISS")
+    vl_iss: str | int = Field(alias="VL_ISS")
     vl_liquido: str | int = Field(alias="VL_LIQUIDO")
     vl_liquido_canc: str | int = Field(alias="VL_LIQUIDO_CANC")
-    vl_outros: int = Field(alias="VL_OUTROS")
+    vl_outros: str | int = Field(alias="VL_OUTROS")

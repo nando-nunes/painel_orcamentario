@@ -50,11 +50,7 @@ def verificar_saude_banco(
     try:
         servico.verificar_conexao()
     except Exception as exc:
-        detalhe = (
-            "Verificação de conexão com o banco ainda não implementada nesta fase."
-            if isinstance(exc, NotImplementedError)
-            else f"Não foi possível conectar ao banco de dados ({type(exc).__name__})."
-        )
+        detalhe = f"Não foi possível conectar ao banco de dados ({type(exc).__name__})."
         return resposta_problema(
             status=503,
             title="Banco de dados indisponível",

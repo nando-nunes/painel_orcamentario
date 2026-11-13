@@ -21,7 +21,7 @@ onda é dividida em fases, e são 12 no total:
 Onda   Conteúdo                                      Fases de ``ORDEM_EXECUCAO``
 =====  ============================================  =====================================
 1      Catálogos do exercício                        0 a 5 (seis níveis de dependência)
-2      JSONs do PAINEL                               6 a 8 (``PAINEL_DOTACOES`` sozinho na 6)
+2      CSVs do PAINEL                                6 a 8 (``PAINEL_DOTACOES`` sozinho na 6)
 3      Fatos SOF                                     9 e 10
 4      ``credores``                                  11
 =====  ============================================  =====================================
@@ -35,7 +35,7 @@ Fases (índice: endpoints):
 - 3: ``elementos``;
 - 4: ``subElementos``;
 - 5: ``itensDespesa``;
-- 6: ``PAINEL_DOTACOES``, numa fase própria, antes dos demais JSONs;
+- 6: ``PAINEL_DOTACOES``, numa fase própria, antes dos demais CSVs;
 - 7: ``PAINEL_RESERVAS`` e ``PAINEL_EMPENHOS``;
 - 8: ``PAINEL_LIQUIDACOES``;
 - 9: ``despesas``, ``empenhos``, ``contratos``, ``despesasCredor`` e ``movimentosReceita``;
@@ -66,7 +66,7 @@ Catálogos (onda 1):
 - ``funcoes``, ``subFuncoes``, ``programas``, ``projetosAtividades``, ``fonteRecursos``,
   ``contasReceita`` e ``categorias`` não dependem de nada (``anoExercicio`` é a competência).
 
-JSONs do PAINEL (onda 2):
+CSVs do PAINEL (onda 2):
 
 - ``PAINEL_DOTACOES`` → catálogos de estrutura (``empresas``, ``orgaos``, ``unidades``),
   funcionais (``funcoes``, ``subFuncoes``, ``programas``, ``projetosAtividades``), de natureza
@@ -104,13 +104,19 @@ Enriquecimento (onda 4):
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from types import MappingProxyType
 from typing import Final
 
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
-from smdhc_etl.errors import ErroIntegridadeInterna
-from smdhc_etl.pipelines.base import Pipeline
+from smdhc_etl.domain.enums import FinalidadeRequisicao, MetodoRequisicao
+from smdhc_etl.domain.modelos import ResumoCarga
+from smdhc_etl.domain.tipos import Competencia
+from smdhc_etl.errors import ErroCarga, ErroIntegridadeInterna
+from smdhc_etl.extractors.painel_csv import EXTENSAO_PAINEL, inferir_endpoint
+from smdhc_etl.pipelines.base import PedidoCarga, Pipeline
 from smdhc_etl.pipelines.catalogos import PipelineCatalogos
 from smdhc_etl.pipelines.compromissos import PipelineCompromissos
 from smdhc_etl.pipelines.contratos import PipelineContratos
@@ -120,7 +126,15 @@ from smdhc_etl.pipelines.liquidacoes import PipelineLiquidacoes
 from smdhc_etl.pipelines.receitas import PipelineReceitas
 from smdhc_etl.pipelines.reservas import PipelineReservas
 
-__all__ = ["DEPENDENCIAS", "ORDEM_EXECUCAO", "PIPELINES"]
+__all__ = [
+    "DEPENDENCIAS",
+    "ORDEM_EXECUCAO",
+    "PIPELINES",
+    "executar_competencia",
+    "localizar_arquivos_painel",
+]
+
+_LOG: Final = logging.getLogger(__name__)
 
 _CLASSES: Final[tuple[type[Pipeline], ...]] = (
     PipelineCatalogos,
@@ -200,7 +214,7 @@ _DEPENDENCIAS_DIRETAS: Final[Mapping[Endpoint, frozenset[Endpoint]]] = {
     Endpoint.ITENS_DESPESA: frozenset({Endpoint.SUB_ELEMENTOS}),
     Endpoint.FONTE_RECURSOS: frozenset(),
     Endpoint.CONTAS_RECEITA: frozenset(),
-    # Onda 2: JSONs do PAINEL.
+    # Onda 2: CSVs do PAINEL.
     Endpoint.PAINEL_DOTACOES: _CATALOGOS_DESPESA,
     Endpoint.PAINEL_RESERVAS: frozenset({Endpoint.PAINEL_DOTACOES}),
     Endpoint.PAINEL_EMPENHOS: frozenset({Endpoint.PAINEL_DOTACOES}),
@@ -253,7 +267,7 @@ ORDEM_EXECUCAO: Final[tuple[tuple[Endpoint, ...], ...]] = (
     (Endpoint.ELEMENTOS,),
     (Endpoint.SUB_ELEMENTOS,),
     (Endpoint.ITENS_DESPESA,),
-    # Onda 2: JSONs do PAINEL (fases 6 a 8), com as dotações sozinhas na primeira.
+    # Onda 2: CSVs do PAINEL (fases 6 a 8), com as dotações sozinhas na primeira.
     (Endpoint.PAINEL_DOTACOES,),
     (Endpoint.PAINEL_RESERVAS, Endpoint.PAINEL_EMPENHOS),
     (Endpoint.PAINEL_LIQUIDACOES,),
@@ -279,3 +293,88 @@ Toda dependência de ``DEPENDENCIAS`` está numa fase estritamente anterior. End
 fase são independentes e podem rodar em qualquer ordem (hoje, sequencialmente). A divisão em
 ondas e fases está na docstring do módulo.
 """
+
+
+def localizar_arquivos_painel(diretorio: Path) -> dict[Endpoint, Path]:
+    """Acha, em ``diretorio``, o CSV de cada endpoint do PAINEL em escopo.
+
+    O endpoint vem do nome do arquivo (``inferir_endpoint``, que aceita cópias do navegador como
+    ``gestao-orcamentaria-dotacoes (5).csv``). Se houver mais de um arquivo para o mesmo
+    endpoint, vale o modificado por último. Endpoints fora do escopo da fase 1 são ignorados.
+
+    Args:
+        diretorio: diretório com os CSVs do PAINEL.
+
+    Returns:
+        ``Endpoint`` → caminho do arquivo, só para os endpoints encontrados.
+
+    Raises:
+        ErroCarga: se ``diretorio`` não é um diretório legível.
+    """
+    if not diretorio.is_dir():
+        raise ErroCarga(f"O diretório do PAINEL não existe: {diretorio}.")
+    encontrados: dict[Endpoint, Path] = {}
+    for caminho in sorted(diretorio.iterdir()):
+        if not caminho.is_file() or caminho.suffix.lower() != EXTENSAO_PAINEL:
+            continue
+        try:
+            endpoint = inferir_endpoint(caminho)
+        except ErroCarga:
+            continue
+        if not ESPECIFICACOES[endpoint].escopo_fase1:
+            continue
+        atual = encontrados.get(endpoint)
+        if atual is None or caminho.stat().st_mtime > atual.stat().st_mtime:
+            encontrados[endpoint] = caminho
+    return encontrados
+
+
+def executar_competencia(
+    pipelines: Mapping[Endpoint, Pipeline],
+    competencia: Competencia,
+    *,
+    arquivos_painel: Mapping[Endpoint, Path],
+    finalidade: FinalidadeRequisicao = FinalidadeRequisicao.PUBLICACAO,
+) -> list[ResumoCarga]:
+    """Carrega a competência inteira, fase a fase, na ordem de ``ORDEM_EXECUCAO``.
+
+    Cada endpoint vira um ``PedidoCarga`` executado pelo pipeline de ``pipelines``. Um CSV do
+    PAINEL sem arquivo em ``arquivos_painel`` é pulado (fica registrado no log). A execução
+    segue mesmo quando uma carga termina ``ERRO``: cada carga é independente, e as views
+    canônicas só usam ``SUCESSO`` e ``PARCIAL``.
+
+    Args:
+        pipelines: pipeline de cada endpoint em escopo (por exemplo, ``ContextoEtl.pipelines``).
+        competencia: competência da carga.
+        arquivos_painel: arquivo de cada endpoint do PAINEL (ver ``localizar_arquivos_painel``).
+        finalidade: finalidade das requisições de todas as cargas.
+
+    Returns:
+        Os resumos das cargas executadas, na ordem de execução.
+
+    Raises:
+        ErroIntegridadeInterna: se falta pipeline para algum endpoint de ``ORDEM_EXECUCAO``.
+    """
+    resumos: list[ResumoCarga] = []
+    for fase in ORDEM_EXECUCAO:
+        for endpoint in fase:
+            pipeline = pipelines.get(endpoint)
+            if pipeline is None:
+                raise ErroIntegridadeInterna(f"Sem pipeline para {endpoint.value}.")
+            if ESPECIFICACOES[endpoint].metodo is MetodoRequisicao.FILE:
+                arquivo = arquivos_painel.get(endpoint)
+                if arquivo is None:
+                    _LOG.warning("Sem arquivo do PAINEL para %s; carga pulada.", endpoint.value)
+                    continue
+                pedido = PedidoCarga(
+                    endpoint=endpoint,
+                    competencia=competencia,
+                    arquivo=arquivo,
+                    finalidade=finalidade,
+                )
+            else:
+                pedido = PedidoCarga(
+                    endpoint=endpoint, competencia=competencia, finalidade=finalidade
+                )
+            resumos.append(pipeline.executar(pedido))
+    return resumos
