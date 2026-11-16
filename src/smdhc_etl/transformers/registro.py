@@ -207,6 +207,7 @@ _NATUREZA: Final = frozenset(
 _SEM_LINHAS: Final[tuple[type[LinhaFato] | type[LinhaPonte], ...]] = ()
 
 _RE_INTEIRO: Final = re.compile(r"^[+-]?[0-9]+$")
+_RE_MOEDA_PONTO: Final = re.compile(r"^[+-]?[0-9]+\.[0-9]{1,2}$")
 _RE_FONTE_CURTA: Final = re.compile(r"^[0-9]{2}$")
 _ANO_MINIMO: Final = 2000
 _ANO_MAXIMO: Final = 2100
@@ -439,6 +440,15 @@ def _monetario(valor: ValorJson, campo: str) -> Decimal | None:
     return _normalizar(parsers.valor_monetario, valor, campo)
 
 
+def _monetario_compromisso(valor: ValorJson, campo: str) -> Decimal | None:
+    """Valor monetário de ``compromissosPagar``: aceita ``Decimal``, ``int`` e texto BR/ponto."""
+    if isinstance(valor, str):
+        texto = valor.strip()
+        if _RE_MOEDA_PONTO.fullmatch(texto):
+            valor = texto.replace(".", ",")
+    return _monetario(valor, campo)
+
+
 def _data(valor: ValorJson, campo: str) -> date | None:
     return _normalizar(parsers.data, valor, campo)
 
@@ -504,6 +514,21 @@ def _inteiro(valor: ValorJson, campo: str) -> int | None:
         if _RE_INTEIRO.fullmatch(texto):
             return int(texto)
     raise _Rejeicao(CategoriaErro.NORMALIZACAO_VALOR, f"{campo}: inteiro inválido {valor!r}.")
+
+
+def _inteiro_chave(valor: ValorJson, campo: str) -> int | None:
+    """Inteiro de chave natural (``int``/texto numérico); erro vira ``CHAVE_NATURAL_INVALIDA``."""
+    try:
+        return _inteiro(valor, campo)
+    except _Rejeicao as exc:
+        raise _Rejeicao(CategoriaErro.CHAVE_NATURAL_INVALIDA, exc.motivo) from exc
+
+
+def _inteiro_chave_obrigatorio(valor: ValorJson, campo: str) -> int:
+    numero = _inteiro_chave(valor, campo)
+    if numero is None:
+        raise _ausente(campo)
+    return numero
 
 
 def _texto(valor: ValorJson, maximo: int | None, campo: str) -> str | None:
@@ -1652,15 +1677,13 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
         competencia = _competencia_parametros(contexto, "anoEmpenho", "mesEmpenho")
         ano = competencia.ano
         empresa = _codigo_obrigatorio(r.cod_empresa, TipoCodigo.EMPRESA, "codEmpresa")
-        if r.ano_empenho is None:
-            raise _ausente("anoEmpenho")
-        if r.cod_empenho is None:
-            raise _ausente("codEmpenho")
-        k_empenho = _chave(chave_empenho, r.ano_empenho, empresa, r.cod_empenho)
-        if r.ano_empenho != ano:
+        ano_empenho = _inteiro_chave_obrigatorio(r.ano_empenho, "anoEmpenho")
+        cod_empenho = _inteiro_chave_obrigatorio(r.cod_empenho, "codEmpenho")
+        k_empenho = _chave(chave_empenho, ano_empenho, empresa, cod_empenho)
+        if ano_empenho != ano:
             raise _Rejeicao(
                 CategoriaErro.REGRA_NEGOCIO,
-                f"anoEmpenho {r.ano_empenho} difere do ano da competência {ano} "
+                f"anoEmpenho {ano_empenho} difere do ano da competência {ano} "
                 "(fk_fem_empenho_ano).",
             )
         documento = _documento(r.num_cpf_cnpj, "numCpfCnpj")
@@ -1697,7 +1720,7 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
             {
                 "cod_processo": _texto(r.cod_processo, 80, "codProcesso"),
                 "processo_sof": _processo(r.cod_processo, "codProcesso"),
-                "num_reserva": r.num_reserva,
+                "num_reserva": _inteiro(r.num_reserva, "numReserva"),
                 "data_emissao": _data_iso(r.dat_empenho, "datEmpenho"),
             },
         )
@@ -1810,27 +1833,22 @@ class TransformadorContratosSof(_TransformadorBase[FContratoSnapshot | FContrato
     ) -> _Saida[FContratoSnapshot | FContratoEvento]:
         r = _validar_registro(RegistroContratoSof, registro)
         empresa = _codigo_obrigatorio(r.cod_empresa, TipoCodigo.EMPRESA, "codEmpresa")
-        if r.ano_contrato is None:
-            raise _ausente("anoContrato")
-        if r.cod_contrato is None:
-            raise _ausente("codContrato")
-        ano = r.ano_contrato
-        k_contrato = _chave(chave_contrato, ano, empresa, r.cod_contrato)
+        ano = _inteiro_chave_obrigatorio(r.ano_contrato, "anoContrato")
+        cod_contrato = _inteiro_chave_obrigatorio(r.cod_contrato, "codContrato")
+        k_contrato = _chave(chave_contrato, ano, empresa, cod_contrato)
         k_empresa = _chave(chave_empresa, ano, empresa)
         orgao = _codigo(r.cod_orgao, TipoCodigo.ORGAO, "codOrgao")
         k_orgao = None if orgao is None else _chave(chave_orgao, ano, empresa, orgao)
-        k_tipo = (
-            None
-            if r.cod_tipo_contratacao is None
-            else _chave(chave_tipo_contrato, str(r.cod_tipo_contratacao))
-        )
+        cod_tipo = _texto(r.cod_tipo_contratacao, 60, "codTipoContratacao")
+        k_tipo = None if cod_tipo is None else _chave(chave_tipo_contrato, cod_tipo)
         desc_tipo = _texto(r.txt_tipo_contratacao, 255, "txtTipoContratacao")
+        cod_evento = _inteiro(r.cod_evento, "codEvento")
 
         contrato = _real(
             k_contrato,
             {
                 "ano_contrato": ano,
-                "cod_contrato_sof": r.cod_contrato,
+                "cod_contrato_sof": cod_contrato,
                 "numero_original_contrato": _texto(
                     r.num_original_contrato, 100, "numOriginalContrato"
                 ),
@@ -1861,7 +1879,7 @@ class TransformadorContratosSof(_TransformadorBase[FContratoSnapshot | FContrato
             FContratoSnapshot(
                 sk_contrato=k_contrato,
                 ordinal_registro=ordinal,
-                cod_evento_sof=r.cod_evento,
+                cod_evento_sof=cod_evento,
                 data_referencia=contexto.data_extracao,
                 hash_registro=h_registro,
                 valor_principal=_monetario(r.val_principal, "valPrincipal"),
@@ -1875,12 +1893,12 @@ class TransformadorContratosSof(_TransformadorBase[FContratoSnapshot | FContrato
                 valor_pago=_monetario(r.val_pago, "valPago"),
             )
         ]
-        if r.cod_evento is not None:
+        if cod_evento is not None:
             linhas.append(
                 FContratoEvento(
                     sk_contrato=k_contrato,
-                    nk_evento=f"SOF|{r.cod_evento}",
-                    cod_evento_sof=r.cod_evento,
+                    nk_evento=f"SOF|{cod_evento}",
+                    cod_evento_sof=cod_evento,
                     tipo_evento=TipoEventoContrato.EVENTO_SOF,
                     hash_registro=h_registro,
                 )
@@ -2026,18 +2044,16 @@ class TransformadorLiquidacoesSof(_TransformadorBase[FLiquidacao, _PaginaLiquida
         ordinal: int,
     ) -> _Saida[FLiquidacao]:
         r = _validar_registro(RegistroLiquidacaoSof, registro)
-        if r.cod_liquidacao is None:
-            raise _ausente("codLiquidacao")
-        if r.ano_liquidacao is None:
-            raise _ausente("anoLiquidacao")
+        cod_liquidacao = _inteiro_chave_obrigatorio(r.cod_liquidacao, "codLiquidacao")
+        ano_liquidacao = _inteiro_chave_obrigatorio(r.ano_liquidacao, "anoLiquidacao")
         empenho = pagina.empenho
         linha = FLiquidacao(
             sk_empenho=empenho.chave,
             ordinal_registro=ordinal,
-            cod_liquidacao=r.cod_liquidacao,
+            cod_liquidacao=cod_liquidacao,
             ano_empenho=empenho.ano,
             cod_empenho_origem=empenho.codigo,
-            ano_liquidacao=r.ano_liquidacao,
+            ano_liquidacao=ano_liquidacao,
             data_movimento=_data(r.dat_movimento, "datMovimento"),
             val_transacao=_monetario(r.val_transacao, "valTransacao"),
             hash_registro=hash_registro(dict(registro)),
@@ -2188,21 +2204,21 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
         ordinal: int,
     ) -> _Saida[FCompromissoPagarSnapshot]:
         r = _validar_registro(RegistroCompromissoPagarSof, registro)
-        if r.ano_empenho is None:
-            raise _ausente("anoEmpenho")
-        if r.numero_empenho is None:
-            raise _ausente("numeroEmpenho")
-        ano = r.ano_empenho
+        ano = _inteiro_chave_obrigatorio(r.ano_empenho, "anoEmpenho")
+        numero_empenho = _inteiro_chave_obrigatorio(r.numero_empenho, "numeroEmpenho")
+        numero_documento = _inteiro_chave(r.numero_documento, "numeroDocumento")
+        ano_nlp = _inteiro_chave(r.ano_nlp, "anoNLP")
+        nr_nlp = _inteiro_chave(r.nr_nlp, "nrNLP")
         empresa = _codigo(r.codigo_empresa, TipoCodigo.EMPRESA, "codigoEmpresa") or pagina.empresa
-        k_empenho = _chave(chave_empenho, ano, empresa, r.numero_empenho)
+        k_empenho = _chave(chave_empenho, ano, empresa, numero_empenho)
         k_compromisso = _chave(
             chave_compromisso_pagar,
             ano,
             empresa,
-            r.numero_empenho,
-            numero_documento=r.numero_documento,
-            ano_nlp=r.ano_nlp,
-            nr_nlp=r.nr_nlp,
+            numero_empenho,
+            numero_documento=numero_documento,
+            ano_nlp=ano_nlp,
+            nr_nlp=nr_nlp,
         )
         k_empresa = _chave(chave_empresa, ano, empresa)
         orgao = _codigo(r.codigo_orgao, TipoCodigo.ORGAO, "codigoOrgao")
@@ -2212,11 +2228,11 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
             k_compromisso,
             {
                 "ano_empenho": ano,
-                "identificador_empenho": r.identificador_empenho,
+                "identificador_empenho": _inteiro(r.identificador_empenho, "identificadorEmpenho"),
                 "numero_documento": _texto(r.numero_documento, 80, "numeroDocumento"),
                 "processo_empenho": _texto(r.processo_empenho, 80, "processoEmpenho"),
-                "ano_nlp": r.ano_nlp,
-                "nr_nlp": r.nr_nlp,
+                "ano_nlp": ano_nlp,
+                "nr_nlp": nr_nlp,
                 "data_emissao": _data_iso(r.data_emissao, "dataEmissao"),
                 "data_vencimento": _data_iso(r.data_vencimento, "dataVencimento"),
                 "tipo_documento": _texto(r.tipo_documento, 120, "tipoDocumento"),
@@ -2229,9 +2245,9 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
         linha = FCompromissoPagarSnapshot(
             sk_compromisso=k_compromisso,
             ordinal_registro=ordinal,
-            val_documento=_monetario(r.valor_documento, "valorDocumento"),
-            val_cancelado=_monetario(r.valor_cancelado, "valorCancelado"),
-            val_pago=_monetario(r.valor_pago, "valorPago"),
+            val_documento=_monetario_compromisso(r.valor_documento, "valorDocumento"),
+            val_cancelado=_monetario_compromisso(r.valor_cancelado, "valorCancelado"),
+            val_pago=_monetario_compromisso(r.valor_pago, "valorPago"),
             hash_registro=hash_registro(dict(registro)),
         )
         return _Saida(
@@ -2587,7 +2603,19 @@ class TransformadorSubElementosSof(_TransformadorCatalogo):
         ordinal: int,
     ) -> _Saida[SemLinhas]:
         r = _validar_registro(RegistroSubElementoSof, registro)
-        codigo = _codigo_obrigatorio(r.sub_elemento, TipoCodigo.SUBELEMENTO, "SubElemento")
+        bruto_cod = str(r.sub_elemento).strip() if r.sub_elemento is not None else None
+        bruto_desc = (
+            str(r.txt_descricao_sub_elemento).strip()
+            if r.txt_descricao_sub_elemento is not None
+            else None
+        )
+        if (
+            bruto_desc is not None
+            and bruto_desc.isdigit()
+            and (bruto_cod is None or not bruto_cod.isdigit())
+        ):
+            bruto_cod, bruto_desc = bruto_desc, bruto_cod
+        codigo = _codigo_obrigatorio(bruto_cod, TipoCodigo.SUBELEMENTO, "SubElemento")
         c = pagina.textos
         chave = _chave(
             chave_subelemento,
@@ -2598,7 +2626,7 @@ class TransformadorSubElementosSof(_TransformadorCatalogo):
             c["elemento"] or "",
             codigo,
         )
-        desc = _texto(r.txt_descricao_sub_elemento, 255, "txtDescricaoSubElemento")
+        desc = _texto(bruto_desc, 255, "txtDescricaoSubElemento")
         return self._membro(chave, {"desc_subelemento": desc})
 
 

@@ -29,6 +29,9 @@ Cada parâmetro de um pedido tem uma destas fontes:
 Os valores são sempre texto. Os códigos são enviados como inteiro sem zeros à esquerda
 (``"1"``, não ``"01"``), porque o manual os tipa como ``Inteiro``. Pendência: confirmar o formato
 com a API real; ele entra em ``hash_parametros`` e, portanto, na identidade da requisição.
+Os valores são sempre texto. Os códigos são enviados preservando os zeros à esquerda da forma
+canônica (``"01"``, ``"08"``), exigidos na prática pelos endpoints da API-SOF v4 em produção;
+esse formato entra em ``hash_parametros`` e, portanto, na identidade da requisição.
 
 Tabela endpoint → fonte dos parâmetros (os 24 endpoints SOF_API)
 ----------------------------------------------------------------
@@ -180,6 +183,8 @@ class FonteDadosPlanejamento(Protocol):
     ``db.repositorios.consultas.RepositorioConsultasPsycopg`` é a implementação sobre o banco.
     Os códigos voltam como gravados nas dimensões (``"01"``, ``"08"``); o planejador os envia
     sem zeros à esquerda.
+    Os códigos voltam como gravados nas dimensões (``"01"``, ``"08"``); o planejador preserva os
+    zeros à esquerda.
     """
 
     def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
@@ -247,8 +252,8 @@ _COM_EMPRESA: Final = frozenset(
 
 
 def _sem_zeros(codigo: str) -> str:
-    """Código como o manual o tipa (``Inteiro``): ``"08"`` vira ``"8"``; texto não numérico fica."""
-    return str(int(codigo)) if codigo.isascii() and codigo.isdigit() else codigo
+    """Preserva o código canônico com zeros à esquerda exigido na prática pela API-SOF v4."""
+    return codigo.strip()
 
 
 class PlanejadorRequisicoesSof:
@@ -301,6 +306,8 @@ class PlanejadorRequisicoesSof:
         Ver a docstring do módulo para a fonte dos parâmetros de cada endpoint. Os valores são
         texto, com os códigos sem zeros à esquerda (``"8"``); a ordem é a dos órgãos do escopo e,
         nos endpoints ``[B]``, a dos dados lidos (ordenados pelas chaves).
+        texto, com os códigos preservando os zeros à esquerda (``"08"``); a ordem é a dos órgãos
+        do escopo e, nos endpoints ``[B]``, a dos dados lidos (ordenados pelas chaves).
 
         Args:
             endpoint: endpoint da API-SOF.

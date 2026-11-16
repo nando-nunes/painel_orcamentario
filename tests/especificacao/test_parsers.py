@@ -198,6 +198,8 @@ _DATA_OK: list[tuple[Any, date | None]] = [
     ("2026-11-04", date(2026, 11, 4)),
     ("2026-10-28T00:00:00", date(2026, 10, 28)),
     ("04/11/2026", date(2026, 11, 4)),
+    ("29/01/2026 00:00:00", date(2026, 1, 29)),
+    ("29/01/2026T23:59:59", date(2026, 1, 29)),
     ("", None),
     (None, None),
 ]
@@ -208,7 +210,13 @@ def test_data(valor: Any, esperado: date | None) -> None:
     assert data(valor) == esperado
 
 
-_DATA_ERRO: list[Any] = ["2026-02-30", "31/04/2026", "11/04/26", 20261104]
+_DATA_ERRO: list[Any] = [
+    "2026-02-30",
+    "31/04/2026",
+    "29/01/2026 25:00:00",
+    "11/04/26",
+    20261104,
+]
 
 
 @pytest.mark.parametrize("valor", _DATA_ERRO, ids=repr)

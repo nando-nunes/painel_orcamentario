@@ -9,12 +9,13 @@ comportamento de cada transformador com dados está nas especificações e nos t
 import inspect
 from collections.abc import Callable
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pytest
 
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
-from smdhc_etl.domain.dimensoes import DIMENSOES, Dimensao
+from smdhc_etl.domain.dimensoes import DIMENSOES, ChaveNatural, Dimensao
 from smdhc_etl.domain.modelos import ContextoTransformacao
 from smdhc_etl.domain.tipos import Competencia, ValorJson
 from smdhc_etl.errors import ErroIntegridadeInterna
@@ -154,6 +155,7 @@ def test_transformador_orgaos_usa_empresa_do_filtro_na_chave() -> None:
     assert membro.chave.dimensao is Dimensao.ORGAO
     assert membro.chave.valores[-1] == "08"
     empresa = membro.chave.valores[1]
+    assert isinstance(empresa, ChaveNatural)
     assert empresa.valores == (2026, "01")
     assert membro.atributos == {"desc_orgao": "Fundo Municipal do Idoso"}
 
@@ -205,3 +207,47 @@ _PARAMETROS_COMPLETOS: dict[str, str] = {
     "codEmpresa": "1",
     "codContrato": "5",
 }
+
+
+def test_sub_elementos_aceita_aliases_e_desinverte_codigo_e_descricao() -> None:
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=Endpoint.SUB_ELEMENTOS,
+        competencia=Competencia(ano=2026, mes=3),
+        parametros=_PARAMETROS_COMPLETOS,
+    )
+    registros: list[dict[str, ValorJson]] = [
+        {"subElemento": "SERVICOS DE TERCEIROS", "txtDescricaoSubElemento": "05"},
+        {"codSubElemento": 12, "txtDescricaoSubElemento": "LOCACAO DE IMOVEIS"},
+    ]
+    resultado = TRANSFORMADORES[Endpoint.SUB_ELEMENTOS]().transformar(registros, contexto)
+    assert resultado.rejeitados == []
+    assert len(resultado.membros) == 2
+    assert resultado.membros[0].chave.valores[-1] == "05"
+    assert resultado.membros[0].atributos == {"desc_subelemento": "SERVICOS DE TERCEIROS"}
+    assert resultado.membros[1].chave.valores[-1] == "12"
+    assert resultado.membros[1].atributos == {"desc_subelemento": "LOCACAO DE IMOVEIS"}
+
+
+def test_compromissos_pagar_aceita_codigos_mistos_e_valores_com_ponto_decimal() -> None:
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=Endpoint.COMPROMISSOS_PAGAR,
+        competencia=Competencia(ano=2026, mes=3),
+    )
+    registro: dict[str, ValorJson] = {
+        "anoEmpenho": "2026",
+        "numeroEmpenho": "1234",
+        "codigoEmpresa": "01",
+        "numeroDocumento": "567",
+        "dataEmissao": "29/01/2026 00:00:00",
+        "valorDocumento": "1500.50",
+        "valorCancelado": Decimal("10.25"),
+        "valorPago": 400,
+    }
+    resultado = TRANSFORMADORES[Endpoint.COMPROMISSOS_PAGAR]().transformar([registro], contexto)
+    assert resultado.rejeitados == []
+    [linha] = resultado.linhas
+    assert linha.val_documento == Decimal("1500.50")
+    assert linha.val_cancelado == Decimal("10.25")
+    assert linha.val_pago == Decimal("400.00")

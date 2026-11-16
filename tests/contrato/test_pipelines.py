@@ -669,12 +669,12 @@ class _FonteFalsa:
 _COMPETENCIA: Final = Competencia(ano=2026, mes=3)
 
 
-def test_planejador_faz_uma_requisicao_por_orgao_com_codigos_sem_zeros() -> None:
+def test_planejador_faz_uma_requisicao_por_orgao_preservando_zeros_a_esquerda() -> None:
     planejador = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08", "34"))
     pedidos = planejador.planejar(Endpoint.EMPENHOS, _COMPETENCIA)
     assert [p.parametros for p in pedidos] == [
-        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "1", "codOrgao": "8"},
-        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "1", "codOrgao": "34"},
+        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "01", "codOrgao": "08"},
+        {"anoEmpenho": "2026", "mesEmpenho": "3", "codEmpresa": "01", "codOrgao": "34"},
     ]
     assert all(p.endpoint is Endpoint.EMPENHOS for p in pedidos)
 
@@ -682,16 +682,16 @@ def test_planejador_faz_uma_requisicao_por_orgao_com_codigos_sem_zeros() -> None
 @pytest.mark.parametrize(
     ("endpoint", "esperado"),
     [
-        (Endpoint.EMPRESAS, [{"anoExercicio": "2026", "codEmpresa": "1"}]),
+        (Endpoint.EMPRESAS, [{"anoExercicio": "2026", "codEmpresa": "01"}]),
         (Endpoint.FUNCOES, [{"anoExercicio": "2026"}]),
         (Endpoint.CONTAS_RECEITA, [{"anoExercicio": "2026"}]),
         (
             Endpoint.MOVIMENTOS_RECEITA,
-            [{"anoExercicio": "2026", "mesAteMovimento": "3", "codEmpresa": "1"}],
+            [{"anoExercicio": "2026", "mesAteMovimento": "3", "codEmpresa": "01"}],
         ),
-        (Endpoint.CONTRATOS, [{"anoContrato": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
-        (Endpoint.ORGAOS, [{"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
-        (Endpoint.UNIDADES, [{"anoExercicio": "2026", "codEmpresa": "1", "codOrgao": "8"}]),
+        (Endpoint.CONTRATOS, [{"anoContrato": "2026", "codEmpresa": "01", "codOrgao": "08"}]),
+        (Endpoint.ORGAOS, [{"anoExercicio": "2026", "codEmpresa": "01", "codOrgao": "08"}]),
+        (Endpoint.UNIDADES, [{"anoExercicio": "2026", "codEmpresa": "01", "codOrgao": "08"}]),
     ],
     ids=lambda v: v.value if isinstance(v, Endpoint) else "",
 )
@@ -709,16 +709,16 @@ def test_planejador_usa_a_fonte_de_dados_nos_endpoints_dependentes() -> None:
         return [p.parametros for p in planejador.planejar(endpoint, _COMPETENCIA)]
 
     assert parametros(Endpoint.LIQUIDACOES) == [
-        {"codEmpenho": "1234", "anoEmpenho": "2024", "codEmpresa": "1"},
-        {"codEmpenho": "77", "anoEmpenho": "2026", "codEmpresa": "1"},
+        {"codEmpenho": "1234", "anoEmpenho": "2024", "codEmpresa": "01"},
+        {"codEmpenho": "77", "anoEmpenho": "2026", "codEmpresa": "01"},
     ]
     assert parametros(Endpoint.COMPROMISSOS_PAGAR)[0] == {
         "anoEmpenho": "2024",
-        "cdEmpresa": "1",
+        "cdEmpresa": "01",
         "numeroEmpenho": "1234",
     }
     assert parametros(Endpoint.CREDORES_DE_CONTRATO) == [
-        {"anoExercicio": "2026", "codEmpresa": "1", "codContrato": "5"}
+        {"anoExercicio": "2026", "codEmpresa": "01", "codContrato": "5"}
     ]
     assert parametros(Endpoint.CREDORES) == [{"numCpfCnpj": "50076064000144"}]
     assert parametros(Endpoint.MODALIDADES) == [
@@ -731,7 +731,7 @@ def test_planejador_usa_a_fonte_de_dados_nos_endpoints_dependentes() -> None:
             "codGrupo": "3",
             "codModalidade": "90",
             "codElemento": "39",
-            "codSubElemento": "1",
+            "codSubElemento": "01",
         }
     ]
 

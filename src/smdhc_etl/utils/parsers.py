@@ -41,6 +41,7 @@ _RE_ORGAO_UNIDADE: Final = re.compile(r"^([0-9]+)\.([0-9]{1,2})$")
 _RE_DATA_ISO: Final = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
 _RE_DATA_ISO_HORA: Final = re.compile(r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})$")
 _RE_DATA_BR: Final = re.compile(r"^(\d{2})/(\d{2})/(\d{4})$")
+_RE_DATA_BR_HORA: Final = re.compile(r"^(\d{2})/(\d{2})/(\d{4})[T ](\d{2}):(\d{2}):(\d{2})$")
 _RE_DATA_HORA_ISO: Final = re.compile(
     r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})?$"
 )
@@ -296,7 +297,9 @@ def data(valor: ValorJson) -> date | None:
     - ISO ``AAAA-MM-DD`` (``DT_MVTO_EPH`` do painel);
     - ISO com hora ``AAAA-MM-DDTHH:MM:SS`` (``DT_EPH``, ``DT_CRIA_DOTA``): a hora é descartada, sem
       conversão de fuso;
-    - ``dd/mm/aaaa`` da API-SOF (``datEmpenho``, ``datMovimento``).
+    - ``dd/mm/aaaa`` e ``dd/mm/aaaa hh:mm:ss`` (ou ``dd/mm/aaaaThh:mm:ss``) da API-SOF
+      (``datEmpenho``, ``datAssinaturaContrato``, ``datVigencia``, ``datPublicacaoContrato``,
+      ``datMovimento``).
 
     Args:
         valor: texto com a data.
@@ -314,6 +317,10 @@ def data(valor: ValorJson) -> date | None:
     texto = valor.strip()
     if not texto:
         return None
+    m_br_hora = _RE_DATA_BR_HORA.fullmatch(texto)
+    if m_br_hora is not None:
+        d_s, m_s, a_s, hh_s, mm_s, ss_s = m_br_hora.groups()
+        texto = f"{a_s}-{m_s}-{d_s}T{hh_s}:{mm_s}:{ss_s}"
 
     try:
         if _RE_DATA_ISO.fullmatch(texto):
