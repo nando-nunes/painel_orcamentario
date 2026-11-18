@@ -31,6 +31,7 @@ from sqlalchemy import insert, select
 from smdhc_etl.config import Configuracao
 from smdhc_etl.db.pools import PoolConexoes, criar_pool_escrita, criar_pool_leitura
 from smdhc_etl.db.repositorios.carga import RepositorioCarga, RepositorioCargaPsycopg
+from smdhc_etl.db.repositorios.consultas import RepositorioConsultasPsycopg
 from smdhc_etl.db.repositorios.dimensoes import RepositorioDimensoes, RepositorioDimensoesPsycopg
 from smdhc_etl.db.repositorios.fatos import RepositorioFatos, RepositorioFatosPsycopg
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura, RepositorioLeituraPsycopg
@@ -617,6 +618,143 @@ def test_repositorio_leitura_listar_contar_e_verificar_conexao(pool_leitura: Poo
     with pytest.raises(ErroIntegridadeInterna):
         repositorio.listar(view, {}, [], 0, 0)
     assert pool_leitura.closed is True
+
+
+def _pool_com_cursor() -> tuple[MagicMock, MagicMock]:
+    """Pool falso cujo ``getconn()`` devolve uma conexão/cursor simulados."""
+    pool = MagicMock(spec=PoolConexoes)
+    conn, cur = _conexao_com_cursor()
+    pool.getconn.return_value = conn
+    return pool, cur
+
+
+_CHAVES_LISTAR_CARGAS = [
+    "id_carga",
+    "codigo_execucao",
+    "cod_origem_dado",
+    "iniciado_em",
+    "finalizado_em",
+    "status",
+    "tipo_carga",
+    "janela_inicial",
+    "janela_final",
+    "parametros",
+    "qtd_requisicoes",
+    "qtd_linhas_lidas",
+    "qtd_linhas_inseridas",
+    "qtd_linhas_atualizadas",
+    "qtd_linhas_rejeitadas",
+    "mensagem_erro",
+    "qtd_requisicoes_registrada",
+    "qtd_requisicoes_ok",
+    "qtd_requisicoes_erro",
+    "erros_pendentes",
+]
+
+
+def test_listar_cargas_aplica_limit_antes_de_agregar_requisicoes_e_erros() -> None:
+    """A CTE ``cargas_recentes`` já limitada é a única fonte das agregações de qualidade.
+
+    Reproduz o que causava o ``QueryCanceled`` por ``statement_timeout`` com
+    ``ultimas=250``: ``vw_qualidade_carga`` agregava todo o histórico de ``etl_requisicao`` e
+    ``erro_registro_carga`` antes do ``LIMIT`` externo. Aqui o ``LIMIT`` roda primeiro.
+    """
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.return_value = []
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+
+    repo.listar_cargas(ultimas=250)
+
+    sql, params = cur.execute.call_args.args
+    assert params["param_1"] == 250
+    pos_cte_cargas = sql.index("cargas_recentes AS")
+    pos_limit = sql.index("LIMIT %(param_1)s")
+    pos_cte_requisicoes = sql.index("requisicoes_das_recentes AS")
+    pos_cte_erros = sql.index("erros_das_recentes AS")
+    assert pos_cte_cargas < pos_limit < pos_cte_requisicoes < pos_cte_erros
+    assert "JOIN cargas_recentes ON dw_smdhc.etl_requisicao.id_carga" in sql
+    assert "JOIN cargas_recentes ON dw_smdhc.erro_registro_carga.id_carga" in sql
+
+
+def test_listar_cargas_agrega_requisicoes_e_erros_sem_duplicar_linhas_por_carga() -> None:
+    """``etl_requisicao`` e ``erro_registro_carga`` só aparecem agrupados por ``id_carga``.
+
+    Uma carga com muitas requisições e muitos erros não pode gerar mais de uma linha no
+    resultado final: a consulta externa só enxerga as CTEs já agregadas, nunca as tabelas de
+    auditoria em bruto, então não há produto cartesiano entre elas.
+    """
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.return_value = []
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+
+    repo.listar_cargas(ultimas=10)
+
+    sql, _ = cur.execute.call_args.args
+    sql_das_ctes, sql_consulta_final = sql.split(")\n SELECT", 1)
+    assert "dw_smdhc.etl_requisicao" not in sql_consulta_final
+    assert "dw_smdhc.erro_registro_carga" not in sql_consulta_final
+    assert "GROUP BY dw_smdhc.etl_requisicao.id_carga" in sql_das_ctes
+    assert "GROUP BY dw_smdhc.erro_registro_carga.id_carga" in sql_das_ctes
+
+
+def test_listar_cargas_usa_coalesce_para_cargas_sem_requisicoes_ou_erros() -> None:
+    """``COALESCE(..., 0)`` garante contagem 0 (não ``NULL``) quando não há requisição/erro."""
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.return_value = [
+        (
+            1,
+            "SOF_API:empresas:2026-03:abcd1234",
+            "SOF_API",
+            datetime(2026, 3, 1, tzinfo=UTC),
+            None,
+            "EM_ANDAMENTO",
+            "SNAPSHOT",
+            None,
+            None,
+            {},
+            0,
+            0,
+            0,
+            0,
+            0,
+            None,
+            0,
+            0,
+            0,
+            0,
+        )
+    ]
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+
+    [carga] = repo.listar_cargas(ultimas=10)
+
+    sql, params = cur.execute.call_args.args
+    assert "coalesce(requisicoes_das_recentes.qtd_requisicoes_registrada, %(coalesce_1)s)" in sql
+    assert "coalesce(requisicoes_das_recentes.qtd_requisicoes_ok, %(coalesce_2)s)" in sql
+    assert "coalesce(requisicoes_das_recentes.qtd_requisicoes_erro, %(coalesce_3)s)" in sql
+    assert "coalesce(erros_das_recentes.erros_pendentes, %(coalesce_4)s)" in sql
+    assert all(params[f"coalesce_{n}"] == 0 for n in (1, 2, 3, 4))
+    assert carga["qtd_requisicoes_registrada"] == 0
+    assert carga["qtd_requisicoes_ok"] == 0
+    assert carga["qtd_requisicoes_erro"] == 0
+    assert carga["erros_pendentes"] == 0
+
+
+def test_listar_cargas_mantem_as_mesmas_chaves_de_hoje() -> None:
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.return_value = [tuple(range(len(_CHAVES_LISTAR_CARGAS)))]
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+
+    [carga] = repo.listar_cargas(ultimas=10)
+
+    assert list(carga) == _CHAVES_LISTAR_CARGAS
+
+
+def test_listar_cargas_recusa_ultimas_menor_que_1() -> None:
+    pool, _ = _pool_com_cursor()
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+    with pytest.raises(ErroIntegridadeInterna, match="ultimas deve ser >= 1"):
+        repo.listar_cargas(ultimas=0)
 
 
 def test_repr_dos_repositorios_nao_vaza_segredo(

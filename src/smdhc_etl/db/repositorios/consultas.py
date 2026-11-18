@@ -39,6 +39,7 @@ from smdhc_etl.db.schema_dw import (
 from smdhc_etl.db.sql import compilar
 from smdhc_etl.domain.catalogo import Endpoint
 from smdhc_etl.domain.dimensoes import DIMENSOES, Dimensao
+from smdhc_etl.domain.enums import StatusCorrecao, StatusSof
 from smdhc_etl.domain.tipos import MEMBRO_DESCONHECIDO
 from smdhc_etl.errors import ErroIntegridadeInterna
 
@@ -84,7 +85,7 @@ class RepositorioConsultas(Protocol):
         ...
 
     def listar_cargas(self, *, ultimas: int = 200) -> list[dict[str, Any]]:
-        """Une ``controle_carga`` e ``vw_qualidade_carga`` para as ``ultimas`` cargas."""
+        """``controle_carga`` das ``ultimas`` cargas, com requisições e erros agregados só delas."""
         ...
 
     def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
@@ -328,11 +329,20 @@ class RepositorioConsultasPsycopg:
         }
 
     def listar_cargas(self, *, ultimas: int = 200) -> list[dict[str, Any]]:
-        """Une ``controle_carga`` e ``vw_qualidade_carga`` para as ``ultimas`` cargas."""
+        """``controle_carga`` das ``ultimas`` cargas, com requisições e erros agregados só delas.
+
+        Não usa ``vw_qualidade_carga``: essa view agrega ``etl_requisicao`` e
+        ``erro_registro_carga`` sobre todo o histórico de cargas antes de qualquer ``LIMIT``, o
+        que já causou ``QueryCanceled`` por ``statement_timeout`` com ``ultimas=250``. Aqui, uma
+        CTE escolhe primeiro as ``ultimas`` cargas (``ORDER BY id_carga DESC LIMIT``) e só então
+        agrega requisições e erros, cada um em sua própria CTE, para os ``id_carga`` resultantes;
+        cargas sem requisições ou sem erros continuam aparecendo, com as contagens em 0
+        (``COALESCE``), igual ao que ``vw_qualidade_carga`` já devolvia.
+        """
         if ultimas < 1:
             raise ErroIntegridadeInterna(f"ultimas deve ser >= 1 (recebido: {ultimas}).")
-        cc, vq = CONTROLE_CARGA, VIEW_QUALIDADE_CARGA
-        colunas = [
+        cc, req, err = CONTROLE_CARGA, ETL_REQUISICAO, ERRO_REGISTRO_CARGA
+        colunas_cc = [
             cc.c.id_carga,
             cc.c.codigo_execucao,
             cc.c.cod_origem_dado,
@@ -349,18 +359,60 @@ class RepositorioConsultasPsycopg:
             cc.c.qtd_linhas_atualizadas,
             cc.c.qtd_linhas_rejeitadas,
             cc.c.mensagem_erro,
-            vq.c.qtd_requisicoes_registrada,
-            vq.c.qtd_requisicoes_ok,
-            vq.c.qtd_requisicoes_erro,
-            vq.c.erros_pendentes,
+        ]
+        recentes = (
+            select(*colunas_cc).order_by(cc.c.id_carga.desc()).limit(ultimas).cte("cargas_recentes")
+        )
+        requisicoes = (
+            select(
+                req.c.id_carga,
+                func.count(req.c.id_requisicao).label("qtd_requisicoes_registrada"),
+                func.count(req.c.id_requisicao)
+                .filter(req.c.status_sof == StatusSof.OK.value)
+                .label("qtd_requisicoes_ok"),
+                func.count(req.c.id_requisicao)
+                .filter(req.c.status_sof.in_((StatusSof.ERRO_HTTP.value, StatusSof.ERRO_SOF.value)))
+                .label("qtd_requisicoes_erro"),
+            )
+            .select_from(req.join(recentes, req.c.id_carga == recentes.c.id_carga))
+            .group_by(req.c.id_carga)
+            .cte("requisicoes_das_recentes")
+        )
+        erros = (
+            select(
+                err.c.id_carga,
+                func.count(err.c.id_erro)
+                .filter(err.c.status_correcao == StatusCorrecao.PENDENTE.value)
+                .label("erros_pendentes"),
+            )
+            .select_from(err.join(recentes, err.c.id_carga == recentes.c.id_carga))
+            .group_by(err.c.id_carga)
+            .cte("erros_das_recentes")
+        )
+        colunas = [
+            *[recentes.c[coluna.name] for coluna in colunas_cc],
+            func.coalesce(requisicoes.c.qtd_requisicoes_registrada, 0).label(
+                "qtd_requisicoes_registrada"
+            ),
+            func.coalesce(requisicoes.c.qtd_requisicoes_ok, 0).label("qtd_requisicoes_ok"),
+            func.coalesce(requisicoes.c.qtd_requisicoes_erro, 0).label("qtd_requisicoes_erro"),
+            func.coalesce(erros.c.erros_pendentes, 0).label("erros_pendentes"),
         ]
         consulta = (
             select(*colunas)
-            .select_from(cc.outerjoin(vq, cc.c.id_carga == vq.c.id_carga))
-            .order_by(cc.c.id_carga.desc())
-            .limit(ultimas)
+            .select_from(
+                recentes.outerjoin(
+                    requisicoes, recentes.c.id_carga == requisicoes.c.id_carga
+                ).outerjoin(erros, recentes.c.id_carga == erros.c.id_carga)
+            )
+            .order_by(recentes.c.id_carga.desc())
         )
-        nomes = [col.name for col in colunas]
+        nomes = [coluna.name for coluna in colunas_cc] + [
+            "qtd_requisicoes_registrada",
+            "qtd_requisicoes_ok",
+            "qtd_requisicoes_erro",
+            "erros_pendentes",
+        ]
         return [dict(zip(nomes, linha, strict=True)) for linha in self._ler(consulta)]
 
     def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
