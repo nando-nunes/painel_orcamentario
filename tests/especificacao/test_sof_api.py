@@ -10,7 +10,7 @@ import pytest
 import respx
 
 from smdhc_etl.config import Configuracao
-from smdhc_etl.domain.catalogo import Endpoint
+from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import StatusSof
 from smdhc_etl.domain.modelos import PedidoExtracao
 from smdhc_etl.errors import ErroRequisicao
@@ -239,3 +239,80 @@ def test_sem_registros_produz_pagina_vazia_e_encerra() -> None:
 
     assert pagina.status_sof is StatusSof.SEM_REGISTROS
     assert pagina.registros == []
+
+
+@respx.mock
+def test_erro_requisicao_leva_url_sem_token_status_e_instantes() -> None:
+    respx.get(f"{_BASE_URL}/despesas").mock(
+        side_effect=[httpx.Response(404), httpx.Response(503), httpx.Response(503)]
+    )
+    with httpx.Client() as http:
+        cliente = ClienteSofApi(
+            _configuracao(sof_api_max_tentativas=2), http, dormir=lambda _: None
+        )
+        with pytest.raises(ErroRequisicao) as nao_recuperavel:
+            list(cliente.extrair(_pedido_despesas()))
+        with pytest.raises(ErroRequisicao) as persistente:
+            list(cliente.extrair(_pedido_despesas()))
+
+    for erro, status, recuperavel in (
+        (nao_recuperavel.value, 404, False),
+        (persistente.value, 503, True),
+    ):
+        assert erro.http_status == status
+        assert erro.recuperavel is recuperavel
+        assert erro.url_sem_credencial is not None
+        assert erro.url_sem_credencial.startswith(f"{_BASE_URL}/despesas?")
+        assert "numPagina=1" in erro.url_sem_credencial
+        assert _TOKEN_DE_TESTE not in erro.url_sem_credencial
+        assert erro.iniciado_em is not None
+        assert erro.finalizado_em is not None
+        assert erro.finalizado_em >= erro.iniciado_em
+
+
+@respx.mock
+def test_falha_de_rede_e_recuperavel_e_sem_http_status() -> None:
+    respx.get(f"{_BASE_URL}/despesas").mock(side_effect=httpx.ReadTimeout("lento"))
+    with httpx.Client() as http:
+        cliente = ClienteSofApi(
+            _configuracao(sof_api_max_tentativas=1), http, dormir=lambda _: None
+        )
+        with pytest.raises(ErroRequisicao) as exc_info:
+            list(cliente.extrair(_pedido_despesas()))
+    assert exc_info.value.http_status is None
+    assert exc_info.value.recuperavel is True
+    assert exc_info.value.url_sem_credencial is not None
+
+
+@respx.mock
+def test_http_408_e_repetido_como_falha_transitoria() -> None:
+    rota = respx.get(f"{_BASE_URL}/despesas").mock(
+        side_effect=[httpx.Response(408), httpx.Response(200, json=_resposta_sof(1, "ok"))]
+    )
+    with httpx.Client() as http:
+        (pagina,) = list(
+            ClienteSofApi(_configuracao(), http, dormir=lambda _: None).extrair(_pedido_despesas())
+        )
+    assert pagina.registros == [{"codDespesa": "ok"}]
+    assert rota.call_count == 2
+
+
+@respx.mock
+def test_pagina_inicial_retoma_a_paginacao_na_pagina_pedida() -> None:
+    rota = respx.get(f"{_BASE_URL}/despesas").mock(
+        side_effect=[
+            httpx.Response(200, json=_resposta_sof(3, "segunda")),
+            httpx.Response(200, json=_resposta_sof(3, "terceira")),
+        ]
+    )
+    pedido = _pedido_despesas().model_copy(update={"pagina_inicial": 2})
+    with httpx.Client() as http:
+        paginas = list(ClienteSofApi(_configuracao(), http, dormir=lambda _: None).extrair(pedido))
+    assert [pagina.num_pagina for pagina in paginas] == [2, 3]
+    assert [chamada.request.url.params["numPagina"] for chamada in rota.calls] == ["2", "3"]
+
+
+def test_compromissos_pagar_usa_a_rota_com_c_maiusculo_do_gateway() -> None:
+    espec = ESPECIFICACOES[Endpoint.COMPROMISSOS_PAGAR]
+    assert espec.caminho == "CompromissosPagar"
+    assert Endpoint.COMPROMISSOS_PAGAR.value == "compromissosPagar"

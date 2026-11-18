@@ -291,6 +291,7 @@ class Banco:
     requisicoes: list[RequisicaoFalsa] = field(default_factory=list)
     payloads: list[PayloadFalso] = field(default_factory=list)
     rejeitados: list[RejeitadosFalsos] = field(default_factory=list)
+    avisos: list[RejeitadosFalsos] = field(default_factory=list)
     unidades_abertas: int = 0
     commits: int = 0
     rollbacks: int = 0
@@ -355,6 +356,12 @@ class RepositorioCargaFalso:
     ) -> int:
         self._banco.rejeitados.append(RejeitadosFalsos(id_carga, id_requisicao, rejeitados))
         return len(rejeitados)
+
+    def inserir_avisos(
+        self, *, id_carga: int, id_requisicao: int, avisos: Sequence[RegistroRejeitado]
+    ) -> int:
+        self._banco.avisos.append(RejeitadosFalsos(id_carga, id_requisicao, avisos))
+        return len(avisos)
 
     def atualizar_status(
         self,
@@ -646,6 +653,46 @@ def test_registrar_rejeitados_grava_o_lote_e_devolve_a_quantidade() -> None:
 # --- GerenciadorAuditoria.finalizar ---------------------------------------------------------------
 
 
+def _aviso(chave: str) -> RegistroRejeitado:
+    return RegistroRejeitado(
+        tabela_destino="f_compromisso_pagar_snapshot",
+        chave_registro=chave,
+        dados_rejeitados={"dataVencimento": chave},
+        motivo_erro="dataVencimento anterior a dataEmissao: gravada como NULL.",
+        categoria_erro=CategoriaErro.AVISO_QUALIDADE,
+    )
+
+
+def test_registrar_avisos_grava_em_unidade_propria_sem_contar_rejeicao() -> None:
+    cenario = _cenario()
+    contexto = _abrir(cenario)
+    referencia = cenario.gerenciador.registrar_pagina(contexto, _pagina(StatusSof.OK))
+
+    gravados = cenario.gerenciador.registrar_avisos(
+        contexto, referencia, [_aviso("a"), _aviso("b")]
+    )
+    resumo = cenario.gerenciador.finalizar(contexto, linhas_inseridas=2)
+
+    assert gravados == 2
+    assert [len(item.rejeitados) for item in cenario.banco.avisos] == [2]
+    assert cenario.banco.rejeitados == []
+    assert resumo.status is StatusCarga.SUCESSO
+    assert resumo.contagens.qtd_linhas_rejeitadas == 0
+
+
+def test_registrar_avisos_vazio_nao_abre_unidade_e_recusa_categoria_errada() -> None:
+    cenario = _cenario()
+    contexto = _abrir(cenario)
+    referencia = cenario.gerenciador.registrar_pagina(contexto, _pagina(StatusSof.OK))
+    abertas = cenario.banco.unidades_abertas
+
+    assert cenario.gerenciador.registrar_avisos(contexto, referencia, []) == 0
+    assert cenario.banco.unidades_abertas == abertas
+    with pytest.raises(ErroIntegridadeInterna, match="AVISO_QUALIDADE"):
+        cenario.gerenciador.registrar_avisos(contexto, referencia, [_rejeitado("x")])
+    assert cenario.banco.avisos == []
+
+
 def test_finalizar_sucesso_grava_status_contagens_e_resumo() -> None:
     cenario = _cenario()
     contexto, resumo = _rodar(
@@ -730,6 +777,26 @@ def test_finalizar_parcial_com_linhas_rejeitadas_conta_as_rejeicoes() -> None:
     mensagem = cenario.banco.cargas[contexto.id_carga].mensagem_erro
     assert mensagem is not None
     assert "3" in mensagem
+
+
+def test_pagina_recuperada_substitui_o_erro_http_da_mesma_pagina() -> None:
+    """Repescagem: ``ERRO_HTTP`` seguido de ``OK`` na mesma página conta uma requisição OK."""
+    _, resumo = _rodar(_cenario(), [_pagina(StatusSof.ERRO_HTTP), _pagina(StatusSof.OK)])
+    assert resumo.status is StatusCarga.SUCESSO
+    assert resumo.contagens.qtd_requisicoes == 1
+
+
+def test_pagina_que_volta_a_falhar_na_repescagem_continua_um_erro() -> None:
+    _, resumo = _rodar(
+        _cenario(),
+        [
+            _pagina(StatusSof.ERRO_HTTP),
+            _pagina(StatusSof.ERRO_HTTP),
+            _pagina(StatusSof.OK, num_pagina=2),
+        ],
+    )
+    assert resumo.status is StatusCarga.PARCIAL
+    assert resumo.contagens.qtd_requisicoes == 2
 
 
 def test_finalizar_erro_sem_pagina_bem_sucedida() -> None:

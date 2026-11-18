@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -46,6 +46,7 @@ from smdhc_etl.services.leitura import (
     ServicoLeituraPadrao,
     descrever_views_catalogo,
 )
+from smdhc_etl.services.painel_cargas import ServicoPainelCargasPadrao
 
 
 @dataclass
@@ -381,3 +382,154 @@ def test_filtros_invalidos_e_limite_acima_de_1000_retornam_422_problem_json(
         assert corpo["status"] == 422
         assert corpo["instance"] == "/v1/dotacao_atual"
         assert corpo.get("erros")
+
+
+@dataclass
+class _ConsultasPainelFalsas:
+    cargas: list[dict[str, Any]] = field(default_factory=list)
+    tabelas: list[dict[str, Any]] = field(default_factory=list)
+
+    def caminhos_natureza(self, ano: int, nivel: Any) -> list[tuple[str, ...]]:
+        _ = (ano, nivel)
+        return []
+
+    def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
+        _ = (ano, mes)
+        return []
+
+    def contratos_do_exercicio(self, ano: int) -> list[tuple[int, str, int]]:
+        _ = ano
+        return []
+
+    def credores_inferidos(self) -> list[str]:
+        return []
+
+    def consultar_status(self, *, id_carga: int | None, ultimas: int) -> list[dict[str, Any]]:
+        _ = (id_carga, ultimas)
+        return []
+
+    def verificar_banco(self, *, usuario_leitura: str) -> dict[str, Any]:
+        _ = usuario_leitura
+        return {"ok": True}
+
+    def listar_cargas(self, *, ultimas: int = 200) -> list[dict[str, Any]]:
+        return self.cargas[:ultimas]
+
+    def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
+        carga = next((c for c in self.cargas if c["id_carga"] == id_carga), None)
+        return {
+            "carga": carga,
+            "requisicoes": (
+                self.listar_requisicoes(id_carga=id_carga, limite=limite_itens) if carga else []
+            ),
+            "rejeitados": (
+                self.listar_erros(id_carga=id_carga, limite=limite_itens) if carga else []
+            ),
+        }
+
+    def listar_requisicoes(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        _ = limite
+        id_ref = id_carga if id_carga is not None else 1
+        return [{"id_requisicao": 10, "id_carga": id_ref, "cod_endpoint": "empresas"}]
+
+    def listar_erros(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        _ = limite
+        id_ref = id_carga if id_carga is not None else 1
+        return [
+            {
+                "id_erro": 99,
+                "id_carga": id_ref,
+                "tabela_destino": "d_empresa",
+                "categoria_erro": "VALIDACAO_SCHEMA",
+                "motivo_erro": "erro sintético",
+                "dados_rejeitados": {"codEmpresa": "X"},
+            }
+        ]
+
+    def contar_tabelas_dw(self) -> list[dict[str, Any]]:
+        return self.tabelas
+
+
+def test_painel_grafico_html_resumo_e_detalhe_de_carga() -> None:
+    inicio = datetime(2026, 3, 1, 12, 0, 0, tzinfo=UTC)
+    fim = datetime(2026, 3, 1, 12, 0, 5, tzinfo=UTC)
+    consultas = _ConsultasPainelFalsas(
+        cargas=[
+            {
+                "id_carga": 1,
+                "codigo_execucao": "SOF_API:empresas:2026-03:abcd1234",
+                "cod_origem_dado": "SOF_API",
+                "iniciado_em": inicio,
+                "finalizado_em": fim,
+                "status": "SUCESSO",
+                "tipo_carga": "SNAPSHOT",
+                "parametros": {"endpoint": "empresas"},
+                "qtd_requisicoes": 1,
+                "qtd_linhas_lidas": 10,
+                "qtd_linhas_inseridas": 0,
+                "qtd_linhas_atualizadas": 10,
+                "qtd_linhas_rejeitadas": 0,
+                "mensagem_erro": None,
+                "qtd_requisicoes_registrada": 1,
+                "qtd_requisicoes_ok": 1,
+                "qtd_requisicoes_erro": 0,
+                "erros_pendentes": 0,
+            }
+        ],
+        tabelas=[{"tabela": "d_empresa", "tipo": "DIMENSAO", "total": 10}],
+    )
+    ctx = _criar_contexto_falso()
+    ctx.servico_painel = ServicoPainelCargasPadrao(consultas)
+
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp_raiz = client.get("/", follow_redirects=False)
+        assert resp_raiz.status_code == 307
+        assert resp_raiz.headers["location"] == "/painel"
+
+        resp_html = client.get("/painel")
+        assert resp_html.status_code == 200
+        assert "text/html" in resp_html.headers["content-type"]
+        assert "Painel de Cargas e Auditoria ETL" in resp_html.text
+
+        resp_resumo = client.get("/painel/api/resumo?ultimas=50")
+        assert resp_resumo.status_code == 200
+        resumo = resp_resumo.json()
+        assert resumo["kpis"]["total_cargas"] == 1
+        assert resumo["kpis"]["endpoints_em_escopo"] == 28
+        assert resumo["kpis"]["endpoints_executados"] == 1
+        assert resumo["cargas"][0]["endpoint"] == "empresas"
+        assert resumo["cargas"][0]["competencia"] == "2026-03"
+        assert resumo["cargas"][0]["duracao_segundos"] == 5.0
+        assert len(resumo["cobertura_endpoints"]) == 28
+        assert resumo["tabelas_dw"] == [{"tabela": "d_empresa", "tipo": "DIMENSAO", "total": 10}]
+
+        resp_detalhe = client.get("/painel/api/cargas/1")
+        assert resp_detalhe.status_code == 200
+        detalhe = resp_detalhe.json()
+        assert detalhe["carga"]["id_carga"] == 1
+        assert len(detalhe["requisicoes"]) == 1
+        assert len(detalhe["rejeitados"]) == 1
+
+        resp_404 = client.get("/painel/api/cargas/999")
+        assert resp_404.status_code == 404
+
+        for tipo in ("cargas", "requisicoes", "erros"):
+            resp_json = client.get(f"/painel/api/exportar/{tipo}?formato=json&id_carga=1")
+            assert resp_json.status_code == 200
+            assert "application/json" in resp_json.headers["content-type"]
+            assert f'filename="smdhc_{tipo}_carga_1.json"' in resp_json.headers.get(
+                "content-disposition", ""
+            )
+            assert len(resp_json.json()) == 1
+
+            resp_csv = client.get(f"/painel/api/exportar/{tipo}?formato=csv&id_carga=1")
+            assert resp_csv.status_code == 200
+            assert "text/csv" in resp_csv.headers["content-type"]
+            assert f'filename="smdhc_{tipo}_carga_1.csv"' in resp_csv.headers.get(
+                "content-disposition", ""
+            )
+            assert "id_carga" in resp_csv.text

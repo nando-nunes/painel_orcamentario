@@ -124,7 +124,7 @@ from typing import Protocol
 
 from smdhc_etl.db.uow import UnidadeDeTrabalho
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
-from smdhc_etl.domain.enums import OrigemDado, StatusCarga, StatusSof, TipoCarga
+from smdhc_etl.domain.enums import CategoriaErro, OrigemDado, StatusCarga, StatusSof, TipoCarga
 from smdhc_etl.domain.modelos import (
     ContagensCarga,
     ContextoCarga,
@@ -321,6 +321,15 @@ class RegistradorCarga(Protocol):
         """Grava os registros rejeitados de uma página em ``erro_registro_carga``."""
         ...
 
+    def registrar_avisos(
+        self,
+        contexto: ContextoCarga,
+        referencia: ReferenciaRequisicao,
+        avisos: Sequence[RegistroRejeitado],
+    ) -> int:
+        """Grava os avisos de qualidade de uma página, sem contá-los como rejeições."""
+        ...
+
     def finalizar(
         self,
         contexto: ContextoCarga,
@@ -346,6 +355,7 @@ class _AcumuladoCarga:
 
     contexto: ContextoCarga
     paginas_por_status: dict[StatusSof, int]
+    status_por_pagina: dict[tuple[str, int], StatusSof] | None = None
     qtd_requisicoes: int = 0
     qtd_linhas_lidas: int = 0
     qtd_linhas_rejeitadas: int = 0
@@ -545,7 +555,19 @@ class GerenciadorAuditoria:
                     hash_payload=h_payload,
                 )
 
-        acumulado.qtd_requisicoes += 1
+        if acumulado.status_por_pagina is None:
+            acumulado.status_por_pagina = {}
+        chave_pagina = (str(h_parametros), pagina.num_pagina)
+        status_anterior = acumulado.status_por_pagina.get(chave_pagina)
+        if status_anterior is StatusSof.ERRO_HTTP:
+            restantes = acumulado.paginas_por_status.get(StatusSof.ERRO_HTTP, 1) - 1
+            if restantes > 0:
+                acumulado.paginas_por_status[StatusSof.ERRO_HTTP] = restantes
+            else:
+                acumulado.paginas_por_status.pop(StatusSof.ERRO_HTTP, None)
+        else:
+            acumulado.qtd_requisicoes += 1
+        acumulado.status_por_pagina[chave_pagina] = pagina.status_sof
         acumulado.qtd_linhas_lidas += len(pagina.registros)
         acumulado.paginas_por_status[pagina.status_sof] = (
             acumulado.paginas_por_status.get(pagina.status_sof, 0) + 1
@@ -601,6 +623,47 @@ class GerenciadorAuditoria:
 
         acumulado.qtd_linhas_rejeitadas += gravados
         return gravados
+
+    def registrar_avisos(
+        self,
+        contexto: ContextoCarga,
+        referencia: ReferenciaRequisicao,
+        avisos: Sequence[RegistroRejeitado],
+    ) -> int:
+        """Grava os avisos de qualidade de uma página numa unidade própria, com commit.
+
+        Os avisos (``AVISO_QUALIDADE``) descrevem registros **aceitos** com um campo suspeito
+        descartado. Vão para ``erro_registro_carga`` com ``status_correcao = 'IGNORADO'`` e **não**
+        entram em ``qtd_linhas_rejeitadas``: não mudam o status da carga nem ``erros_pendentes``.
+
+        Returns:
+            Quantas linhas foram gravadas (``len(avisos)``).
+
+        Raises:
+            ErroIntegridadeInterna: como em ``registrar_rejeitados``, ou se algum item não é
+                ``AVISO_QUALIDADE``.
+            ErroCarga: se o banco recusa alguma linha.
+        """
+        self._obter_acumulado(contexto)
+        if not isinstance(referencia, ReferenciaRequisicao):
+            raise ErroIntegridadeInterna(
+                "referencia deve ser uma instância de ReferenciaRequisicao."
+            )
+        if referencia.id_carga != contexto.id_carga:
+            raise ErroIntegridadeInterna(
+                f"A referência pertence à carga {referencia.id_carga}, "
+                f"mas o contexto é da carga {contexto.id_carga}."
+            )
+        if any(item.categoria_erro is not CategoriaErro.AVISO_QUALIDADE for item in avisos):
+            raise ErroIntegridadeInterna("registrar_avisos só aceita AVISO_QUALIDADE.")
+        if not avisos:
+            return 0
+        with self._fabrica_uow() as uow:
+            return uow.carga.inserir_avisos(
+                id_carga=contexto.id_carga,
+                id_requisicao=referencia.id_requisicao,
+                avisos=avisos,
+            )
 
     def finalizar(
         self,

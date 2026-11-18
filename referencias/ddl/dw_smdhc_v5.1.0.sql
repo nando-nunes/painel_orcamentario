@@ -159,7 +159,7 @@ VALUES
     ('unidades', 'SOF_API', 'https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4',
      'unidades', 'lstUnidades', NULL, '["codOrgao","anoExercicio"]', '[]', TRUE),
     ('compromissosPagar', 'SOF_API', 'https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4',
-     'compromissosPagar', 'lstCompromisso', NULL, '["anoEmpenho"]', '[]', TRUE);
+     'CompromissosPagar', 'lstCompromisso', NULL, '["anoEmpenho"]', '[]', TRUE);
 
 CREATE TABLE dw_smdhc.controle_carga (
                                          id_carga BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -225,7 +225,7 @@ def test_endpoint_compromissos_pagar(catalogo: Catalogo) -> None:
         "cod_endpoint": "compromissosPagar",
         "cod_origem_dado": "SOF_API",
         "base_url": "https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4",
-        "caminho": "compromissosPagar",
+        "caminho": "CompromissosPagar",
         "nome_lista_retorno": "lstCompromisso",
         "nome_lista_alternativo": None,
         "parametros_obrigatorios": '["anoEmpenho"]',

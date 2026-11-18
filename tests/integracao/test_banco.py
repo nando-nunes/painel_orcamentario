@@ -485,6 +485,57 @@ def test_ajuste_2_f_liquidacao_sk_empenho_e_trigger_validar_ano_referencias(
 
 
 @pytest.mark.integracao
+def test_aviso_de_qualidade_fica_ignorado_e_fora_dos_erros_pendentes(
+    conexao_etl: Connection[Any],
+) -> None:
+    repo = RepositorioCargaPsycopg(conexao_etl)
+    id_carga = _abrir_carga(conexao_etl, OrigemDado.PAINEL, "aviso")
+    parametros = {"anoReferencia": "2099", "mesReferencia": "4"}
+    pagina = _pagina(Endpoint.PAINEL_DOTACOES, parametros)
+    id_requisicao = repo.inserir_requisicao(
+        id_carga=id_carga, pagina=pagina, hash_parametros=hash_parametros(parametros)
+    )
+
+    def registro(categoria: CategoriaErro) -> RegistroRejeitado:
+        return RegistroRejeitado(
+            tabela_destino="f_dotacao_sof_snapshot",
+            chave_registro=categoria.value,
+            dados_rejeitados={"dataVencimento": "01/01/2099"},
+            motivo_erro="teste",
+            categoria_erro=categoria,
+        )
+
+    assert (
+        repo.inserir_avisos(
+            id_carga=id_carga,
+            id_requisicao=id_requisicao,
+            avisos=[registro(CategoriaErro.AVISO_QUALIDADE)],
+        )
+        == 1
+    )
+    assert (
+        repo.inserir_rejeitados(
+            id_carga=id_carga,
+            id_requisicao=id_requisicao,
+            rejeitados=[registro(CategoriaErro.REGRA_NEGOCIO)],
+        )
+        == 1
+    )
+    with conexao_etl.cursor() as cur:
+        cur.execute(
+            "SELECT categoria_erro, status_correcao FROM dw_smdhc.erro_registro_carga "
+            "WHERE id_carga = %s ORDER BY id_erro",
+            (id_carga,),
+        )
+        assert cur.fetchall() == [("AVISO_QUALIDADE", "IGNORADO"), ("REGRA_NEGOCIO", "PENDENTE")]
+        cur.execute(
+            "SELECT erros_pendentes FROM dw_smdhc.vw_qualidade_carga WHERE id_carga = %s",
+            (id_carga,),
+        )
+        assert cur.fetchone() == (1,)
+
+
+@pytest.mark.integracao
 def test_ciclo_completo_de_uma_carga(conexao_etl: Connection[Any]) -> None:
     repo = RepositorioCargaPsycopg(conexao_etl)
     id_carga = _abrir_carga(conexao_etl, OrigemDado.PAINEL, "ciclo")

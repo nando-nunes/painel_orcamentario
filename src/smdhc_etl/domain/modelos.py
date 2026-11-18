@@ -123,6 +123,9 @@ class PedidoExtracao(BaseModel):
     - ``parametros``: sempre texto; sem ``numPagina`` (a paginação é do extrator), sem chave que
       sugira credencial e sem valor vazio ou ``null``.
     - ``arquivo``: caminho do CSV nas fontes de método ``FILE``; proibido no método ``GET``.
+    - ``pagina_inicial``: primeira página a pedir (1 por padrão). A repescagem da carga usa um
+      valor maior para retomar um pedido paginado na página que falhou, sem repetir as páginas
+      já gravadas. No método ``FILE`` vale sempre 1.
     """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
@@ -131,6 +134,7 @@ class PedidoExtracao(BaseModel):
     parametros: dict[str, str]
     finalidade: FinalidadeRequisicao = FinalidadeRequisicao.PUBLICACAO
     arquivo: Path | None = None
+    pagina_inicial: int = Field(default=1, ge=1, le=2**31 - 1)
 
     @field_validator("parametros")
     @classmethod
@@ -151,6 +155,8 @@ class PedidoExtracao(BaseModel):
             raise ValueError(f"o endpoint {self.endpoint.value} é de arquivo e exige 'arquivo'")
         if metodo is MetodoRequisicao.GET and self.arquivo is not None:
             raise ValueError(f"o endpoint {self.endpoint.value} é da API e não aceita 'arquivo'")
+        if metodo is MetodoRequisicao.FILE and self.pagina_inicial != 1:
+            raise ValueError(f"o endpoint {self.endpoint.value} é de arquivo: pagina_inicial é 1")
         return self
 
 

@@ -16,6 +16,7 @@ import pytest
 
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.dimensoes import DIMENSOES, ChaveNatural, Dimensao
+from smdhc_etl.domain.enums import CategoriaErro
 from smdhc_etl.domain.modelos import ContextoTransformacao
 from smdhc_etl.domain.tipos import Competencia, ValorJson
 from smdhc_etl.errors import ErroIntegridadeInterna
@@ -251,3 +252,100 @@ def test_compromissos_pagar_aceita_codigos_mistos_e_valores_com_ponto_decimal() 
     assert linha.val_documento == Decimal("1500.50")
     assert linha.val_cancelado == Decimal("10.25")
     assert linha.val_pago == Decimal("400.00")
+
+
+def _compromisso(**campos: ValorJson) -> dict[str, ValorJson]:
+    return {"anoEmpenho": 2026, "numeroEmpenho": 1234, "codigoEmpresa": 1, **campos}
+
+
+def _transformar_compromissos(registros: list[dict[str, ValorJson]]) -> Any:
+    contexto = ContextoTransformacao(
+        id_carga=1, endpoint=Endpoint.COMPROMISSOS_PAGAR, competencia=Competencia(ano=2026, mes=11)
+    )
+    return TRANSFORMADORES[Endpoint.COMPROMISSOS_PAGAR]().transformar(registros, contexto)
+
+
+@pytest.mark.parametrize(
+    ("bruto", "gravado"),
+    [
+        ("3ª Parcela ", "3ª Parcela"),
+        ("19/07/36100078-3", "19/07/36100078-3"),
+        ("22000052-0", "22000052-0"),
+        (567, "567"),
+    ],
+)
+def test_compromissos_pagar_aceita_numero_documento_textual_da_api(
+    bruto: ValorJson, gravado: str
+) -> None:
+    resultado = _transformar_compromissos([_compromisso(numeroDocumento=bruto)])
+    assert resultado.rejeitados == []
+    [linha] = resultado.linhas
+    assert linha.sk_compromisso.valores == (f"2026|01|1234|{gravado}||",)
+    membro = next(m for m in resultado.membros if m.chave == linha.sk_compromisso)
+    assert membro.atributos["numero_documento"] == gravado
+
+
+def test_compromissos_pagar_escapa_o_separador_na_chave_e_nlp_zero_vira_ausente() -> None:
+    resultado = _transformar_compromissos(
+        [
+            _compromisso(numeroDocumento="SEI nº #{154547350|1"),
+            _compromisso(numeroDocumento="A\\B"),
+            _compromisso(numeroDocumento="NF 10", anoNLP=0, nrNLP=0),
+        ]
+    )
+    assert resultado.rejeitados == []
+    assert [linha.sk_compromisso.valores for linha in resultado.linhas] == [
+        ("2026|01|1234|SEI nº #{154547350\\|1||",),
+        ("2026|01|1234|A\\\\B||",),
+        ("2026|01|1234|NF 10||",),
+    ]
+    membro = next(m for m in resultado.membros if m.chave == resultado.linhas[0].sk_compromisso)
+    assert membro.atributos["numero_documento"] == "SEI nº #{154547350|1"
+
+
+def test_compromissos_pagar_vencimento_anterior_a_emissao_grava_nulo_e_avisa() -> None:
+    suspeito = _compromisso(
+        numeroDocumento="1",
+        dataEmissao="10/11/2026 00:00:00",
+        dataVencimento="01/11/2026 00:00:00",
+        valorPago=250,
+    )
+    normal = _compromisso(
+        numeroDocumento="2",
+        dataEmissao="10/11/2026 00:00:00",
+        dataVencimento="20/11/2026 00:00:00",
+    )
+    resultado = _transformar_compromissos([suspeito, normal])
+
+    assert resultado.rejeitados == []
+    assert len(resultado.linhas) == 2
+    assert resultado.linhas[0].val_pago == Decimal("250.00")
+    por_documento = {
+        m.atributos["numero_documento"]: m
+        for m in resultado.membros
+        if m.chave.dimensao is Dimensao.COMPROMISSO_PAGAR
+    }
+    assert por_documento["1"].atributos["data_vencimento"] is None
+    assert por_documento["1"].atributos["data_emissao"] == "2026-11-10"
+    assert por_documento["2"].atributos["data_vencimento"] == "2026-11-20"
+    [aviso] = resultado.avisos
+    assert aviso.categoria_erro is CategoriaErro.AVISO_QUALIDADE
+    assert "chk_comp_vencimento" in aviso.motivo_erro
+    assert "NULL" in aviso.motivo_erro
+    assert aviso.dados_rejeitados["dataVencimento"] == "01/11/2026 00:00:00"
+    assert aviso.chave_registro is not None
+    assert "numeroDocumento=1" in aviso.chave_registro
+
+
+def test_compromissos_pagar_vencimento_igual_ou_posterior_nao_gera_aviso() -> None:
+    resultado = _transformar_compromissos(
+        [
+            _compromisso(
+                numeroDocumento="1",
+                dataEmissao="10/11/2026 00:00:00",
+                dataVencimento="10/11/2026 00:00:00",
+            )
+        ]
+    )
+    assert resultado.avisos == []
+    assert resultado.rejeitados == []

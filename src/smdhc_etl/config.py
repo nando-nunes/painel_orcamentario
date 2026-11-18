@@ -71,6 +71,11 @@ class Configuracao(BaseSettings):
     sof_api_max_tentativas: int = Field(default=3, ge=1)
     sof_api_requisicoes_por_segundo: float = Field(default=5, gt=0)
     sof_api_concorrencia: int = Field(default=4, ge=1)
+    # Repescagem: ao fim da carga, os pedidos que falharam por erro transitório (rede, timeout,
+    # HTTP 408, 429 ou 5xx) são repetidos a partir da página que falhou, em até N rodadas. Antes
+    # da rodada k, o pipeline espera k * espera_s segundos (a API-SOF tem quedas de minutos).
+    sof_api_rodadas_repescagem: int = Field(default=3, ge=0)
+    sof_api_espera_repescagem_s: float = Field(default=60, ge=0)
 
     # Escopo das cargas
     escopo_empresa: str = Field(default="01", pattern=_CODIGO_DOIS_DIGITOS)

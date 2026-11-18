@@ -19,6 +19,7 @@ import psycopg
 from psycopg import Connection
 from psycopg.types.json import Jsonb
 from sqlalchemy import func, insert, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from smdhc_etl.db.schema_dw import (
     CONTROLE_CARGA,
@@ -28,7 +29,7 @@ from smdhc_etl.db.schema_dw import (
 )
 from smdhc_etl.db.sql import compilar
 from smdhc_etl.domain.catalogo import ESPECIFICACOES
-from smdhc_etl.domain.enums import OrigemDado, StatusCarga, TipoCarga
+from smdhc_etl.domain.enums import OrigemDado, StatusCarga, StatusSof, TipoCarga
 from smdhc_etl.domain.modelos import ContagensCarga, PaginaBruta, RegistroRejeitado
 from smdhc_etl.domain.tipos import HashSha512, ValorJson
 from smdhc_etl.errors import ErroCarga, ErroIntegridadeInterna
@@ -98,6 +99,12 @@ class RepositorioCarga(Protocol):
         self, *, id_carga: int, id_requisicao: int, rejeitados: Sequence[RegistroRejeitado]
     ) -> int:
         """Grava os registros rejeitados em ``erro_registro_carga`` e devolve quantos gravou."""
+        ...
+
+    def inserir_avisos(
+        self, *, id_carga: int, id_requisicao: int, avisos: Sequence[RegistroRejeitado]
+    ) -> int:
+        """Grava avisos de qualidade em ``erro_registro_carga`` como ``IGNORADO``."""
         ...
 
     def atualizar_status(
@@ -231,7 +238,7 @@ class RepositorioCargaPsycopg:
         )
 
         stmt = (
-            insert(ETL_REQUISICAO)
+            pg_insert(ETL_REQUISICAO)
             .values(
                 id_carga=id_carga,
                 cod_endpoint=pagina.pedido.endpoint.value,
@@ -250,6 +257,20 @@ class RepositorioCargaPsycopg:
                 qtd_registros=len(pagina.registros),
                 iniciado_em=pagina.iniciado_em,
                 finalizado_em=pagina.finalizado_em,
+            )
+            .on_conflict_do_update(
+                constraint="uq_requisicao_pagina",
+                set_={
+                    "url_sem_credencial": pagina.url_sem_credencial,
+                    "qtd_paginas": pagina.qtd_paginas,
+                    "http_status": pagina.http_status,
+                    "status_sof": pagina.status_sof.value,
+                    "mensagem_sof": pagina.mensagem_sof,
+                    "qtd_registros": len(pagina.registros),
+                    "iniciado_em": pagina.iniciado_em,
+                    "finalizado_em": pagina.finalizado_em,
+                },
+                where=(ETL_REQUISICAO.c.status_sof == StatusSof.ERRO_HTTP.value),
             )
             .returning(ETL_REQUISICAO.c.id_requisicao)
         )
@@ -330,6 +351,31 @@ class RepositorioCargaPsycopg:
         Raises:
             ErroCarga: se o banco recusa alguma linha.
         """
+        return self._inserir_erros(id_carga, id_requisicao, rejeitados, status_correcao=None)
+
+    def inserir_avisos(
+        self, *, id_carga: int, id_requisicao: int, avisos: Sequence[RegistroRejeitado]
+    ) -> int:
+        """Insere avisos de qualidade em ``erro_registro_carga`` como ``IGNORADO``.
+
+        Não exigem ação (o registro foi carregado), então ficam fora de ``erros_pendentes``.
+
+        Returns:
+            Quantas linhas foram gravadas, igual a ``len(avisos)``.
+
+        Raises:
+            ErroCarga: se o banco recusa alguma linha.
+        """
+        return self._inserir_erros(id_carga, id_requisicao, avisos, status_correcao="IGNORADO")
+
+    def _inserir_erros(
+        self,
+        id_carga: int,
+        id_requisicao: int,
+        rejeitados: Sequence[RegistroRejeitado],
+        *,
+        status_correcao: str | None,
+    ) -> int:
         if not rejeitados:
             return 0
 
@@ -341,6 +387,7 @@ class RepositorioCargaPsycopg:
             dados_rejeitados=_jsonb_canonico({}),
             motivo_erro="",
             categoria_erro="",
+            **({} if status_correcao is None else {"status_correcao": ""}),
         )
         sql_txt, _ = compilar(stmt_modelo)
         lote_params = [
@@ -352,6 +399,7 @@ class RepositorioCargaPsycopg:
                 "dados_rejeitados": _jsonb_canonico(item.dados_rejeitados),
                 "motivo_erro": item.motivo_erro,
                 "categoria_erro": item.categoria_erro.value,
+                **({} if status_correcao is None else {"status_correcao": status_correcao}),
             }
             for item in rejeitados
         ]

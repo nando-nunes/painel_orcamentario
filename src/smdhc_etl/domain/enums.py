@@ -139,6 +139,10 @@ class CategoriaErro(StrEnum):
     - ``INTEGRIDADE_REFERENCIAL``: o registro referencia um membro que não existe.
     - ``REQUISICAO_SOF``: a requisição à API-SOF falhou ou a resposta é inutilizável.
     - ``REGRA_NEGOCIO``: o registro viola uma regra de negócio do projeto.
+    - ``AVISO_QUALIDADE``: **não é rejeição**. O registro foi carregado, mas um campo suspeito da
+      fonte foi descartado ou corrigido; a linha em ``erro_registro_carga`` documenta o motivo e
+      nasce com ``status_correcao = 'IGNORADO'`` (não conta em ``erros_pendentes`` nem em
+      ``qtd_linhas_rejeitadas``, e não torna a carga ``PARCIAL``).
 
     Origem: ``erro_registro_carga.categoria_erro`` (sem constraint).
     """
@@ -149,3 +153,4 @@ class CategoriaErro(StrEnum):
     INTEGRIDADE_REFERENCIAL = "INTEGRIDADE_REFERENCIAL"
     REQUISICAO_SOF = "REQUISICAO_SOF"
     REGRA_NEGOCIO = "REGRA_NEGOCIO"
+    AVISO_QUALIDADE = "AVISO_QUALIDADE"

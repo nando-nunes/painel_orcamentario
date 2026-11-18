@@ -12,13 +12,14 @@ from collections.abc import Callable, Mapping
 from types import MappingProxyType
 from typing import Any, Final, Protocol
 
-from sqlalchemy import ColumnElement, Select, func, select, text
+from sqlalchemy import ColumnElement, Select, func, literal, select, text, union_all
 from sqlalchemy.sql import Executable
 
 from smdhc_etl.db.pools import PoolConexoes
 from smdhc_etl.db.schema_api import SCHEMA_API, VIEWS_API
 from smdhc_etl.db.schema_dw import (
     CFG_ENDPOINT,
+    CONTROLE_CARGA,
     D_CATEGORIA_DESPESA,
     D_CONTRATO,
     D_CREDOR,
@@ -28,6 +29,8 @@ from smdhc_etl.db.schema_dw import (
     D_GRUPO_DESPESA,
     D_MODALIDADE,
     D_SUBELEMENTO,
+    ERRO_REGISTRO_CARGA,
+    ETL_REQUISICAO,
     F_EMPENHO_SNAPSHOT_MENSAL,
     SCHEMA_DW,
     TABELAS,
@@ -78,6 +81,30 @@ class RepositorioConsultas(Protocol):
 
     def verificar_banco(self, *, usuario_leitura: str) -> dict[str, Any]:
         """Confere endpoints, views, membros -1 e permissões; ``"ok"`` resume o resultado."""
+        ...
+
+    def listar_cargas(self, *, ultimas: int = 200) -> list[dict[str, Any]]:
+        """Une ``controle_carga`` e ``vw_qualidade_carga`` para as ``ultimas`` cargas."""
+        ...
+
+    def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
+        """Devolve a carga, suas requisições (``etl_requisicao``) e rejeições."""
+        ...
+
+    def listar_requisicoes(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        """Requisições de ``etl_requisicao`` (de ``id_carga`` ou as últimas; ``None``: todas)."""
+        ...
+
+    def listar_erros(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        """Rejeições de ``erro_registro_carga`` (de ``id_carga`` ou últimas; ``None``: todas)."""
+        ...
+
+    def contar_tabelas_dw(self) -> list[dict[str, Any]]:
+        """Devolve a contagem de registros das dimensões, fatos e pontes de ``dw_smdhc``."""
         ...
 
 
@@ -299,3 +326,194 @@ class RepositorioConsultasPsycopg:
             "leitura_bloqueada_em_dw_smdhc": None if leitura_dw is None else not leitura_dw,
             "ok": bool(etl_grava) and bool(existe) and bool(leitura_api) and not leitura_dw,
         }
+
+    def listar_cargas(self, *, ultimas: int = 200) -> list[dict[str, Any]]:
+        """Une ``controle_carga`` e ``vw_qualidade_carga`` para as ``ultimas`` cargas."""
+        if ultimas < 1:
+            raise ErroIntegridadeInterna(f"ultimas deve ser >= 1 (recebido: {ultimas}).")
+        cc, vq = CONTROLE_CARGA, VIEW_QUALIDADE_CARGA
+        colunas = [
+            cc.c.id_carga,
+            cc.c.codigo_execucao,
+            cc.c.cod_origem_dado,
+            cc.c.iniciado_em,
+            cc.c.finalizado_em,
+            cc.c.status,
+            cc.c.tipo_carga,
+            cc.c.janela_inicial,
+            cc.c.janela_final,
+            cc.c.parametros,
+            cc.c.qtd_requisicoes,
+            cc.c.qtd_linhas_lidas,
+            cc.c.qtd_linhas_inseridas,
+            cc.c.qtd_linhas_atualizadas,
+            cc.c.qtd_linhas_rejeitadas,
+            cc.c.mensagem_erro,
+            vq.c.qtd_requisicoes_registrada,
+            vq.c.qtd_requisicoes_ok,
+            vq.c.qtd_requisicoes_erro,
+            vq.c.erros_pendentes,
+        ]
+        consulta = (
+            select(*colunas)
+            .select_from(cc.outerjoin(vq, cc.c.id_carga == vq.c.id_carga))
+            .order_by(cc.c.id_carga.desc())
+            .limit(ultimas)
+        )
+        nomes = [col.name for col in colunas]
+        return [dict(zip(nomes, linha, strict=True)) for linha in self._ler(consulta)]
+
+    def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
+        """Devolve a carga, suas requisições (``etl_requisicao``) e rejeições."""
+        if id_carga < 1 or limite_itens < 1:
+            raise ErroIntegridadeInterna("id_carga e limite_itens devem ser >= 1.")
+        cc, vq = CONTROLE_CARGA, VIEW_QUALIDADE_CARGA
+        colunas_carga = [
+            cc.c.id_carga,
+            cc.c.codigo_execucao,
+            cc.c.cod_origem_dado,
+            cc.c.iniciado_em,
+            cc.c.finalizado_em,
+            cc.c.status,
+            cc.c.tipo_carga,
+            cc.c.janela_inicial,
+            cc.c.janela_final,
+            cc.c.parametros,
+            cc.c.qtd_requisicoes,
+            cc.c.qtd_linhas_lidas,
+            cc.c.qtd_linhas_inseridas,
+            cc.c.qtd_linhas_atualizadas,
+            cc.c.qtd_linhas_rejeitadas,
+            cc.c.mensagem_erro,
+            vq.c.qtd_requisicoes_registrada,
+            vq.c.qtd_requisicoes_ok,
+            vq.c.qtd_requisicoes_erro,
+            vq.c.erros_pendentes,
+        ]
+        consulta_carga = (
+            select(*colunas_carga)
+            .select_from(cc.outerjoin(vq, cc.c.id_carga == vq.c.id_carga))
+            .where(cc.c.id_carga == id_carga)
+        )
+        nomes_carga = [col.name for col in colunas_carga]
+        linhas_carga = [
+            dict(zip(nomes_carga, linha, strict=True)) for linha in self._ler(consulta_carga)
+        ]
+
+        return {
+            "carga": linhas_carga[0] if linhas_carga else None,
+            "requisicoes": self.listar_requisicoes(id_carga=id_carga, limite=limite_itens),
+            "rejeitados": self.listar_erros(id_carga=id_carga, limite=limite_itens),
+        }
+
+    def listar_requisicoes(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        """Lista requisições de ``etl_requisicao`` (de ``id_carga`` ou as últimas).
+
+        ``limite=None`` devolve todas (uso: exportar uma carga inteira).
+        """
+        if limite is not None and limite < 1:
+            raise ErroIntegridadeInterna("limite deve ser >= 1.")
+        req = ETL_REQUISICAO
+        colunas_req = [
+            req.c.id_requisicao,
+            req.c.id_carga,
+            req.c.cod_endpoint,
+            req.c.metodo,
+            req.c.finalidade,
+            req.c.url_sem_credencial,
+            req.c.parametros,
+            req.c.num_pagina,
+            req.c.ano_referencia,
+            req.c.mes_referencia,
+            req.c.qtd_paginas,
+            req.c.http_status,
+            req.c.status_sof,
+            req.c.mensagem_sof,
+            req.c.qtd_registros,
+            req.c.iniciado_em,
+            req.c.finalizado_em,
+        ]
+        consulta_req = select(*colunas_req)
+        if id_carga is not None:
+            consulta_req = consulta_req.where(req.c.id_carga == id_carga).order_by(
+                req.c.id_requisicao.asc()
+            )
+        else:
+            consulta_req = consulta_req.order_by(req.c.id_requisicao.desc())
+        if limite is not None:
+            consulta_req = consulta_req.limit(limite)
+        nomes_req = [col.name for col in colunas_req]
+        return [dict(zip(nomes_req, linha, strict=True)) for linha in self._ler(consulta_req)]
+
+    def listar_erros(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        """Lista rejeições de ``erro_registro_carga`` (de ``id_carga`` ou as últimas).
+
+        ``limite=None`` devolve todas (uso: exportar uma carga inteira).
+        """
+        if limite is not None and limite < 1:
+            raise ErroIntegridadeInterna("limite deve ser >= 1.")
+        err = ERRO_REGISTRO_CARGA
+        colunas_err = [
+            err.c.id_erro,
+            err.c.id_carga,
+            err.c.id_requisicao,
+            err.c.tabela_destino,
+            err.c.chave_registro,
+            err.c.dados_rejeitados,
+            err.c.motivo_erro,
+            err.c.categoria_erro,
+            err.c.criado_em,
+            err.c.status_correcao,
+        ]
+        consulta_err = select(*colunas_err)
+        if id_carga is not None:
+            consulta_err = consulta_err.where(err.c.id_carga == id_carga).order_by(
+                err.c.id_erro.asc()
+            )
+        else:
+            consulta_err = consulta_err.order_by(err.c.id_erro.desc())
+        if limite is not None:
+            consulta_err = consulta_err.limit(limite)
+        nomes_err = [col.name for col in colunas_err]
+        return [dict(zip(nomes_err, linha, strict=True)) for linha in self._ler(consulta_err)]
+
+    def contar_tabelas_dw(self) -> list[dict[str, Any]]:
+        """Devolve a contagem de registros das dimensões, fatos e pontes de ``dw_smdhc``."""
+        subconsultas: list[Select[Any]] = []
+        for espec in DIMENSOES.values():
+            tabela = TABELAS[espec.tabela]
+            subconsultas.append(
+                select(
+                    literal(espec.tabela).label("tabela"),
+                    literal("DIMENSAO").label("tipo"),
+                    func.count().label("total"),
+                )
+                .select_from(tabela)
+                .where(tabela.c[espec.coluna_sk] > 0)
+            )
+        for nome_tabela, tabela in TABELAS.items():
+            if nome_tabela.startswith("f_"):
+                subconsultas.append(
+                    select(
+                        literal(nome_tabela).label("tabela"),
+                        literal("FATO").label("tipo"),
+                        func.count().label("total"),
+                    ).select_from(tabela)
+                )
+            elif nome_tabela.startswith("b_"):
+                subconsultas.append(
+                    select(
+                        literal(nome_tabela).label("tabela"),
+                        literal("PONTE").label("tipo"),
+                        func.count().label("total"),
+                    ).select_from(tabela)
+                )
+        linhas = self._ler(union_all(*subconsultas))
+        return [
+            {"tabela": str(nome), "tipo": str(tipo), "total": int(total)}
+            for nome, tipo, total in linhas
+        ]

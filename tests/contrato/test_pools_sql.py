@@ -433,6 +433,15 @@ def test_repositorio_carga_executa_ciclo_completo_sobre_cursor() -> None:
         repositorio.inserir_rejeitados(id_carga=10, id_requisicao=20, rejeitados=[rejeitado]) == 1
     )
     cur.executemany.assert_called_once()
+    cur.executemany.reset_mock()
+    assert repositorio.inserir_avisos(id_carga=10, id_requisicao=20, avisos=[]) == 0
+    cur.executemany.assert_not_called()
+    aviso = rejeitado.model_copy(update={"categoria_erro": CategoriaErro.AVISO_QUALIDADE})
+    assert repositorio.inserir_avisos(id_carga=10, id_requisicao=20, avisos=[aviso]) == 1
+    sql_aviso, lote_aviso = cur.executemany.call_args.args
+    assert "status_correcao" in str(sql_aviso)
+    assert lote_aviso[0]["status_correcao"] == "IGNORADO"
+    assert lote_aviso[0]["categoria_erro"] == "AVISO_QUALIDADE"
 
     repositorio.atualizar_status(
         id_carga=10,

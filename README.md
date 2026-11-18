@@ -102,9 +102,11 @@ Todas as variáveis utilizam o prefixo `SMDHC_` e podem ser definidas no ambient
 | `SMDHC_SOF_API_BASE_URL` | `https://gateway.apilib.prefeitura.sp.gov.br/sf/sof/v4` | URL base da API-SOF v4. |
 | `SMDHC_SOF_API_TOKEN` | *(nenhum — `SecretStr`)* | Token `Bearer` da API-SOF v4 (enviado apenas no header `Authorization`). |
 | `SMDHC_SOF_API_TIMEOUT_S` | `30` | Timeout HTTP por requisição à API-SOF (em segundos). |
-| `SMDHC_SOF_API_MAX_TENTATIVAS` | `3` | Número máximo de tentativas em erros de rede, HTTP 429 ou 5xx. |
+| `SMDHC_SOF_API_MAX_TENTATIVAS` | `3` | Número máximo de tentativas por página em erros de rede, timeout, HTTP 408, 429 ou 5xx (espera exponencial de 1 s, 2 s, 4 s...). |
 | `SMDHC_SOF_API_REQUISICOES_POR_SEGUNDO` | `5` | Limite de taxa de requisições por segundo à API-SOF. |
 | `SMDHC_SOF_API_CONCORRENCIA` | `4` | Número máximo de requisições concorrentes à API-SOF. |
+| `SMDHC_SOF_API_RODADAS_REPESCAGEM` | `3` | Rodadas de repescagem ao fim da carga: os pedidos que ficaram `ERRO_HTTP` por falha transitória são repetidos a partir da página que falhou, e a página recuperada substitui a linha `ERRO_HTTP` em `etl_requisicao`. `0` desliga. HTTP 4xx (exceto 408 e 429) não é repetido. |
+| `SMDHC_SOF_API_ESPERA_REPESCAGEM_S` | `60` | Espera base, em segundos, antes de cada rodada de repescagem; a rodada *k* espera *k* × este valor. |
 | `SMDHC_ESCOPO_EMPRESA` | `01` | Código da empresa PMSP de 2 dígitos considerada nas cargas. |
 | `SMDHC_ESCOPO_ORGAOS` | `["08","34","78","90"]` | Lista JSON dos códigos de órgão de 2 dígitos no escopo das cargas. |
 | `SMDHC_PAINEL_DIRETORIO` | `.` | Diretório padrão onde ficam os arquivos CSV exportados do Painel (`gestao-orcamentaria-*.csv`). |

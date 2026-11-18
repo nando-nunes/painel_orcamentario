@@ -5,10 +5,17 @@ from typing import Annotated, cast
 from fastapi import Depends, Request
 
 from smdhc_etl.bootstrap import ContextoApi
+from smdhc_etl.errors import ErroConfiguracao
 from smdhc_etl.services.cadastro_contratos import Operador
 from smdhc_etl.services.leitura import ServicoLeitura
+from smdhc_etl.services.painel_cargas import ServicoPainelCargas
 
-__all__ = ["obter_contexto", "obter_operador", "obter_servico_leitura"]
+__all__ = [
+    "obter_contexto",
+    "obter_operador",
+    "obter_servico_leitura",
+    "obter_servico_painel",
+]
 
 
 def obter_contexto(request: Request) -> ContextoApi:
@@ -32,3 +39,13 @@ def obter_servico_leitura(
 ) -> ServicoLeitura:
     """Fornece o ``ServicoLeitura`` configurado no contexto da aplicação."""
     return contexto.servico_leitura
+
+
+def obter_servico_painel(
+    contexto: Annotated[ContextoApi, Depends(obter_contexto)],
+) -> ServicoPainelCargas:
+    """Fornece o ``ServicoPainelCargas`` configurado no contexto da aplicação."""
+    if contexto.servico_painel is None:
+        contexto.cfg.credenciais_escrita()
+        raise ErroConfiguracao("O serviço do painel de cargas não está configurado no contexto.")
+    return contexto.servico_painel

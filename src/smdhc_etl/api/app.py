@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from smdhc_etl import __version__
 from smdhc_etl.api.esquemas import ErroParametroConsulta, resposta_problema
-from smdhc_etl.api.rotas import saude, views
+from smdhc_etl.api.rotas import painel, saude, views
 from smdhc_etl.bootstrap import ContextoApi, criar_contexto_api
 from smdhc_etl.config import Configuracao
 from smdhc_etl.errors import ErroConfiguracao
@@ -118,6 +118,8 @@ def create_app(
             instance=str(request.url.path),
         )
 
+    app.include_router(painel.router_raiz)
     app.include_router(saude.router)
+    app.include_router(painel.router)
     app.include_router(views.router)
     return app

@@ -787,6 +787,7 @@ class _RegistradorFalso:
     def __init__(self) -> None:
         self.paginas: list[PaginaBruta] = []
         self.rejeitados: list[RegistroRejeitado] = []
+        self.avisos: list[RegistroRejeitado] = []
         self.finalizacoes: list[dict[str, Any]] = []
         self.contexto: ContextoCarga | None = None
 
@@ -813,6 +814,15 @@ class _RegistradorFalso:
     def registrar_pagina(
         self, contexto: ContextoCarga, pagina: PaginaBruta
     ) -> ReferenciaRequisicao:
+        # Como uq_requisicao_pagina no banco: a mesma página que estava ERRO_HTTP é substituída.
+        for indice, anterior in enumerate(self.paginas):
+            if (
+                anterior.status_sof is StatusSof.ERRO_HTTP
+                and anterior.pedido.parametros == pagina.pedido.parametros
+                and anterior.num_pagina == pagina.num_pagina
+            ):
+                self.paginas[indice] = pagina
+                return ReferenciaRequisicao(id_requisicao=indice + 1, id_carga=contexto.id_carga)
         self.paginas.append(pagina)
         return ReferenciaRequisicao(id_requisicao=len(self.paginas), id_carga=contexto.id_carga)
 
@@ -825,6 +835,16 @@ class _RegistradorFalso:
         _ = (contexto, referencia)
         self.rejeitados.extend(rejeitados)
         return len(rejeitados)
+
+    def registrar_avisos(
+        self,
+        contexto: ContextoCarga,
+        referencia: ReferenciaRequisicao,
+        avisos: Sequence[RegistroRejeitado],
+    ) -> int:
+        _ = (contexto, referencia)
+        self.avisos.extend(avisos)
+        return len(avisos)
 
     def finalizar(
         self,
@@ -955,6 +975,7 @@ def _pipeline_com_fakes(
     *,
     extratores: Mapping[OrigemDado, Extrator],
     planejador: PlanejadorRequisicoes | None = None,
+    **extras: Any,
 ) -> tuple[Pipeline, _RegistradorFalso, _UnidadeFalsa]:
     registrador = _RegistradorFalso()
     unidade = _UnidadeFalsa()
@@ -965,6 +986,7 @@ def _pipeline_com_fakes(
         planejador=planejador or PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08",)),
         cod_empresa_escopo="01",
         relogio=lambda: datetime(2026, 3, 31, 12, 0, tzinfo=UTC),
+        **extras,
     )
     return cast("Pipeline", pipeline), registrador, unidade
 
@@ -1063,6 +1085,224 @@ def test_falha_de_requisicao_vira_pagina_erro_http_e_a_carga_segue() -> None:
     [membro] = unidade.dimensoes.membros
     assert membro.atributos == {"desc_funcao": "DIREITOS DA CIDADANIA"}
     assert registrador.finalizacoes[-1]["atualizadas"] == 1
+
+
+# --- Repescagem dos pedidos com falha transitória ------------------------------------------------
+
+_INSTANTE_ERRO: Final = datetime(2026, 3, 31, 11, 59, tzinfo=UTC)
+_URL_ERRO: Final = "https://sof.exemplo.invalid/v4/funcoes?anoExercicio=2026&numPagina=1"
+
+
+def _erro(http_status: int | None, mensagem: str = "falha simulada") -> ErroRequisicao:
+    return ErroRequisicao(
+        mensagem,
+        url_sem_credencial=_URL_ERRO,
+        http_status=http_status,
+        iniciado_em=_INSTANTE_ERRO,
+        finalizado_em=_INSTANTE_ERRO + timedelta(seconds=30),
+    )
+
+
+class _ExtratorSequencial:
+    """Cada chamada a ``extrair`` consome a próxima sequência de páginas do pedido.
+
+    Uma sequência é a lista das páginas a partir de ``pedido.pagina_inicial``: cada item é a
+    lista de registros da página ou um ``ErroRequisicao``, levantado naquela página.
+    """
+
+    def __init__(
+        self, roteiro: Mapping[str, list[list[list[dict[str, ValorJson]] | ErroRequisicao]]]
+    ) -> None:
+        self._roteiro = {chave: list(sequencias) for chave, sequencias in roteiro.items()}
+        self.chamadas: list[tuple[str, int]] = []
+
+    def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
+        chave = str(sorted(pedido.parametros.items()))
+        self.chamadas.append((chave, pedido.pagina_inicial))
+        paginas = self._roteiro[chave].pop(0)
+        agora = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
+        for deslocamento, item in enumerate(paginas):
+            if isinstance(item, ErroRequisicao):
+                raise item
+            yield PaginaBruta(
+                pedido=pedido,
+                num_pagina=pedido.pagina_inicial + deslocamento,
+                metodo=MetodoRequisicao.GET,
+                url_sem_credencial="https://sof.exemplo.invalid/v4",
+                http_status=200,
+                status_sof=StatusSof.OK,
+                mensagem_sof=None,
+                qtd_paginas=9,
+                payload={"itens": list(item)},
+                registros=item,
+                iniciado_em=agora,
+                finalizado_em=agora,
+            )
+
+
+def _pedidos_funcoes(planejador: MagicMock, *codigos: str) -> list[PedidoExtracao]:
+    pedidos = [
+        PedidoExtracao(
+            endpoint=Endpoint.FUNCOES, parametros={"anoExercicio": "2026", "codFuncao": codigo}
+        )
+        for codigo in codigos
+    ]
+    planejador.planejar.return_value = pedidos
+    return pedidos
+
+
+def _funcao(codigo: str) -> list[dict[str, ValorJson]]:
+    return [{"codFuncao": codigo, "txtDescricaoFuncao": f"FUNCAO {codigo}"}]
+
+
+def test_pagina_erro_http_guarda_url_status_e_instantes_do_erro() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    [pedido] = _pedidos_funcoes(planejador, "14")
+    extrator = _ExtratorSequencial({str(sorted(pedido.parametros.items())): [[_erro(404)]]})
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineCatalogos, extratores={OrigemDado.SOF_API: extrator}, planejador=planejador
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.ERRO
+    [pagina] = registrador.paginas
+    assert (pagina.status_sof, pagina.http_status, pagina.url_sem_credencial) == (
+        StatusSof.ERRO_HTTP,
+        404,
+        _URL_ERRO,
+    )
+    assert (pagina.iniciado_em, pagina.finalizado_em) == (
+        _INSTANTE_ERRO,
+        _INSTANTE_ERRO + timedelta(seconds=30),
+    )
+
+
+def test_repescagem_recupera_falha_transitoria_e_a_carga_fica_sucesso() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    pedido_a, pedido_b = _pedidos_funcoes(planejador, "08", "14")
+    chave_a = str(sorted(pedido_a.parametros.items()))
+    chave_b = str(sorted(pedido_b.parametros.items()))
+    extrator = _ExtratorSequencial(
+        {
+            chave_a: [[_erro(500)], [_erro(None, "timeout")], [_funcao("08")]],
+            chave_b: [[_funcao("14")]],
+        }
+    )
+    esperas: list[float] = []
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        rodadas_repescagem=3,
+        espera_repescagem_s=60.0,
+        dormir=esperas.append,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.SUCESSO
+    assert esperas == [60.0, 120.0]
+    assert extrator.chamadas == [(chave_a, 1), (chave_b, 1), (chave_a, 1), (chave_a, 1)]
+    assert [p.status_sof for p in registrador.paginas] == [StatusSof.OK, StatusSof.OK]
+    assert len(unidade.dimensoes.membros) == 2
+
+
+def test_repescagem_nao_repete_http_4xx_nem_passa_do_limite_de_rodadas() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    pedido_404, pedido_503 = _pedidos_funcoes(planejador, "08", "14")
+    chave_404 = str(sorted(pedido_404.parametros.items()))
+    chave_503 = str(sorted(pedido_503.parametros.items()))
+    extrator = _ExtratorSequencial(
+        {chave_404: [[_erro(404)]], chave_503: [[_erro(503)], [_erro(503)], [_erro(503)]]}
+    )
+    esperas: list[float] = []
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        rodadas_repescagem=2,
+        espera_repescagem_s=5.0,
+        dormir=esperas.append,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.ERRO
+    assert esperas == [5.0, 10.0]
+    assert [chave for chave, _ in extrator.chamadas].count(chave_404) == 1
+    assert [chave for chave, _ in extrator.chamadas].count(chave_503) == 3
+    assert [(p.status_sof, p.http_status) for p in registrador.paginas] == [
+        (StatusSof.ERRO_HTTP, 404),
+        (StatusSof.ERRO_HTTP, 503),
+    ]
+
+
+def test_repescagem_retoma_o_pedido_paginado_na_pagina_que_falhou() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    [pedido] = _pedidos_funcoes(planejador, "08")
+    chave = str(sorted(pedido.parametros.items()))
+    extrator = _ExtratorSequencial(
+        {chave: [[_funcao("08"), _erro(502)], [_funcao("08"), _funcao("08")]]}
+    )
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        rodadas_repescagem=1,
+        dormir=lambda _: None,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.SUCESSO
+    assert extrator.chamadas == [(chave, 1), (chave, 2)]
+    assert [(p.num_pagina, p.status_sof) for p in registrador.paginas] == [
+        (1, StatusSof.OK),
+        (2, StatusSof.OK),
+        (3, StatusSof.OK),
+    ]
+
+
+def test_repescagem_recusa_rodadas_ou_espera_negativas() -> None:
+    with pytest.raises(ErroIntegridadeInterna):
+        _pipeline_com_fakes(PipelineCatalogos, extratores={}, rodadas_repescagem=-1)
+    with pytest.raises(ErroIntegridadeInterna):
+        _pipeline_com_fakes(PipelineCatalogos, extratores={}, espera_repescagem_s=-1.0)
+
+
+def test_aviso_de_qualidade_e_registrado_sem_tornar_a_carga_parcial() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    pedido = PedidoExtracao(endpoint=Endpoint.COMPROMISSOS_PAGAR, parametros={"anoEmpenho": "2026"})
+    planejador.planejar.return_value = [pedido]
+    extrator = _ExtratorFalso(
+        {
+            str(sorted(pedido.parametros.items())): [
+                {
+                    "anoEmpenho": 2026,
+                    "numeroEmpenho": 10,
+                    "codigoEmpresa": 1,
+                    "numeroDocumento": "NF 1",
+                    "dataEmissao": "10/11/2026 00:00:00",
+                    "dataVencimento": "01/11/2026 00:00:00",
+                    "valorPago": 100,
+                }
+            ]
+        }
+    )
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineCompromissos, extratores={OrigemDado.SOF_API: extrator}, planejador=planejador
+    )
+    resumo = pipeline.executar(
+        PedidoCarga(endpoint=Endpoint.COMPROMISSOS_PAGAR, competencia=_COMPETENCIA)
+    )
+
+    assert resumo.status is StatusCarga.SUCESSO
+    assert registrador.rejeitados == []
+    [aviso] = registrador.avisos
+    assert aviso.categoria_erro is CategoriaErro.AVISO_QUALIDADE
+    [(tabela, linhas)] = unidade.fatos.inseridas
+    assert (tabela, len(linhas)) == ("f_compromisso_pagar_snapshot", 1)
+    compromisso = next(
+        m for m in unidade.dimensoes.membros if m.chave.dimensao is Dimensao.COMPROMISSO_PAGAR
+    )
+    assert compromisso.atributos["data_vencimento"] is None
 
 
 def test_erro_do_pacote_encerra_a_carga_como_erro_e_devolve_o_resumo() -> None:

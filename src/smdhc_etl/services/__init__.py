@@ -16,6 +16,10 @@ from smdhc_etl.services.leitura import (
     ServicoLeituraPadrao,
     descrever_views_catalogo,
 )
+from smdhc_etl.services.painel_cargas import (
+    ServicoPainelCargas,
+    ServicoPainelCargasPadrao,
+)
 
 __all__ = [
     "VIEWS_POR_RECURSO",
@@ -29,5 +33,7 @@ __all__ = [
     "ServicoCadastroContratosPadrao",
     "ServicoLeitura",
     "ServicoLeituraPadrao",
+    "ServicoPainelCargas",
+    "ServicoPainelCargasPadrao",
     "descrever_views_catalogo",
 ]

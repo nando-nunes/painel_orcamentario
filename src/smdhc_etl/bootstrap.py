@@ -43,6 +43,7 @@ from smdhc_etl.services.cadastro_contratos import (
     ServicoCadastroContratosPadrao,
 )
 from smdhc_etl.services.leitura import ServicoLeitura, ServicoLeituraPadrao
+from smdhc_etl.services.painel_cargas import ServicoPainelCargas, ServicoPainelCargasPadrao
 
 __all__ = [
     "ContextoApi",
@@ -146,6 +147,8 @@ class ContextoApi:
     servico_leitura: ServicoLeitura
     operador_local: Operador
     pool_leitura: PoolGerenciavel | None = None
+    servico_painel: ServicoPainelCargas | None = None
+    _pool_tardio_painel: _PoolTardio | None = None
 
     def abrir(self) -> None:
         """Abre o pool de leitura sem bloquear a subida da aplicação (``wait=False``)."""
@@ -154,6 +157,8 @@ class ContextoApi:
 
     def fechar(self) -> None:
         """Fecha o pool de leitura no encerramento da aplicação."""
+        if self._pool_tardio_painel is not None and self._pool_tardio_painel.pool is not None:
+            self._pool_tardio_painel.pool.close()
         if self.pool_leitura is not None:
             self.pool_leitura.close()
 
@@ -256,7 +261,11 @@ class ContextoEtl:
         return self._exigir_consultas().verificar_banco(usuario_leitura=self.cfg.usuario_leitura())
 
     def fechar(self) -> None:
-        """Fecha os pools de conexão criados no contexto."""
+        """Fecha o cliente HTTP da API-SOF e os pools de conexão criados no contexto."""
+        for extrator in self.extratores.values():
+            fechar_extrator = getattr(extrator, "fechar", None)
+            if callable(fechar_extrator):
+                fechar_extrator()
         pool_tardio = self._pool_tardio.pool if self._pool_tardio is not None else None
         if pool_tardio is not None and pool_tardio is not self.pool_escrita:
             pool_tardio.close()
@@ -283,12 +292,18 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
     else:
         repositorio = _RepositorioLeituraTardio(config)
     servico_leitura = ServicoLeituraPadrao(repositorio)
+    pool_tardio_painel = _PoolTardio(config, None)
+    servico_painel = ServicoPainelCargasPadrao(
+        RepositorioConsultasPsycopg(pool_tardio_painel.obter)
+    )
     operador = Operador(identificador=config.operador_local)
     return ContextoApi(
         cfg=config,
         servico_leitura=servico_leitura,
         operador_local=operador,
         pool_leitura=pool_leitura,
+        servico_painel=servico_painel,
+        _pool_tardio_painel=pool_tardio_painel,
     )
 
 
@@ -347,6 +362,8 @@ def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
                 cod_empresa_escopo=config.escopo_empresa,
                 fuso=config.fuso,
                 diretorio_painel=config.painel_diretorio,
+                rodadas_repescagem=config.sof_api_rodadas_repescagem,
+                espera_repescagem_s=config.sof_api_espera_repescagem_s,
             )
             instancias_por_classe[classe_pipeline] = instancia
         mapa_pipelines[endpoint] = instancia

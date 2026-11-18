@@ -3,7 +3,7 @@
 from collections.abc import Mapping, Sequence
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from smdhc_etl.domain.dimensoes import MembroDimensao
 from smdhc_etl.domain.modelos import ContextoTransformacao, RegistroRejeitado
@@ -11,13 +11,18 @@ from smdhc_etl.domain.tipos import ValorJson
 
 
 class ResultadoTransformacao[L](BaseModel):
-    """Membros, linhas de destino e registros recusados produzidos por uma transformação."""
+    """Membros, linhas de destino, registros recusados e avisos de uma transformação.
+
+    ``avisos`` são registros **aceitos** com um campo suspeito descartado (categoria
+    ``AVISO_QUALIDADE``); diferente de ``rejeitados``, eles não tornam a carga ``PARCIAL``.
+    """
 
     model_config = ConfigDict(strict=True, extra="forbid")
 
     membros: list[MembroDimensao]
     linhas: list[L]
     rejeitados: list[RegistroRejeitado]
+    avisos: list[RegistroRejeitado] = Field(default_factory=list)
 
 
 class Transformador[L](Protocol):

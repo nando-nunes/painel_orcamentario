@@ -28,6 +28,8 @@ from __future__ import annotations
 
 import calendar
 import contextlib
+import logging
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -68,6 +70,8 @@ from smdhc_etl.transformers.registro import TRANSFORMADORES
 from smdhc_etl.utils.hashes import hash_parametros
 
 __all__ = ["PedidoCarga", "Pipeline", "PipelineBase"]
+
+_log = logging.getLogger(__name__)
 
 _FUSO_PADRAO: Final = "America/Sao_Paulo"
 
@@ -219,6 +223,9 @@ class PipelineBase:
         fuso: str = _FUSO_PADRAO,
         diretorio_painel: Path = Path("."),
         relogio: Callable[[], datetime] = _agora_utc,
+        rodadas_repescagem: int = 0,
+        espera_repescagem_s: float = 0.0,
+        dormir: Callable[[float], None] = time.sleep,
     ) -> None:
         """Guarda as dependências, sem I/O.
 
@@ -239,7 +246,14 @@ class PipelineBase:
             diretorio_painel: diretório dos CSVs do PAINEL (``Configuracao.painel_diretorio``),
                 usado para achar o arquivo e a data de extração quando o caminho é relativo.
             relogio: instante atual com fuso; injetável para testes.
+            rodadas_repescagem: quantas vezes, ao fim da carga, repetir os pedidos que falharam
+                por erro transitório (``ErroRequisicao.recuperavel``); 0 desliga a repescagem.
+            espera_repescagem_s: espera base antes de cada rodada; a rodada ``k`` espera
+                ``k * espera_repescagem_s`` segundos.
+            dormir: função de espera; injetável para testes.
         """
+        if rodadas_repescagem < 0 or espera_repescagem_s < 0:
+            raise ErroIntegridadeInterna("A repescagem não aceita rodadas nem espera negativas.")
         self._registrador = registrador
         self._fabrica_uow = fabrica_uow
         self._extratores = extratores
@@ -248,6 +262,9 @@ class PipelineBase:
         self._fuso = fuso
         self._diretorio_painel = diretorio_painel
         self._relogio = relogio
+        self._rodadas_repescagem = rodadas_repescagem
+        self._espera_repescagem_s = espera_repescagem_s
+        self._dormir = dormir
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(endpoints={len(self.endpoints)})"
@@ -279,8 +296,9 @@ class PipelineBase:
         totais = _Totais()
         try:
             transformador: Transformador[Any] = TRANSFORMADORES[endpoint]()
+            pendentes: list[PedidoExtracao] = []
             for pedido_extracao in self._pedidos_extracao(pedido, competencia):
-                self._processar_pedido(
+                falha = self._processar_pedido(
                     contexto,
                     extrator,
                     transformador,
@@ -289,6 +307,11 @@ class PipelineBase:
                     data_extracao,
                     totais,
                 )
+                if falha is not None:
+                    pendentes.append(falha)
+            self._repescar(
+                pendentes, contexto, extrator, transformador, competencia, data_extracao, totais
+            )
         except ErroSmdhc as erro:
             return self._registrador.finalizar(
                 contexto,
@@ -389,12 +412,20 @@ class PipelineBase:
         competencia: Competencia | None,
         data_extracao: date,
         totais: _Totais,
-    ) -> None:
-        """Consome as páginas de um pedido; falha de requisição vira página ``ERRO_HTTP``."""
-        ultima_pagina = 0
+    ) -> PedidoExtracao | None:
+        """Consome as páginas de um pedido; falha de requisição vira página ``ERRO_HTTP``.
+
+        A página ``ERRO_HTTP`` leva a URL sem credencial, o HTTP status (``None`` em falha de
+        rede ou timeout) e os instantes que o extrator anexou ao ``ErroRequisicao``.
+
+        Returns:
+            ``None`` se o pedido terminou, ou o pedido a repetir na repescagem (retomando na
+            página que falhou) quando a falha é transitória (``ErroRequisicao.recuperavel``).
+        """
+        pagina_atual = pedido_extracao.pagina_inicial
         try:
             for pagina in extrator.extrair(pedido_extracao):
-                ultima_pagina = pagina.num_pagina
+                pagina_atual = pagina.num_pagina + 1
                 self._processar_pagina(
                     contexto, transformador, pagina, competencia, data_extracao, totais
                 )
@@ -402,22 +433,78 @@ class PipelineBase:
             if ESPECIFICACOES[pedido_extracao.endpoint].metodo is not MetodoRequisicao.GET:
                 raise
             agora = self._relogio()
+            iniciado_em = erro.iniciado_em or agora
             self._registrador.registrar_pagina(
                 contexto,
                 PaginaBruta(
                     pedido=pedido_extracao,
-                    num_pagina=ultima_pagina + 1,
+                    num_pagina=pagina_atual,
                     metodo=MetodoRequisicao.GET,
-                    url_sem_credencial=None,
-                    http_status=None,
+                    url_sem_credencial=erro.url_sem_credencial,
+                    http_status=erro.http_status,
                     status_sof=StatusSof.ERRO_HTTP,
                     mensagem_sof=str(erro),
                     qtd_paginas=None,
                     payload=None,
                     registros=[],
-                    iniciado_em=agora,
-                    finalizado_em=agora,
+                    iniciado_em=iniciado_em,
+                    finalizado_em=max(iniciado_em, erro.finalizado_em or agora),
                 ),
+            )
+            if erro.recuperavel:
+                return pedido_extracao.model_copy(update={"pagina_inicial": pagina_atual})
+        return None
+
+    def _repescar(
+        self,
+        pendentes: list[PedidoExtracao],
+        contexto: ContextoCarga,
+        extrator: Extrator,
+        transformador: Transformador[Any],
+        competencia: Competencia | None,
+        data_extracao: date,
+        totais: _Totais,
+    ) -> None:
+        """Repete os pedidos com falha transitória, retomando na página que falhou.
+
+        A rodada ``k`` (de 1 a ``rodadas_repescagem``) espera ``k * espera_repescagem_s``
+        segundos e repete os pedidos ainda pendentes. A página que passa a responder substitui
+        a linha ``ERRO_HTTP`` da mesma página em ``etl_requisicao`` (``uq_requisicao_pagina``),
+        e a auditoria deixa de contá-la como erro. O que continua falhando fica ``ERRO_HTTP``.
+        """
+        for rodada in range(1, self._rodadas_repescagem + 1):
+            if not pendentes:
+                return
+            espera = rodada * self._espera_repescagem_s
+            _log.warning(
+                "Repescagem %d/%d de %s: %d pedido(s) com falha transitória; aguardando %.0fs.",
+                rodada,
+                self._rodadas_repescagem,
+                contexto.endpoint.value,
+                len(pendentes),
+                espera,
+            )
+            if espera > 0:
+                self._dormir(espera)
+            ainda_pendentes: list[PedidoExtracao] = []
+            for pedido_extracao in pendentes:
+                falha = self._processar_pedido(
+                    contexto,
+                    extrator,
+                    transformador,
+                    pedido_extracao,
+                    competencia,
+                    data_extracao,
+                    totais,
+                )
+                if falha is not None:
+                    ainda_pendentes.append(falha)
+            pendentes = ainda_pendentes
+        if pendentes:
+            _log.warning(
+                "%s: %d pedido(s) seguem com ERRO_HTTP depois da repescagem.",
+                contexto.endpoint.value,
+                len(pendentes),
             )
 
     def _processar_pagina(
@@ -449,6 +536,8 @@ class PipelineBase:
             ),
         )
         self._registrador.registrar_rejeitados(contexto, referencia, resultado.rejeitados)
+        if resultado.avisos:
+            self._registrador.registrar_avisos(contexto, referencia, resultado.avisos)
         if not resultado.membros and not resultado.linhas:
             return
         novas_chaves: set[tuple[Any, ...]] = set()

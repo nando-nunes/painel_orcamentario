@@ -1120,7 +1120,7 @@ def chave_compromisso_pagar(
     cod_empresa: str,
     cod_empenho: int,
     *,
-    numero_documento: int | None = None,
+    numero_documento: int | str | None = None,
     ano_nlp: int | None = None,
     nr_nlp: int | None = None,
 ) -> ChaveNatural:
@@ -1139,7 +1139,8 @@ def chave_compromisso_pagar(
         cod_empresa: código da empresa (``codigoEmpresa``, inteiro na fonte, normalizado para 2
             dígitos).
         cod_empenho: número do empenho (``numeroEmpenho``), inteiro positivo.
-        numero_documento: número do documento do compromisso (``numeroDocumento``), se houver.
+        numero_documento: identificador do documento do compromisso (``numeroDocumento``, texto
+            até 80 caracteres ou inteiro positivo), se houver.
         ano_nlp: ano da nota de liquidação e pagamento (``anoNLP``), de 2000 a 2100, se houver.
         nr_nlp: número da NLP (``nrNLP``), inteiro positivo, se houver.
 
@@ -1167,11 +1168,19 @@ def chave_compromisso_pagar(
     ano = _ano(ano_empenho, "ano_empenho")
     empresa = _codigo(cod_empresa, TipoCodigo.EMPRESA, "cod_empresa")
     empenho = _inteiro_positivo(cod_empenho, "cod_empenho")
-    documento = (
-        None
-        if numero_documento is None
-        else _inteiro_positivo(numero_documento, "numero_documento")
-    )
+    documento: int | str | None
+    if numero_documento is None:
+        documento = None
+    elif isinstance(numero_documento, int) and not isinstance(numero_documento, bool):
+        documento = _inteiro_positivo(numero_documento, "numero_documento")
+    else:
+        # Texto livre da fonte (ex.: "SEI nº #{154547350|1"): a barra invertida e o "|" são
+        # escapados com barra invertida, para o separador da chave continuar inequívoco.
+        documento = (
+            _texto(numero_documento, 80, "numero_documento")
+            .replace("\\", "\\\\")
+            .replace("|", "\\|")
+        )
     ano_da_nlp = None if ano_nlp is None else _ano(ano_nlp, "ano_nlp")
     numero_nlp = None if nr_nlp is None else _inteiro_positivo(nr_nlp, "nr_nlp")
     if documento is None and numero_nlp is None:

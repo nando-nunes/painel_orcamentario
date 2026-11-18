@@ -95,8 +95,8 @@ def test_origem_dado_coluna_de_carga_nao_tem_check_in(catalogo: Catalogo) -> Non
     )
 
 
-def test_categoria_erro_tem_os_seis_membros_do_projeto() -> None:
-    """A lista é decisão do projeto, na ordem do plano; o nome repete o valor."""
+def test_categoria_erro_tem_os_sete_membros_do_projeto() -> None:
+    """A lista é decisão do projeto (seis do plano e o aviso); o nome repete o valor."""
     esperado = (
         "VALIDACAO_SCHEMA",
         "NORMALIZACAO_VALOR",
@@ -104,6 +104,7 @@ def test_categoria_erro_tem_os_seis_membros_do_projeto() -> None:
         "INTEGRIDADE_REFERENCIAL",
         "REQUISICAO_SOF",
         "REGRA_NEGOCIO",
+        "AVISO_QUALIDADE",
     )
     assert tuple(membro.value for membro in CategoriaErro) == esperado
     assert tuple(membro.name for membro in CategoriaErro) == esperado

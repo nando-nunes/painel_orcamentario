@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import nullcontext
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Final
@@ -22,7 +22,7 @@ from smdhc_etl.domain.tipos import ValorJson
 from smdhc_etl.errors import ErroIntegridadeInterna, ErroRequisicao
 from smdhc_etl.extractors.sof_api_modelos import EnvelopeSof
 
-_BACKOFF_BASE_S: Final = 0.25
+_BACKOFF_BASE_S: Final = 1.0
 _CHAVES_CREDENCIAL_URL: Final = (
     "token",
     "authorization",
@@ -139,6 +139,9 @@ class ClienteSofApi:
         self._dormir = dormir
         self._backoff_base_s = backoff_base_s
         self._ultima_requisicao_em: float | None = None
+        self._lock_rate_limit = threading.Lock()
+        self._lock_cliente = threading.Lock()
+        self._http_proprio: httpx.Client | None = None
 
     def __repr__(self) -> str:
         """Representação diagnóstica que não serializa a configuração nem seus segredos."""
@@ -148,14 +151,39 @@ class ClienteSofApi:
         """Devolve a representação segura usada em diagnósticos e logs."""
         return repr(self)
 
+    def _obter_cliente(self) -> httpx.Client:
+        """Devolve o cliente injetado ou cria/reutiliza um pool persistente com keep-alive."""
+        if self.http is not None:
+            return self.http
+        with self._lock_cliente:
+            if self._http_proprio is None or self._http_proprio.is_closed:
+                max_conn = max(20, self.cfg.sof_api_concorrencia * 2)
+                max_keepalive = max(10, self.cfg.sof_api_concorrencia)
+                self._http_proprio = httpx.Client(
+                    timeout=self.cfg.sof_api_timeout_s,
+                    limits=httpx.Limits(
+                        max_connections=max_conn,
+                        max_keepalive_connections=max_keepalive,
+                    ),
+                )
+            return self._http_proprio
+
+    def fechar(self) -> None:
+        """Fecha o cliente HTTP interno, se tiver sido criado por esta instância."""
+        with self._lock_cliente:
+            if self._http_proprio is not None and not self._http_proprio.is_closed:
+                self._http_proprio.close()
+            self._http_proprio = None
+
     def _aguardar_rate_limit(self) -> None:
         intervalo_minimo = 1.0 / self.cfg.sof_api_requisicoes_por_segundo
-        if self._ultima_requisicao_em is not None:
-            decorrido = self._relogio() - self._ultima_requisicao_em
-            espera = intervalo_minimo - decorrido
-            if espera > 0:
-                self._dormir(espera)
-        self._ultima_requisicao_em = self._relogio()
+        with self._lock_rate_limit:
+            if self._ultima_requisicao_em is not None:
+                decorrido = self._relogio() - self._ultima_requisicao_em
+                espera = intervalo_minimo - decorrido
+                if espera > 0:
+                    self._dormir(espera)
+            self._ultima_requisicao_em = self._relogio()
 
     def _requisitar_pagina(
         self,
@@ -170,6 +198,7 @@ class ClienteSofApi:
     ) -> httpx.Response:
         max_tentativas = self.cfg.sof_api_max_tentativas
         ultimo_erro: Exception | None = None
+        url_prevista = _sanitizar_url(str(httpx.URL(url, params=params)), token)
 
         for tentativa in range(1, max_tentativas + 1):
             self._aguardar_rate_limit()
@@ -183,29 +212,38 @@ class ClienteSofApi:
                 detalhe = _sanitizar_texto(str(exc), token)
                 raise ErroRequisicao(
                     f"Falha de rede em {endpoint_nome!r} (página {num_pagina}) "
-                    f"após {max_tentativas} tentativas: {detalhe}"
+                    f"após {max_tentativas} tentativas: {detalhe}",
+                    url_sem_credencial=url_prevista,
+                    http_status=None,
                 ) from exc
 
+            url_resposta = _sanitizar_url(str(resposta.request.url), token)
             status_http = resposta.status_code
-            if status_http == 429 or 500 <= status_http <= 599:
+            if status_http in (408, 429) or 500 <= status_http <= 599:
                 if tentativa < max_tentativas:
                     self._dormir(self._backoff_base_s * (2 ** (tentativa - 1)))
                     continue
                 raise ErroRequisicao(
                     f"HTTP {status_http} persistente em {endpoint_nome!r} "
-                    f"(página {num_pagina}) após {max_tentativas} tentativas."
+                    f"(página {num_pagina}) após {max_tentativas} tentativas.",
+                    url_sem_credencial=url_resposta,
+                    http_status=status_http,
                 )
 
             if not (200 <= status_http <= 299):
                 raise ErroRequisicao(
                     f"HTTP {status_http} não recuperável em {endpoint_nome!r} "
-                    f"(página {num_pagina})."
+                    f"(página {num_pagina}).",
+                    url_sem_credencial=url_resposta,
+                    http_status=status_http,
                 )
 
             return resposta
 
         raise ErroRequisicao(
-            f"Falha ao consultar {endpoint_nome!r} (página {num_pagina})."
+            f"Falha ao consultar {endpoint_nome!r} (página {num_pagina}).",
+            url_sem_credencial=url_prevista,
+            http_status=None,
         ) from ultimo_erro
 
     def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
@@ -233,17 +271,12 @@ class ClienteSofApi:
             "Accept": "application/json",
         }
 
-        gerenciador_cliente = (
-            nullcontext(self.http)
-            if self.http is not None
-            else httpx.Client(timeout=self.cfg.sof_api_timeout_s)
-        )
-
-        with gerenciador_cliente as cliente:
-            num_pagina = 1
-            while True:
-                params = {**pedido.parametros, "numPagina": str(num_pagina)}
-                iniciado_em = datetime.now(UTC)
+        cliente = self._obter_cliente()
+        num_pagina = pedido.pagina_inicial
+        while True:
+            params = {**pedido.parametros, "numPagina": str(num_pagina)}
+            iniciado_em = datetime.now(UTC)
+            try:
                 resposta = self._requisitar_pagina(
                     cliente,
                     url=url_endpoint,
@@ -253,9 +286,18 @@ class ClienteSofApi:
                     endpoint_nome=pedido.endpoint.value,
                     num_pagina=num_pagina,
                 )
-                finalizado_em = max(iniciado_em, datetime.now(UTC))
-                url_sem_credencial = _sanitizar_url(str(resposta.request.url), token)
+            except ErroRequisicao as exc:
+                if exc.iniciado_em is None:
+                    exc.iniciado_em = iniciado_em
+                if exc.finalizado_em is None:
+                    exc.finalizado_em = max(iniciado_em, datetime.now(UTC))
+                raise
 
+            finalizado_em = max(iniciado_em, datetime.now(UTC))
+            url_sem_credencial = _sanitizar_url(str(resposta.request.url), token)
+            status_code = resposta.status_code
+
+            try:
                 try:
                     payload = json.loads(resposta.text, parse_float=Decimal)
                 except json.JSONDecodeError as exc:
@@ -280,22 +322,32 @@ class ClienteSofApi:
                 status_sof = _traduzir_status_sof(envelope.metadados.status)
                 qtd_paginas = envelope.metadados.qtd_paginas
                 registros = _extrair_registros_envelope(payload, espec, status_sof)
+            except ErroRequisicao as exc:
+                if exc.url_sem_credencial is None:
+                    exc.url_sem_credencial = url_sem_credencial
+                if exc.http_status is None:
+                    exc.http_status = status_code
+                if exc.iniciado_em is None:
+                    exc.iniciado_em = iniciado_em
+                if exc.finalizado_em is None:
+                    exc.finalizado_em = finalizado_em
+                raise
 
-                yield PaginaBruta(
-                    pedido=pedido,
-                    num_pagina=num_pagina,
-                    metodo=MetodoRequisicao.GET,
-                    url_sem_credencial=url_sem_credencial,
-                    http_status=resposta.status_code,
-                    status_sof=status_sof,
-                    mensagem_sof=envelope.metadados.mensagem_erro,
-                    qtd_paginas=qtd_paginas,
-                    payload=payload,
-                    registros=registros,
-                    iniciado_em=iniciado_em,
-                    finalizado_em=finalizado_em,
-                )
+            yield PaginaBruta(
+                pedido=pedido,
+                num_pagina=num_pagina,
+                metodo=MetodoRequisicao.GET,
+                url_sem_credencial=url_sem_credencial,
+                http_status=status_code,
+                status_sof=status_sof,
+                mensagem_sof=envelope.metadados.mensagem_erro,
+                qtd_paginas=qtd_paginas,
+                payload=payload,
+                registros=registros,
+                iniciado_em=iniciado_em,
+                finalizado_em=finalizado_em,
+            )
 
-                if status_sof is not StatusSof.OK or qtd_paginas <= num_pagina:
-                    break
-                num_pagina += 1
+            if status_sof is not StatusSof.OK or qtd_paginas <= num_pagina:
+                break
+            num_pagina += 1

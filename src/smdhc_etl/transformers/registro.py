@@ -243,6 +243,8 @@ class _Saida[L]:
 
     linhas: list[L] = field(default_factory=list)
     membros: list[MembroDimensao] = field(default_factory=list)
+    avisos: list[str] = field(default_factory=list)
+    """Motivos de campos suspeitos descartados; o registro foi aceito (``AVISO_QUALIDADE``)."""
 
 
 @dataclass(frozen=True)
@@ -344,6 +346,7 @@ class _TransformadorBase[L, P](ABC):
         membros: dict[ChaveNatural, MembroDimensao] = {}
         linhas: list[L] = []
         rejeitados = []
+        avisos: list[RegistroRejeitado] = []
         inicio = contexto.offset_ordinal + 1 if self.ORDINAL_POR_CARGA else 1
         for ordinal, registro in enumerate(registros, start=inicio):
             try:
@@ -358,10 +361,11 @@ class _TransformadorBase[L, P](ABC):
                 rejeitados.append(self._rejeitado(registro, fora_do_destino))
                 continue
             linhas.extend(saida.linhas)
+            avisos.extend(self._aviso(registro, motivo) for motivo in saida.avisos)
             for membro in saida.membros:
                 _acumular(membros, membro)
         return ResultadoTransformacao[L](
-            membros=list(membros.values()), linhas=linhas, rejeitados=rejeitados
+            membros=list(membros.values()), linhas=linhas, rejeitados=rejeitados, avisos=avisos
         )
 
     @abstractmethod
@@ -387,6 +391,15 @@ class _TransformadorBase[L, P](ABC):
             dados_rejeitados=dict(registro),
             motivo_erro=rejeicao.motivo,
             categoria_erro=rejeicao.categoria,
+        )
+
+    def _aviso(self, registro: Mapping[str, ValorJson], motivo: str) -> RegistroRejeitado:
+        return RegistroRejeitado(
+            tabela_destino=self.TABELA_REJEICAO,
+            chave_registro=self._chave_registro(registro),
+            dados_rejeitados=dict(registro),
+            motivo_erro=motivo,
+            categoria_erro=CategoriaErro.AVISO_QUALIDADE,
         )
 
     def _chave_registro(self, registro: Mapping[str, ValorJson]) -> str | None:
@@ -1818,7 +1831,10 @@ class TransformadorContratosSof(_TransformadorBase[FContratoSnapshot | FContrato
                 eventos.add((linha.sk_contrato, linha.nk_evento))
             linhas.append(linha)
         return ResultadoTransformacao[FContratoSnapshot | FContratoEvento](
-            membros=resultado.membros, linhas=linhas, rejeitados=resultado.rejeitados
+            membros=resultado.membros,
+            linhas=linhas,
+            rejeitados=resultado.rejeitados,
+            avisos=resultado.avisos,
         )
 
     def _preparar(self, contexto: ContextoTransformacao) -> _Pagina:
@@ -2162,6 +2178,10 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
     3. Valor presente e inválido (``numeroEmpenho <= 0``, ``anoEmpenho`` fora de 2000 a 2100) →
        o item é rejeitado (``CHAVE_NATURAL_INVALIDA``), não vai para -1.
 
+    ``dataVencimento`` anterior a ``dataEmissao`` viola ``chk_comp_vencimento``, mas o dado é
+    suspeito (a fonte repete o início do exercício) e o compromisso tem valores pagos: o item é
+    **aceito** com ``data_vencimento = NULL`` e um aviso ``AVISO_QUALIDADE`` em ``avisos``.
+
     Membros: ``d_compromisso_pagar``, real, com os atributos do compromisso e as ``sk_*`` do
     membro (empenho, empresa e órgão de ``codigoOrgao``, no ano de ``anoEmpenho``; a unidade não
     vem na fonte), e o empenho, a empresa e o órgão inferidos. ``cpfCnpjCredor`` chega como
@@ -2206,9 +2226,14 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
         r = _validar_registro(RegistroCompromissoPagarSof, registro)
         ano = _inteiro_chave_obrigatorio(r.ano_empenho, "anoEmpenho")
         numero_empenho = _inteiro_chave_obrigatorio(r.numero_empenho, "numeroEmpenho")
-        numero_documento = _inteiro_chave(r.numero_documento, "numeroDocumento")
-        ano_nlp = _inteiro_chave(r.ano_nlp, "anoNLP")
-        nr_nlp = _inteiro_chave(r.nr_nlp, "nrNLP")
+        try:
+            numero_documento = _texto(r.numero_documento, 80, "numeroDocumento")
+        except _Rejeicao as exc:
+            raise _Rejeicao(CategoriaErro.CHAVE_NATURAL_INVALIDA, exc.motivo) from exc
+        ano_nlp_bruto = _inteiro_chave(r.ano_nlp, "anoNLP")
+        nr_nlp_bruto = _inteiro_chave(r.nr_nlp, "nrNLP")
+        ano_nlp = None if ano_nlp_bruto is None or ano_nlp_bruto <= 0 else ano_nlp_bruto
+        nr_nlp = None if nr_nlp_bruto is None or nr_nlp_bruto <= 0 else nr_nlp_bruto
         empresa = _codigo(r.codigo_empresa, TipoCodigo.EMPRESA, "codigoEmpresa") or pagina.empresa
         k_empenho = _chave(chave_empenho, ano, empresa, numero_empenho)
         k_compromisso = _chave(
@@ -2223,18 +2248,33 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
         k_empresa = _chave(chave_empresa, ano, empresa)
         orgao = _codigo(r.codigo_orgao, TipoCodigo.ORGAO, "codigoOrgao")
         k_orgao = None if orgao is None else _chave(chave_orgao, ano, empresa, orgao)
+        data_emissao = _data(r.data_emissao, "dataEmissao")
+        data_vencimento = _data(r.data_vencimento, "dataVencimento")
+        avisos: list[str] = []
+        if (
+            data_emissao is not None
+            and data_vencimento is not None
+            and data_vencimento < data_emissao
+        ):
+            # Vencimento antes da emissão é dado suspeito da fonte (em geral o início do
+            # exercício, como padrão): o compromisso e seus valores são mantidos, sem a data.
+            avisos.append(
+                f"dataVencimento {data_vencimento.isoformat()} anterior a dataEmissao "
+                f"{data_emissao.isoformat()} (chk_comp_vencimento): gravada como NULL."
+            )
+            data_vencimento = None
 
         compromisso = _real(
             k_compromisso,
             {
                 "ano_empenho": ano,
                 "identificador_empenho": _inteiro(r.identificador_empenho, "identificadorEmpenho"),
-                "numero_documento": _texto(r.numero_documento, 80, "numeroDocumento"),
+                "numero_documento": numero_documento,
                 "processo_empenho": _texto(r.processo_empenho, 80, "processoEmpenho"),
                 "ano_nlp": ano_nlp,
                 "nr_nlp": nr_nlp,
-                "data_emissao": _data_iso(r.data_emissao, "dataEmissao"),
-                "data_vencimento": _data_iso(r.data_vencimento, "dataVencimento"),
+                "data_emissao": None if data_emissao is None else data_emissao.isoformat(),
+                "data_vencimento": None if data_vencimento is None else data_vencimento.isoformat(),
                 "tipo_documento": _texto(r.tipo_documento, 120, "tipoDocumento"),
                 "tipo_pagamento": _texto(r.tipo_pagamento, 120, "tipoPagamento"),
                 "sk_empenho": k_empenho,
@@ -2253,6 +2293,7 @@ class TransformadorCompromissosPagarSof(_TransformadorBase[FCompromissoPagarSnap
         return _Saida(
             linhas=[linha],
             membros=[*_inferidos(k_empenho, k_empresa, k_orgao), compromisso],
+            avisos=avisos,
         )
 
 

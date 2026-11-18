@@ -145,6 +145,7 @@ def _arquivo(
 def _api_sof(
     endpoint: Endpoint,
     *,
+    caminho: str | None = None,
     lista_retorno: str,
     lista_alternativa: str | None = None,
     parametros_obrigatorios: tuple[str, ...] = (),
@@ -154,12 +155,12 @@ def _api_sof(
     chave_mes: str | None = None,
     tabelas_destino: tuple[str, ...],
 ) -> EspecificacaoEndpoint:
-    """Endpoint da API-SOF v4: método ``GET`` e caminho igual ao código do endpoint."""
+    """Endpoint da API-SOF v4: método ``GET`` e caminho da rota no gateway."""
     return EspecificacaoEndpoint(
         endpoint=endpoint,
         origem=OrigemDado.SOF_API,
         metodo=MetodoRequisicao.GET,
-        caminho=endpoint.value,
+        caminho=endpoint.value if caminho is None else caminho,
         lista_retorno=lista_retorno,
         lista_alternativa=lista_alternativa,
         parametros_obrigatorios=parametros_obrigatorios,
@@ -415,6 +416,7 @@ _ESPECIFICACOES: Final[tuple[EspecificacaoEndpoint, ...]] = (
     ),
     _api_sof(
         Endpoint.COMPROMISSOS_PAGAR,
+        caminho="CompromissosPagar",
         lista_retorno="lstCompromisso",
         parametros_obrigatorios=("anoEmpenho",),
         chave_ano="anoEmpenho",
