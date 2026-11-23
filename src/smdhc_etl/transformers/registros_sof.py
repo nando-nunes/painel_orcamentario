@@ -57,6 +57,7 @@ class RegistroEmpenhoSof(_RegistroSof):
     txt_descricao_orgao: str | None = Field(default=None, alias="txtDescricaoOrgao")
     cod_unidade: int | str | None = Field(default=None, alias="codUnidade")
     txt_descricao_unidade: str | None = Field(default=None, alias="txtDescricaoUnidade")
+    cod_funcao: int | str | None = Field(default=None, alias="codFuncao")
     txt_descricao_funcao: str | None = Field(default=None, alias="txtDescricaoFuncao")
     cod_programa: int | str | None = Field(default=None, alias="codPrograma")
     txt_descricao_programa: str | None = Field(default=None, alias="txtDescricaoPrograma")

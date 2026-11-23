@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import re
 import socket
+import threading
+import time
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
@@ -649,11 +651,17 @@ class _FonteFalsa:
 
     def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
         _ = ano
-        caminho = ("3", "3", "90", "39", "01")
+        caminho = ("3", "3", "90", "39", "01", "99")
         profundidade = list(Dimensao).index(nivel) - list(Dimensao).index(
             Dimensao.CATEGORIA_DESPESA
         )
         return [caminho[: profundidade + 1]]
+
+    def dotacoes_do_exercicio(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        _ = ano
+        if "08" not in orgaos:
+            return []
+        return [("08", "10", "14", "241", "4023", "2813", "3", "3", "50", "39", "08")]
 
     def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
         _ = (ano, mes)
@@ -734,6 +742,95 @@ def test_planejador_usa_a_fonte_de_dados_nos_endpoints_dependentes() -> None:
             "codSubElemento": "01",
         }
     ]
+    assert parametros(Endpoint.DESPESAS) == [
+        {
+            "anoDotacao": "2026",
+            "mesDotacao": "3",
+            "codEmpresa": "01",
+            "codOrgao": "08",
+            "codUnidade": "10",
+            "codFuncao": "14",
+            "codSubFuncao": "241",
+            "codPrograma": "4023",
+            "codProjetoAtividade": "2813",
+            "codCategoria": "3",
+            "codGrupo": "3",
+            "codModalidade": "50",
+            "codElemento": "39",
+            "codFonteRecurso": "08",
+        }
+    ]
+
+
+def test_planejador_despesas_cai_para_orgao_sem_fonte_ou_sem_dotacoes() -> None:
+    sem_fonte = PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("08", "34"))
+    assert [p.parametros for p in sem_fonte.planejar(Endpoint.DESPESAS, _COMPETENCIA)] == [
+        {"anoDotacao": "2026", "mesDotacao": "3", "codEmpresa": "01", "codOrgao": "08"},
+        {"anoDotacao": "2026", "mesDotacao": "3", "codEmpresa": "01", "codOrgao": "34"},
+    ]
+
+    com_fonte_vazia = PlanejadorRequisicoesSof(
+        cod_empresa="01", orgaos=("34",), fonte=_FonteFalsa()
+    )
+    assert [p.parametros for p in com_fonte_vazia.planejar(Endpoint.DESPESAS, _COMPETENCIA)] == [
+        {"anoDotacao": "2026", "mesDotacao": "3", "codEmpresa": "01", "codOrgao": "34"},
+    ]
+
+
+class _FonteArvoreEmpenhos(_FonteFalsa):
+    """Árvore de natureza com dois ramos para testar a subdivisão de ``empenhos`` (Opção A)."""
+
+    _CAMINHOS: Final[tuple[tuple[str, ...], ...]] = (
+        ("3", "3", "90", "39", "01", "1"),
+        ("4", "4", "90", "52", "33", "1"),
+        ("4", "4", "90", "52", "33", "99"),
+        ("4", "4", "90", "52", "34", "1"),
+    )
+
+    def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
+        _ = ano
+        profundidade = (
+            list(Dimensao).index(nivel) - list(Dimensao).index(Dimensao.CATEGORIA_DESPESA) + 1
+        )
+        vistos: dict[tuple[str, ...], None] = {}
+        for caminho in self._CAMINHOS:
+            vistos.setdefault(caminho[:profundidade], None)
+        return list(vistos)
+
+
+def test_planejador_subdivide_empenhos_nivel_a_nivel_ate_item_despesa() -> None:
+    planejador = PlanejadorRequisicoesSof(
+        cod_empresa="01", orgaos=("34",), fonte=_FonteArvoreEmpenhos()
+    )
+    comp = Competencia(ano=2021, mes=12)
+    base = PedidoExtracao(
+        endpoint=Endpoint.EMPENHOS,
+        parametros={"anoEmpenho": "2021", "mesEmpenho": "12", "codEmpresa": "01", "codOrgao": "34"},
+        pagina_inicial=64,
+    )
+
+    nivel1 = planejador.subdividir(base, comp)
+    assert [p.parametros["codCategoria"] for p in nivel1] == ["3", "4"]
+    assert all(p.pagina_inicial == 1 for p in nivel1)
+
+    cat4 = nivel1[1]
+    nivel2 = planejador.subdividir(cat4, comp)
+    assert [p.parametros["codGrupo"] for p in nivel2] == ["4"]
+    nivel3 = planejador.subdividir(nivel2[0], comp)
+    assert [p.parametros["codModalidade"] for p in nivel3] == ["90"]
+    nivel4 = planejador.subdividir(nivel3[0], comp)
+    assert [p.parametros["codElemento"] for p in nivel4] == ["52"]
+    nivel5 = planejador.subdividir(nivel4[0], comp)
+    assert [p.parametros["codSubElemento"] for p in nivel5] == ["33", "34"]
+    nivel6 = planejador.subdividir(nivel5[0], comp)
+    assert [p.parametros["codItemDespesa"] for p in nivel6] == ["1", "99"]
+    # No último nível não há mais como subdividir.
+    assert planejador.subdividir(nivel6[1], comp) == []
+
+    # Outros endpoints (ou sem fonte) não subdividem.
+    outro = PedidoExtracao(endpoint=Endpoint.CONTRATOS, parametros={"anoContrato": "2021"})
+    assert planejador.subdividir(outro, comp) == []
+    assert PlanejadorRequisicoesSof(cod_empresa="01", orgaos=("34",)).subdividir(base, comp) == []
 
 
 @pytest.mark.parametrize(
@@ -886,6 +983,7 @@ class _RegistradorFalso:
 class _DimensoesFalsas:
     def __init__(self) -> None:
         self.membros: list[MembroDimensao] = []
+        self._sks: dict[ChaveNatural, int] = {}
 
     def resolver(
         self, membros: Sequence[MembroDimensao], *, id_carga: int
@@ -895,7 +993,7 @@ class _DimensoesFalsas:
         sks: dict[ChaveNatural, int] = {}
 
         def visitar(chave: ChaveNatural) -> None:
-            sks.setdefault(chave, len(sks) + 100)
+            sks[chave] = self._sks.setdefault(chave, len(self._sks) + 100)
             for valor in chave.valores:
                 if isinstance(valor, ChaveNatural):
                     visitar(valor)
@@ -1260,6 +1358,92 @@ def test_repescagem_retoma_o_pedido_paginado_na_pagina_que_falhou() -> None:
     ]
 
 
+class _ExtratorLento:
+    """Demora em cada pedido e mede quantos downloads estiveram em andamento ao mesmo tempo."""
+
+    def __init__(self, falhar: frozenset[str] = frozenset()) -> None:
+        self._trava = threading.Lock()
+        self._em_andamento = 0
+        self.maximo_simultaneo = 0
+        self._falhar = falhar
+
+    def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
+        with self._trava:
+            self._em_andamento += 1
+            self.maximo_simultaneo = max(self.maximo_simultaneo, self._em_andamento)
+        try:
+            time.sleep(0.05)
+            codigo = pedido.parametros["codFuncao"]
+            if codigo in self._falhar:
+                raise _erro(503)
+        finally:
+            with self._trava:
+                self._em_andamento -= 1
+        agora = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
+        registros = _funcao(codigo)
+        yield PaginaBruta(
+            pedido=pedido,
+            num_pagina=1,
+            metodo=MetodoRequisicao.GET,
+            url_sem_credencial="https://sof.exemplo.invalid/v4",
+            http_status=200,
+            status_sof=StatusSof.OK,
+            mensagem_sof=None,
+            qtd_paginas=1,
+            payload={"itens": list(registros)},
+            registros=registros,
+            iniciado_em=agora,
+            finalizado_em=agora,
+        )
+
+
+def test_download_concorrente_grava_na_ordem_dos_pedidos() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    codigos = [f"{n:02d}" for n in range(1, 13)]
+    _pedidos_funcoes(planejador, *codigos)
+    extrator = _ExtratorLento()
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        concorrencia=4,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.SUCESSO
+    assert 1 < extrator.maximo_simultaneo <= 4
+    assert [p.pedido.parametros["codFuncao"] for p in registrador.paginas] == codigos
+    assert len(unidade.dimensoes.membros) == len(codigos)
+
+
+def test_download_concorrente_registra_falha_e_repesca() -> None:
+    planejador = MagicMock(spec=PlanejadorRequisicoes)
+    _pedidos_funcoes(planejador, "01", "02", "03")
+    extrator = _ExtratorLento(falhar=frozenset({"02"}))
+    pipeline, registrador, _ = _pipeline_com_fakes(
+        PipelineCatalogos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        concorrencia=3,
+        rodadas_repescagem=1,
+        dormir=lambda _: None,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.FUNCOES, competencia=_COMPETENCIA))
+
+    assert resumo.status is StatusCarga.PARCIAL
+    assert [(p.pedido.parametros["codFuncao"], p.status_sof) for p in registrador.paginas] == [
+        ("01", StatusSof.OK),
+        ("02", StatusSof.ERRO_HTTP),
+        ("03", StatusSof.OK),
+    ]
+    assert registrador.paginas[1].http_status == 503
+
+
+def test_concorrencia_menor_que_um_e_recusada() -> None:
+    with pytest.raises(ErroIntegridadeInterna):
+        _pipeline_com_fakes(PipelineCatalogos, extratores={}, concorrencia=0)
+
+
 def test_repescagem_recusa_rodadas_ou_espera_negativas() -> None:
     with pytest.raises(ErroIntegridadeInterna):
         _pipeline_com_fakes(PipelineCatalogos, extratores={}, rodadas_repescagem=-1)
@@ -1415,3 +1599,127 @@ def test_ordinal_registro_nao_reinicia_entre_paginas_da_mesma_carga() -> None:
         [linha["ordinal_registro"] for linha in linhas] for _, linhas in unidade.fatos.inseridas
     ]
     assert ordinais == [[1, 2], [3]]
+
+
+def _item_empenho(
+    cod_empenho: int,
+    *,
+    cat: str = "3",
+    grp: str = "3",
+    mod: str = "90",
+    ele: str = "39",
+) -> dict[str, ValorJson]:
+    return {
+        "anoEmpenho": 2021,
+        "mesEmpenho": 12,
+        "codEmpresa": "01",
+        "codOrgao": "34",
+        "codUnidade": "10",
+        "codFuncao": "14",
+        "codSubFuncao": "422",
+        "codPrograma": "3013",
+        "codProjetoAtividade": "6178",
+        "codEmpenho": cod_empenho,
+        "codCategoria": cat,
+        "codGrupo": grp,
+        "codModalidade": mod,
+        "codElemento": ele,
+        "codFonteRecurso": "00",
+    }
+
+
+def test_empenhos_subdivide_pagina_com_502_isola_combinacao_quebrada_e_deduplica() -> None:
+    """Opção A: após falhar na página 2, subdivide até isolar 4.4.90.52.33 item 99 e não duplica."""
+    comp = Competencia(ano=2021, mes=12)
+    planejador = PlanejadorRequisicoesSof(
+        cod_empresa="01", orgaos=("34",), fonte=_FonteArvoreEmpenhos()
+    )
+    emp_pag1 = _item_empenho(100, cat="3", grp="3", mod="90", ele="39")
+    emp_depois_cat3 = _item_empenho(200, cat="3", grp="3", mod="90", ele="39")
+    emp_sub34 = _item_empenho(300, cat="4", grp="4", mod="90", ele="52")
+    emp_sub33_item1 = _item_empenho(400, cat="4", grp="4", mod="90", ele="52")
+
+    class _ExtratorEmpenhosQuebrado:
+        def __init__(self) -> None:
+            self.consultas: list[dict[str, str]] = []
+
+        def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
+            p = dict(pedido.parametros)
+            self.consultas.append(p)
+            agora = datetime(2026, 3, 31, 12, 0, tzinfo=UTC)
+
+            def _pag(num: int, itens: list[dict[str, ValorJson]], qtd: int = 1) -> PaginaBruta:
+                return PaginaBruta(
+                    pedido=pedido,
+                    num_pagina=num,
+                    metodo=MetodoRequisicao.GET,
+                    url_sem_credencial="https://sof.exemplo.invalid/v4/empenhos",
+                    http_status=200,
+                    status_sof=StatusSof.OK if itens else StatusSof.SEM_REGISTROS,
+                    mensagem_sof=None,
+                    qtd_paginas=qtd,
+                    payload={"lstEmpenhos": list(itens)},
+                    registros=itens,
+                    iniciado_em=agora,
+                    finalizado_em=agora,
+                )
+
+            # Pedido inicial por órgão: página 1 entra (emp 100), página 2 dá 502 sempre.
+            if "codCategoria" not in p:
+                if pedido.pagina_inicial == 1:
+                    yield _pag(1, [emp_pag1], qtd=2)
+                raise _erro(502, "HTTP 502 persistente na página 2")
+
+            # Ramo 3 (Despesas Correntes): repete emp 100 (já gravado) e traz o novo emp 200.
+            if p["codCategoria"] == "3":
+                yield _pag(1, [emp_pag1, emp_depois_cat3])
+                return
+
+            # Ramo 4.4.90.52.34: responde OK (emp 300).
+            if p.get("codSubElemento") == "34":
+                yield _pag(1, [emp_sub34])
+                return
+
+            # Ramo 4.4.90.52.33: item 1 responde OK (emp 400); item 99 (e ancestrais) dá 502.
+            if p.get("codSubElemento") == "33" and p.get("codItemDespesa") == "1":
+                yield _pag(1, [emp_sub33_item1])
+                return
+
+            raise _erro(502, "HTTP 502 persistente no registro quebrado")
+
+    extrator = _ExtratorEmpenhosQuebrado()
+    pipeline, registrador, unidade = _pipeline_com_fakes(
+        PipelineEmpenhos,
+        extratores={OrigemDado.SOF_API: extrator},
+        planejador=planejador,
+        rodadas_repescagem=1,
+        dormir=lambda _: None,
+    )
+    resumo = pipeline.executar(PedidoCarga(endpoint=Endpoint.EMPENHOS, competencia=comp))
+
+    assert resumo.status is StatusCarga.PARCIAL
+    linhas = [linha for _, lote in unidade.fatos.inseridas for linha in lote]
+    # 4 empenhos distintos gravados exatamente uma vez cada (emp 100 não foi duplicado).
+    assert len(linhas) == 4
+    assert len({linha["sk_empenho"] for linha in linhas}) == 4
+    assert resumo.contagens.qtd_linhas_inseridas == 4
+    # A folha quebrada (item 99 de 4.4.90.52.33) ficou registrada em etl_requisicao como ERRO_HTTP.
+    folhas_erro = [
+        pag.pedido.parametros
+        for pag in registrador.paginas
+        if pag.status_sof is StatusSof.ERRO_HTTP and pag.pedido.parametros.get("codItemDespesa")
+    ]
+    assert folhas_erro == [
+        {
+            "anoEmpenho": "2021",
+            "mesEmpenho": "12",
+            "codEmpresa": "01",
+            "codOrgao": "34",
+            "codCategoria": "4",
+            "codGrupo": "4",
+            "codModalidade": "90",
+            "codElemento": "52",
+            "codSubElemento": "33",
+            "codItemDespesa": "99",
+        }
+    ]

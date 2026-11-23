@@ -28,9 +28,12 @@ from __future__ import annotations
 
 import calendar
 import contextlib
+import itertools
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from enum import Enum
@@ -95,9 +98,35 @@ def _ultimo_dia(competencia: Competencia) -> date:
 
 _CHAVE_UNICA_NA_CARGA: Final[Mapping[str, tuple[str, ...]]] = {
     "f_contrato_evento": ("sk_contrato", "cod_origem_dado", "nk_evento"),
+    "f_empenho_snapshot_mensal": ("sk_empenho", "ano_referencia", "mes_referencia"),
 }
 """Tabelas cujo ``UNIQUE`` por ``id_carga`` vale para a carga inteira (todas as páginas e
 requisições): a linha repetida é descartada, e a primeira vale. Colunas na forma gravada."""
+
+
+@dataclass
+class _Baixado:
+    """Páginas de um pedido baixadas por uma thread, e a exceção que interrompeu o download."""
+
+    paginas: list[PaginaBruta]
+    erro: Exception | None = None
+
+    def reproduzir(self) -> Iterator[PaginaBruta]:
+        """Devolve as páginas na ordem e, no fim, levanta o erro, como ``Extrator.extrair``."""
+        yield from self.paginas
+        if self.erro is not None:
+            raise self.erro
+
+
+def _baixar(extrator: Extrator, pedido: PedidoExtracao) -> _Baixado:
+    """Consome ``extrator.extrair(pedido)`` numa thread e guarda o erro para a principal."""
+    paginas: list[PaginaBruta] = []
+    try:
+        for pagina in extrator.extrair(pedido):
+            paginas.append(pagina)
+    except Exception as erro:
+        return _Baixado(paginas, erro)
+    return _Baixado(paginas)
 
 
 @dataclass
@@ -226,6 +255,7 @@ class PipelineBase:
         rodadas_repescagem: int = 0,
         espera_repescagem_s: float = 0.0,
         dormir: Callable[[float], None] = time.sleep,
+        concorrencia: int = 1,
     ) -> None:
         """Guarda as dependências, sem I/O.
 
@@ -251,9 +281,15 @@ class PipelineBase:
             espera_repescagem_s: espera base antes de cada rodada; a rodada ``k`` espera
                 ``k * espera_repescagem_s`` segundos.
             dormir: função de espera; injetável para testes.
+            concorrencia: quantos pedidos da API-SOF (``GET``) baixar ao mesmo tempo
+                (``Configuracao.sof_api_concorrencia``). Só o download é paralelo: o registro, a
+                transformação e a gravação seguem numa única thread, na ordem dos pedidos. O
+                limite de requisições por segundo continua valendo para todas as threads juntas.
         """
         if rodadas_repescagem < 0 or espera_repescagem_s < 0:
             raise ErroIntegridadeInterna("A repescagem não aceita rodadas nem espera negativas.")
+        if concorrencia < 1:
+            raise ErroIntegridadeInterna(f"concorrencia deve ser >= 1 (recebido: {concorrencia}).")
         self._registrador = registrador
         self._fabrica_uow = fabrica_uow
         self._extratores = extratores
@@ -265,6 +301,7 @@ class PipelineBase:
         self._rodadas_repescagem = rodadas_repescagem
         self._espera_repescagem_s = espera_repescagem_s
         self._dormir = dormir
+        self._concorrencia = concorrencia
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(endpoints={len(self.endpoints)})"
@@ -296,22 +333,28 @@ class PipelineBase:
         totais = _Totais()
         try:
             transformador: Transformador[Any] = TRANSFORMADORES[endpoint]()
-            pendentes: list[PedidoExtracao] = []
-            for pedido_extracao in self._pedidos_extracao(pedido, competencia):
-                falha = self._processar_pedido(
+            pendentes = self._processar_lote(
+                self._pedidos_extracao(pedido, competencia),
+                contexto,
+                extrator,
+                transformador,
+                competencia,
+                data_extracao,
+                totais,
+            )
+            pendentes = self._repescar(
+                pendentes, contexto, extrator, transformador, competencia, data_extracao, totais
+            )
+            if pendentes and competencia is not None:
+                self._subdividir_pendentes(
+                    pendentes,
                     contexto,
                     extrator,
                     transformador,
-                    pedido_extracao,
                     competencia,
                     data_extracao,
                     totais,
                 )
-                if falha is not None:
-                    pendentes.append(falha)
-            self._repescar(
-                pendentes, contexto, extrator, transformador, competencia, data_extracao, totais
-            )
         except ErroSmdhc as erro:
             return self._registrador.finalizar(
                 contexto,
@@ -412,8 +455,12 @@ class PipelineBase:
         competencia: Competencia | None,
         data_extracao: date,
         totais: _Totais,
+        paginas: Iterable[PaginaBruta] | None = None,
     ) -> PedidoExtracao | None:
         """Consome as páginas de um pedido; falha de requisição vira página ``ERRO_HTTP``.
+
+        ``paginas`` são as páginas já baixadas por ``_processar_lote`` (em paralelo); sem elas, o
+        pedido é baixado aqui, com ``extrator.extrair``.
 
         A página ``ERRO_HTTP`` leva a URL sem credencial, o HTTP status (``None`` em falha de
         rede ou timeout) e os instantes que o extrator anexou ao ``ErroRequisicao``.
@@ -423,8 +470,9 @@ class PipelineBase:
             página que falhou) quando a falha é transitória (``ErroRequisicao.recuperavel``).
         """
         pagina_atual = pedido_extracao.pagina_inicial
+        fonte = extrator.extrair(pedido_extracao) if paginas is None else paginas
         try:
-            for pagina in extrator.extrair(pedido_extracao):
+            for pagina in fonte:
                 pagina_atual = pagina.num_pagina + 1
                 self._processar_pagina(
                     contexto, transformador, pagina, competencia, data_extracao, totais
@@ -455,6 +503,73 @@ class PipelineBase:
                 return pedido_extracao.model_copy(update={"pagina_inicial": pagina_atual})
         return None
 
+    def _processar_lote(
+        self,
+        pedidos: Iterable[PedidoExtracao],
+        contexto: ContextoCarga,
+        extrator: Extrator,
+        transformador: Transformador[Any],
+        competencia: Competencia | None,
+        data_extracao: date,
+        totais: _Totais,
+    ) -> list[PedidoExtracao]:
+        """Processa ``pedidos`` e devolve os que falharam por erro transitório.
+
+        Nos endpoints ``GET``, com ``concorrencia > 1``, até ``concorrencia`` pedidos são
+        baixados ao mesmo tempo, com no máximo ``2 * concorrencia`` pedidos baixados à frente do
+        que está sendo gravado. As páginas são gravadas na ordem dos pedidos, como no modo
+        sequencial, então ``ordinal_registro`` e o resultado não dependem da ordem de chegada.
+        """
+        argumentos = (contexto, extrator, transformador)
+        falhas: list[PedidoExtracao] = []
+        paralelo = (
+            self._concorrencia > 1
+            and ESPECIFICACOES[contexto.endpoint].metodo is MetodoRequisicao.GET
+        )
+        if not paralelo:
+            for pedido_extracao in pedidos:
+                falha = self._processar_pedido(
+                    *argumentos, pedido_extracao, competencia, data_extracao, totais
+                )
+                if falha is not None:
+                    falhas.append(falha)
+            return falhas
+
+        restantes = iter(pedidos)
+        janela = 2 * self._concorrencia
+        executor = ThreadPoolExecutor(
+            max_workers=self._concorrencia, thread_name_prefix=f"sof-{contexto.endpoint.value}"
+        )
+        em_voo: deque[tuple[PedidoExtracao, Future[_Baixado]]] = deque()
+
+        def completar_janela() -> None:
+            for pedido_extracao in itertools.islice(restantes, janela - len(em_voo)):
+                em_voo.append(
+                    (pedido_extracao, executor.submit(_baixar, extrator, pedido_extracao))
+                )
+
+        try:
+            completar_janela()
+            while em_voo:
+                pedido_extracao, futuro = em_voo.popleft()
+                baixado = futuro.result()
+                completar_janela()
+                falha = self._processar_pedido(
+                    *argumentos,
+                    pedido_extracao,
+                    competencia,
+                    data_extracao,
+                    totais,
+                    paginas=baixado.reproduzir(),
+                )
+                if falha is not None:
+                    falhas.append(falha)
+        finally:
+            # Erro na gravação (ou Ctrl+C): descarta o que ainda não começou e espera as
+            # requisições em andamento terminarem (cada uma limitada pelo timeout do cliente).
+            executor.shutdown(wait=True, cancel_futures=True)
+        return falhas
+
     def _repescar(
         self,
         pendentes: list[PedidoExtracao],
@@ -464,17 +579,18 @@ class PipelineBase:
         competencia: Competencia | None,
         data_extracao: date,
         totais: _Totais,
-    ) -> None:
+    ) -> list[PedidoExtracao]:
         """Repete os pedidos com falha transitória, retomando na página que falhou.
 
         A rodada ``k`` (de 1 a ``rodadas_repescagem``) espera ``k * espera_repescagem_s``
         segundos e repete os pedidos ainda pendentes. A página que passa a responder substitui
         a linha ``ERRO_HTTP`` da mesma página em ``etl_requisicao`` (``uq_requisicao_pagina``),
-        e a auditoria deixa de contá-la como erro. O que continua falhando fica ``ERRO_HTTP``.
+        e a auditoria deixa de contá-la como erro. O que continua falhando fica ``ERRO_HTTP`` e é
+        devolvido para eventual subdivisão.
         """
         for rodada in range(1, self._rodadas_repescagem + 1):
             if not pendentes:
-                return
+                return []
             espera = rodada * self._espera_repescagem_s
             _log.warning(
                 "Repescagem %d/%d de %s: %d pedido(s) com falha transitória; aguardando %.0fs.",
@@ -486,25 +602,59 @@ class PipelineBase:
             )
             if espera > 0:
                 self._dormir(espera)
-            ainda_pendentes: list[PedidoExtracao] = []
-            for pedido_extracao in pendentes:
-                falha = self._processar_pedido(
-                    contexto,
-                    extrator,
-                    transformador,
-                    pedido_extracao,
-                    competencia,
-                    data_extracao,
-                    totais,
-                )
-                if falha is not None:
-                    ainda_pendentes.append(falha)
-            pendentes = ainda_pendentes
+            pendentes = self._processar_lote(
+                pendentes, contexto, extrator, transformador, competencia, data_extracao, totais
+            )
         if pendentes:
             _log.warning(
                 "%s: %d pedido(s) seguem com ERRO_HTTP depois da repescagem.",
                 contexto.endpoint.value,
                 len(pendentes),
+            )
+        return pendentes
+
+    def _subdividir_pendentes(
+        self,
+        pendentes: list[PedidoExtracao],
+        contexto: ContextoCarga,
+        extrator: Extrator,
+        transformador: Transformador[Any],
+        competencia: Competencia,
+        data_extracao: date,
+        totais: _Totais,
+    ) -> None:
+        """Divide pedidos com falha persistente em fatias menores até isolar a combinação quebrada.
+
+        Cada nível roda ``_processar_lote`` uma vez (sem novas rodadas de repescagem nos nós
+        intermediários, pois o extrator já retenta cada página). Em ``f_empenho_snapshot_mensal``,
+        ``_CHAVE_UNICA_NA_CARGA`` descarta empenhos já gravados antes da página que falhou.
+        """
+        atuais = pendentes
+        while atuais:
+            filhos: list[PedidoExtracao] = []
+            nao_divididos: list[PedidoExtracao] = []
+            for pedido_falho in atuais:
+                derivados = list(self._planejador.subdividir(pedido_falho, competencia))
+                if derivados:
+                    _log.warning(
+                        "Subdividindo pedido com falha persistente em %s (%s): %d fatia(s).",
+                        contexto.endpoint.value,
+                        pedido_falho.parametros,
+                        len(derivados),
+                    )
+                    filhos.extend(derivados)
+                else:
+                    nao_divididos.append(pedido_falho)
+            for folha in nao_divididos:
+                _log.warning(
+                    "%s: combinação %s segue com falha e não pode mais ser subdividida; pulada.",
+                    contexto.endpoint.value,
+                    folha.parametros,
+                )
+            if not filhos:
+                return
+            atuais = self._processar_lote(
+                filhos, contexto, extrator, transformador, competencia, data_extracao, totais
             )
 
     def _processar_pagina(

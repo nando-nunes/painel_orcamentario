@@ -13,7 +13,7 @@ from smdhc_etl.config import Configuracao
 from smdhc_etl.domain.catalogo import Endpoint
 from smdhc_etl.domain.enums import MetodoRequisicao, StatusSof
 from smdhc_etl.domain.modelos import PedidoExtracao
-from smdhc_etl.errors import ErroCarga, ErroConfiguracao
+from smdhc_etl.errors import ErroCarga, ErroConfiguracao, ErroIntegridadeInterna
 from smdhc_etl.extractors.painel_csv import (
     LeitorArquivoPainel,
     data_extracao,
@@ -187,3 +187,57 @@ def test_extrair_recusa_arquivo_de_outro_endpoint(tmp_path: Path) -> None:
     cfg = Configuracao(_env_file=None, painel_diretorio=tmp_path)
     with pytest.raises(ErroCarga, match="PAINEL_EMPENHOS"):
         list(LeitorArquivoPainel(cfg).extrair(_pedido(Endpoint.PAINEL_DOTACOES, caminho)))
+
+
+def test_codigos_de_ir_das_liquidacoes_continuam_texto(tmp_path: Path) -> None:
+    caminho = _escrever(
+        tmp_path / "liquidacoes.csv",
+        "ANO_LANCAMENTO_IR;CODIGO_RETENCAO_IR;NUMERO_LANCAMENTO_IR;CODIGO_MOTIVO_ISENCAO_IR;"
+        "VL_IRRF\r\n2026;1708;4521;07;10\r\n",
+    )
+    [registro] = ler_csv_painel(caminho)
+    assert registro == {
+        "ANO_LANCAMENTO_IR": "2026",
+        "CODIGO_RETENCAO_IR": "1708",
+        "NUMERO_LANCAMENTO_IR": "4521",
+        "CODIGO_MOTIVO_ISENCAO_IR": "07",
+        "VL_IRRF": 10,
+    }
+
+
+def _csv_com_linhas(tmp_path: Path, quantidade: int, *, rodape: str = "") -> Path:
+    corpo = "".join(f"{n};Unidade {n}\r\n" for n in range(1, quantidade + 1))
+    return _escrever(
+        tmp_path / "gestao_orcamentaria_dotacoes.csv",
+        f"COD_IDT_DOTA;TXT_ORG_EMP\r\n{corpo}{rodape}",
+    )
+
+
+def test_extrair_divide_o_arquivo_em_paginas_numeradas(tmp_path: Path) -> None:
+    caminho = _csv_com_linhas(tmp_path, 5)
+    cfg = Configuracao(_env_file=None, painel_diretorio=tmp_path)
+    leitor = LeitorArquivoPainel(cfg, linhas_por_pagina=2)
+
+    paginas = list(leitor.extrair(_pedido(Endpoint.PAINEL_DOTACOES, caminho)))
+
+    assert [p.num_pagina for p in paginas] == [1, 2, 3]
+    assert {p.qtd_paginas for p in paginas} == {3}
+    assert [[r["COD_IDT_DOTA"] for r in p.registros] for p in paginas] == [[1, 2], [3, 4], [5]]
+    assert all(p.payload == p.registros for p in paginas)
+    assert all(p.status_sof is StatusSof.OK for p in paginas)
+    assert all(p.finalizado_em >= p.iniciado_em for p in paginas)
+
+
+def test_extrair_valida_o_arquivo_inteiro_antes_da_primeira_pagina(tmp_path: Path) -> None:
+    caminho = _csv_com_linhas(tmp_path, 5, rodape="9;linha;com coluna a mais\r\n")
+    cfg = Configuracao(_env_file=None, painel_diretorio=tmp_path)
+    paginas = LeitorArquivoPainel(cfg, linhas_por_pagina=2).extrair(
+        _pedido(Endpoint.PAINEL_DOTACOES, caminho)
+    )
+    with pytest.raises(ErroCarga, match="colunas"):
+        next(paginas)
+
+
+def test_leitor_recusa_paginas_sem_linhas() -> None:
+    with pytest.raises(ErroIntegridadeInterna):
+        LeitorArquivoPainel(Configuracao(_env_file=None), linhas_por_pagina=0)

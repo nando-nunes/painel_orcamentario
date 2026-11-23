@@ -349,3 +349,71 @@ def test_compromissos_pagar_vencimento_igual_ou_posterior_nao_gera_aviso() -> No
     )
     assert resultado.avisos == []
     assert resultado.rejeitados == []
+
+
+def test_empenhos_sof_popula_sk_funcao_e_sk_natureza_despesa_quando_presentes() -> None:
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=Endpoint.EMPENHOS,
+        competencia=Competencia(ano=2021, mes=12),
+    )
+    registro: dict[str, ValorJson] = {
+        "anoEmpenho": 2021,
+        "codEmpresa": "01",
+        "codEmpenho": 3466,
+        "codOrgao": "90",
+        "codUnidade": "10",
+        "codFuncao": "8",
+        "codSubFuncao": "243",
+        "codPrograma": "3013",
+        "codProjetoAtividade": "6160",
+        "codCategoria": "3",
+        "codGrupo": "3",
+        "codModalidade": "50",
+        "codElemento": "39",
+        "codFonteRecurso": "05",
+    }
+    resultado = TRANSFORMADORES[Endpoint.EMPENHOS]().transformar([registro], contexto)
+
+    assert resultado.rejeitados == []
+    [linha] = resultado.linhas
+    assert linha.sk_funcao == ChaveNatural(dimensao=Dimensao.FUNCAO, valores=(2021, "08"))
+    assert linha.sk_natureza_despesa == ChaveNatural(
+        dimensao=Dimensao.NATUREZA_DESPESA, valores=(2021, "33503900")
+    )
+    membro_nat = next(m for m in resultado.membros if m.chave.dimensao is Dimensao.NATUREZA_DESPESA)
+    assert not membro_nat.inferido
+    assert membro_nat.atributos["cod_cta_desp_sof"] == "33503900"
+    assert membro_nat.atributos["sk_categoria_despesa"] == ChaveNatural(
+        dimensao=Dimensao.CATEGORIA_DESPESA, valores=(2021, "3")
+    )
+    assert isinstance(membro_nat.atributos["sk_elemento"], ChaveNatural)
+    assert membro_nat.atributos["sk_elemento"].valores[-1] == "39"
+    assert any(m.chave == linha.sk_funcao and m.inferido for m in resultado.membros)
+
+
+def test_empenhos_sof_mantem_none_para_virar_menos_um_quando_funcao_ou_natureza_ausente() -> None:
+    contexto = ContextoTransformacao(
+        id_carga=1,
+        endpoint=Endpoint.EMPENHOS,
+        competencia=Competencia(ano=2021, mes=12),
+    )
+    registro: dict[str, ValorJson] = {
+        "anoEmpenho": 2021,
+        "codEmpresa": "01",
+        "codEmpenho": 9999,
+        "codOrgao": "34",
+        "codFuncao": "",
+        "codCategoria": "3",
+        "codGrupo": "3",
+        "codModalidade": "90",
+        # codElemento ausente -> natureza incompleta -> None (gravado -1)
+    }
+    resultado = TRANSFORMADORES[Endpoint.EMPENHOS]().transformar([registro], contexto)
+
+    assert resultado.rejeitados == []
+    [linha] = resultado.linhas
+    assert linha.sk_funcao is None
+    assert linha.sk_natureza_despesa is None
+    assert not any(m.chave.dimensao is Dimensao.FUNCAO for m in resultado.membros)
+    assert not any(m.chave.dimensao is Dimensao.NATUREZA_DESPESA for m in resultado.membros)

@@ -228,6 +228,18 @@ def _canonico(valor: Any) -> ValorJson:
     return texto
 
 
+LIMITE_PARAMETROS_POR_COMANDO: Final = 30_000
+"""Teto de parâmetros por comando SQL. O protocolo do PostgreSQL aceita até 65.535 por comando
+(``number of parameters must be between 0 and 65535``); lotes grandes, como os 2.513 empenhos de
+um CSV do PAINEL, são divididos para ficar bem abaixo disso."""
+
+
+def _lotes[T](itens: Sequence[T], parametros_por_item: int) -> list[Sequence[T]]:
+    """Divide ``itens`` em fatias com no máximo ``LIMITE_PARAMETROS_POR_COMANDO`` parâmetros."""
+    tamanho = max(1, LIMITE_PARAMETROS_POR_COMANDO // max(1, parametros_por_item))
+    return [itens[i : i + tamanho] for i in range(0, len(itens), tamanho)]
+
+
 def _chave_ordenacao_db(valores_db: tuple[Any, ...]) -> tuple[tuple[int, Any], ...]:
     """Chave de ordenação determinística que aceita ``None`` (para ``d_fonte_recurso``)."""
     return tuple((0, "") if v is None else (1, v) for v in valores_db)
@@ -630,29 +642,30 @@ class RepositorioDimensoesPsycopg:
                     linha["id_carga_ultima"] = id_carga
                 linhas_inf.append(linha)
 
-            ins_inf = pg_insert(tabela_sa).values(linhas_inf)
-            if dimensao is Dimensao.FONTE_RECURSO:
-                stmt_inf = ins_inf.on_conflict_do_nothing(constraint="uq_fonte_recurso").returning(
-                    *colunas_ret
-                )
-            else:
-                stmt_inf = ins_inf.on_conflict_do_nothing(
-                    index_elements=list(espec.chave_natural)
-                ).returning(*colunas_ret)
+            for parte_inf in _lotes(linhas_inf, len(linhas_inf[0])):
+                ins_inf = pg_insert(tabela_sa).values(list(parte_inf))
+                if dimensao is Dimensao.FONTE_RECURSO:
+                    stmt_inf = ins_inf.on_conflict_do_nothing(
+                        constraint="uq_fonte_recurso"
+                    ).returning(*colunas_ret)
+                else:
+                    stmt_inf = ins_inf.on_conflict_do_nothing(
+                        index_elements=list(espec.chave_natural)
+                    ).returning(*colunas_ret)
 
-            sql_txt, params = compilar(stmt_inf)
-            cur.execute(sql_txt, params)
-            for row in cur.fetchall():
-                sk_lido = int(row[0])
-                chave_db_lida = tuple(row[1:])
-                chave_nat = mapa_chave_por_db.get(chave_db_lida)
-                if chave_nat is not None:
-                    resolvidos[chave_nat] = sk_lido
+                sql_txt, params = compilar(stmt_inf)
+                cur.execute(sql_txt, params)
+                for row in cur.fetchall():
+                    sk_lido = int(row[0])
+                    chave_db_lida = tuple(row[1:])
+                    chave_nat = mapa_chave_por_db.get(chave_db_lida)
+                    if chave_nat is not None:
+                        resolvidos[chave_nat] = sk_lido
 
             faltantes_db = [v_db for v_db, m in inferidos if m.chave not in resolvidos]
-            if faltantes_db:
+            for parte_sel in _lotes(faltantes_db, len(espec.chave_natural)):
                 stmt_sel = select(*colunas_ret).where(
-                    _condicao_chaves(tabela_sa, espec.chave_natural, faltantes_db)
+                    _condicao_chaves(tabela_sa, espec.chave_natural, parte_sel)
                 )
                 sql_sel, params_sel = compilar(stmt_sel)
                 cur.execute(sql_sel, params_sel)
@@ -673,57 +686,16 @@ class RepositorioDimensoesPsycopg:
                     linha["id_carga_ultima"] = id_carga
                 linhas_reais.append(linha)
 
-            ins_real = pg_insert(tabela_sa).values(linhas_reais)
-            # Várias fontes completam a mesma linha (por exemplo, PAINEL_EMPENHOS e /empenhos em
-            # d_empenho), cada uma com parte dos atributos: o valor ausente (NULL) na fonte atual
-            # não apaga o que outra fonte gravou.
-            set_update: dict[str, Any] = {
-                col: func.coalesce(ins_real.excluded[col], tabela_sa.c[col])
-                for col in espec.colunas_atributo
-            }
-            for col_sk in _colunas_sk_referencia(espec):
-                if tabela_sa.columns[col_sk].nullable:
-                    set_update[col_sk] = func.coalesce(
-                        ins_real.excluded[col_sk], tabela_sa.c[col_sk]
-                    )
-                else:
-                    set_update[col_sk] = case(
-                        (
-                            ins_real.excluded[col_sk] == MEMBRO_DESCONHECIDO,
-                            tabela_sa.c[col_sk],
-                        ),
-                        else_=ins_real.excluded[col_sk],
-                    )
-            if "id_carga_ultima" in tabela_sa.columns:
-                set_update["id_carga_ultima"] = ins_real.excluded.id_carga_ultima
-            if "id_carga_primeira" in tabela_sa.columns:
-                set_update["id_carga_primeira"] = func.coalesce(
-                    tabela_sa.c.id_carga_primeira, ins_real.excluded.id_carga_primeira
+            for parte_real in _lotes(linhas_reais, len(linhas_reais[0])):
+                self._inserir_reais(
+                    cur,
+                    dimensao,
+                    espec,
+                    list(parte_real),
+                    colunas_ret,
+                    mapa_chave_por_db,
+                    resolvidos,
                 )
-            if "atualizado_em" in tabela_sa.columns:
-                set_update["atualizado_em"] = func.current_timestamp()
-            if "cod_origem_principal" in tabela_sa.columns:
-                set_update["cod_origem_principal"] = ins_real.excluded.cod_origem_principal
-
-            if dimensao is Dimensao.FONTE_RECURSO:
-                stmt_real = ins_real.on_conflict_do_update(
-                    constraint="uq_fonte_recurso",
-                    set_=set_update,
-                ).returning(*colunas_ret)
-            else:
-                stmt_real = ins_real.on_conflict_do_update(
-                    index_elements=list(espec.chave_natural),
-                    set_=set_update,
-                ).returning(*colunas_ret)
-
-            sql_txt, params = compilar(stmt_real)
-            cur.execute(sql_txt, params)
-            for row in cur.fetchall():
-                sk_lido = int(row[0])
-                chave_db_lida = tuple(row[1:])
-                chave_nat = mapa_chave_por_db.get(chave_db_lida)
-                if chave_nat is not None:
-                    resolvidos[chave_nat] = sk_lido
 
         for _, m in itens_ordenados:
             if m.chave not in resolvidos:
@@ -731,6 +703,68 @@ class RepositorioDimensoesPsycopg:
                     f"Não foi possível obter o {espec.coluna_sk} para {m.chave!r} em "
                     f"dw_smdhc.{espec.tabela}."
                 )
+
+    def _inserir_reais(
+        self,
+        cur: psycopg.Cursor[Any],
+        dimensao: Dimensao,
+        espec: EspecDimensao,
+        linhas_reais: list[dict[str, Any]],
+        colunas_ret: tuple[Any, ...],
+        mapa_chave_por_db: Mapping[tuple[Any, ...], ChaveNatural],
+        resolvidos: dict[ChaveNatural, int],
+    ) -> None:
+        """``INSERT ... ON CONFLICT DO UPDATE`` de um lote de membros reais (ver ``resolver``)."""
+        tabela_sa = TABELAS[espec.tabela]
+        ins_real = pg_insert(tabela_sa).values(linhas_reais)
+        # Várias fontes completam a mesma linha (por exemplo, PAINEL_EMPENHOS e /empenhos em
+        # d_empenho), cada uma com parte dos atributos: o valor ausente (NULL) na fonte atual
+        # não apaga o que outra fonte gravou.
+        set_update: dict[str, Any] = {
+            col: func.coalesce(ins_real.excluded[col], tabela_sa.c[col])
+            for col in espec.colunas_atributo
+        }
+        for col_sk in _colunas_sk_referencia(espec):
+            if tabela_sa.columns[col_sk].nullable:
+                set_update[col_sk] = func.coalesce(ins_real.excluded[col_sk], tabela_sa.c[col_sk])
+            else:
+                set_update[col_sk] = case(
+                    (
+                        ins_real.excluded[col_sk] == MEMBRO_DESCONHECIDO,
+                        tabela_sa.c[col_sk],
+                    ),
+                    else_=ins_real.excluded[col_sk],
+                )
+        if "id_carga_ultima" in tabela_sa.columns:
+            set_update["id_carga_ultima"] = ins_real.excluded.id_carga_ultima
+        if "id_carga_primeira" in tabela_sa.columns:
+            set_update["id_carga_primeira"] = func.coalesce(
+                tabela_sa.c.id_carga_primeira, ins_real.excluded.id_carga_primeira
+            )
+        if "atualizado_em" in tabela_sa.columns:
+            set_update["atualizado_em"] = func.current_timestamp()
+        if "cod_origem_principal" in tabela_sa.columns:
+            set_update["cod_origem_principal"] = ins_real.excluded.cod_origem_principal
+
+        if dimensao is Dimensao.FONTE_RECURSO:
+            stmt_real = ins_real.on_conflict_do_update(
+                constraint="uq_fonte_recurso",
+                set_=set_update,
+            ).returning(*colunas_ret)
+        else:
+            stmt_real = ins_real.on_conflict_do_update(
+                index_elements=list(espec.chave_natural),
+                set_=set_update,
+            ).returning(*colunas_ret)
+
+        sql_txt, params = compilar(stmt_real)
+        cur.execute(sql_txt, params)
+        for row in cur.fetchall():
+            sk_lido = int(row[0])
+            chave_db_lida = tuple(row[1:])
+            chave_nat = mapa_chave_por_db.get(chave_db_lida)
+            if chave_nat is not None:
+                resolvidos[chave_nat] = sk_lido
 
     def _resolver_dimensao_scd2(
         self,
@@ -755,23 +789,26 @@ class RepositorioDimensoesPsycopg:
         chaves_db = [par[0] for par in itens_ordenados]
         colunas_sk_ref = _colunas_sk_referencia(espec)
         colunas_mescladas = (*espec.colunas_atributo, *colunas_sk_ref)
-        stmt_ativas = (
-            select(
-                tabela_sa.c[espec.coluna_sk],
-                tabela_sa.c.versao,
-                tabela_sa.c.hash_atributos,
-                *(tabela_sa.c[c] for c in espec.chave_natural),
-                *(tabela_sa.c[c] for c in colunas_mescladas),
+        linhas_ativas: list[Any] = []
+        for parte_chaves in _lotes(chaves_db, len(espec.chave_natural) + 1):
+            stmt_ativas = (
+                select(
+                    tabela_sa.c[espec.coluna_sk],
+                    tabela_sa.c.versao,
+                    tabela_sa.c.hash_atributos,
+                    *(tabela_sa.c[c] for c in espec.chave_natural),
+                    *(tabela_sa.c[c] for c in colunas_mescladas),
+                )
+                .where(tabela_sa.c.versao_ativa.is_(True))
+                .where(_condicao_chaves(tabela_sa, espec.chave_natural, parte_chaves))
             )
-            .where(tabela_sa.c.versao_ativa.is_(True))
-            .where(_condicao_chaves(tabela_sa, espec.chave_natural, chaves_db))
-        )
-        sql_ativas, params_ativas = compilar(stmt_ativas)
-        cur.execute(sql_ativas, params_ativas)
+            sql_ativas, params_ativas = compilar(stmt_ativas)
+            cur.execute(sql_ativas, params_ativas)
+            linhas_ativas.extend(cur.fetchall())
 
         ativas_por_chave: dict[tuple[Any, ...], tuple[int, int, str | None, dict[str, Any]]] = {}
         n_chave = len(espec.chave_natural)
-        for row in cur.fetchall():
+        for row in linhas_ativas:
             sk_at = int(row[0])
             versao_at = int(row[1])
             hash_at = str(row[2]) if row[2] is not None else None

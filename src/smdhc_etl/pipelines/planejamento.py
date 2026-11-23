@@ -176,19 +176,32 @@ class PlanejadorRequisicoes(Protocol):
         """
         ...
 
+    def subdividir(
+        self, pedido: PedidoExtracao, competencia: Competencia
+    ) -> Sequence[PedidoExtracao]:
+        """Divide um pedido com falha persistente em fatias com filtros mais estreitos.
+
+        Usado na recuperação de falhas determinísticas (por exemplo, uma página quebrada em
+        ``empenhos``): devolve os pedidos filhos do próximo nível de filtro, ou sequência vazia
+        quando o endpoint não admite subdivisão ou já chegou ao nível mais fino.
+        """
+        ...
+
 
 class FonteDadosPlanejamento(Protocol):
     """Dados já carregados de que o planejador precisa (os parâmetros ``[B]`` da tabela).
 
     ``db.repositorios.consultas.RepositorioConsultasPsycopg`` é a implementação sobre o banco.
-    Os códigos voltam como gravados nas dimensões (``"01"``, ``"08"``); o planejador os envia
-    sem zeros à esquerda.
     Os códigos voltam como gravados nas dimensões (``"01"``, ``"08"``); o planejador preserva os
     zeros à esquerda.
     """
 
     def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
         """Caminhos de códigos (categoria até ``nivel``) gravados no exercício ``ano``."""
+        ...
+
+    def dotacoes_do_exercicio(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        """Combinações distintas dos 11 filtros de dotação do exercício (PAINEL ou API-SOF)."""
         ...
 
     def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
@@ -223,6 +236,31 @@ _PAIS_DO_NIVEL: Final[Mapping[Endpoint, tuple[Dimensao, tuple[str, ...]]]] = Map
     }
 )
 """Nível pai lido do banco e nomes dos parâmetros do caminho, por endpoint da hierarquia."""
+
+_CADEIA_SUBDIVISAO_EMPENHOS: Final[tuple[tuple[str, Dimensao], ...]] = (
+    ("codCategoria", Dimensao.CATEGORIA_DESPESA),
+    ("codGrupo", Dimensao.GRUPO_DESPESA),
+    ("codModalidade", Dimensao.MODALIDADE),
+    ("codElemento", Dimensao.ELEMENTO),
+    ("codSubElemento", Dimensao.SUBELEMENTO),
+    ("codItemDespesa", Dimensao.ITEM_DESPESA),
+)
+"""Hierarquia de filtros usada por ``subdividir`` para isolar páginas quebradas em ``empenhos``."""
+
+_CAMPOS_DOTACAO_DESPESAS: Final[tuple[str, ...]] = (
+    "codOrgao",
+    "codUnidade",
+    "codFuncao",
+    "codSubFuncao",
+    "codPrograma",
+    "codProjetoAtividade",
+    "codCategoria",
+    "codGrupo",
+    "codModalidade",
+    "codElemento",
+    "codFonteRecurso",
+)
+"""Os 11 filtros eletivos de dotação aceitos por ``despesas``, na ordem devolvida pela fonte."""
 
 _POR_ORGAO: Final = frozenset(
     {
@@ -267,8 +305,15 @@ class PlanejadorRequisicoesSof:
 
     Decisões da implementação:
 
-    - ``despesas`` e ``despesasCredor`` usam a requisição por órgão; o refino pelas combinações
-      de dotações (opcional na tabela) não é feito.
+    - ``despesas`` planeja uma requisição por combinação distinta de dotação do exercício (os 11
+      filtros: ``PAINEL_DOTACOES`` quando disponível, como em 2026, ou os empenhos da API-SOF nos
+      exercícios anteriores). Sem ``fonte`` ou sem dotações carregadas no exercício, cai para uma
+      requisição por órgão. ``despesasCredor`` segue com uma requisição por órgão.
+    - ``empenhos`` continua com uma requisição por órgão; quando uma página falha de forma
+      persistente, ``subdividir`` desce pela hierarquia da natureza da despesa
+      (``codCategoria`` → ``codGrupo`` → ``codModalidade`` → ``codElemento`` → ``codSubElemento`` →
+      ``codItemDespesa``) usando os catálogos do exercício em ``fonte`` para isolar só a combinação
+      quebrada.
     - Sem ``fonte``, os endpoints ``[B]`` (hierarquia da natureza a partir de ``grupos``,
       ``liquidacoes``, ``compromissosPagar``, ``credoresDeContrato`` e ``credores``) levantam
       ``ErroConfiguracao``: só podem ser planejados com acesso ao banco.
@@ -333,6 +378,45 @@ class PlanejadorRequisicoesSof:
             for parametros in self._combinacoes(endpoint, competencia)
         ]
 
+    def subdividir(
+        self, pedido: PedidoExtracao, competencia: Competencia
+    ) -> Sequence[PedidoExtracao]:
+        """Divide um pedido de ``empenhos`` com falha persistente no próximo nível da natureza."""
+        if pedido.endpoint is not Endpoint.EMPENHOS or self._fonte is None:
+            return []
+        prefixo: list[str] = []
+        for nome, _ in _CADEIA_SUBDIVISAO_EMPENHOS:
+            valor = pedido.parametros.get(nome)
+            if valor is None:
+                break
+            prefixo.append(_sem_zeros(valor))
+        if len(prefixo) >= len(_CADEIA_SUBDIVISAO_EMPENHOS):
+            return []
+
+        nome_proximo, nivel_proximo = _CADEIA_SUBDIVISAO_EMPENHOS[len(prefixo)]
+        caminhos = self._fonte.caminhos_natureza(competencia.ano, nivel_proximo)
+        prefixo_tupla = tuple(prefixo)
+        vistos: set[str] = set()
+        filhos: list[PedidoExtracao] = []
+        for caminho in caminhos:
+            if len(caminho) <= len(prefixo):
+                continue
+            if tuple(_sem_zeros(v) for v in caminho[: len(prefixo)]) != prefixo_tupla:
+                continue
+            codigo_filho = _sem_zeros(caminho[len(prefixo)])
+            if not codigo_filho or codigo_filho in vistos:
+                continue
+            vistos.add(codigo_filho)
+            filhos.append(
+                PedidoExtracao(
+                    endpoint=pedido.endpoint,
+                    parametros={**pedido.parametros, nome_proximo: codigo_filho},
+                    finalidade=pedido.finalidade,
+                    pagina_inicial=1,
+                )
+            )
+        return filhos
+
     def _base(self, endpoint: Endpoint, competencia: Competencia) -> dict[str, str]:
         """Ano e mês da competência (``chave_ano``/``chave_mes``) e a empresa do escopo."""
         espec = ESPECIFICACOES[endpoint]
@@ -355,6 +439,23 @@ class PlanejadorRequisicoesSof:
 
     def _combinacoes(self, endpoint: Endpoint, competencia: Competencia) -> list[dict[str, str]]:
         base = self._base(endpoint, competencia)
+        if endpoint is Endpoint.DESPESAS:
+            if self._fonte is not None:
+                dotacoes = self._fonte.dotacoes_do_exercicio(competencia.ano, self._orgaos)
+                if dotacoes:
+                    return [
+                        {
+                            **base,
+                            **{
+                                nome: _sem_zeros(valor)
+                                for nome, valor in zip(
+                                    _CAMPOS_DOTACAO_DESPESAS, dotacao, strict=True
+                                )
+                            },
+                        }
+                        for dotacao in dotacoes
+                    ]
+            return [{**base, "codOrgao": _sem_zeros(orgao)} for orgao in self._orgaos]
         if endpoint in _POR_ORGAO:
             return [{**base, "codOrgao": _sem_zeros(orgao)} for orgao in self._orgaos]
         if endpoint in _PAIS_DO_NIVEL:

@@ -1643,15 +1643,20 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
     Linhas: uma ``FEmpenhoSnapshotMensal`` por item, com
     ``sk_empenho = chave_empenho(anoEmpenho, codEmpresa, codEmpenho)`` (o grão do fato,
     obrigatória): ausência ou valor inválido em qualquer um dos três **rejeita** o item. Credor de
-    ``numCpfCnpj`` (``parsers.documento``). Órgão, unidade, programa, subfunção, projeto/atividade
-    e fonte vêm do item (o item não traz o código da função, só a descrição: ``sk_funcao = None``;
-    nem a conta de despesa: ``sk_natureza_despesa = None``).
+    ``numCpfCnpj`` (``parsers.documento``). Órgão, unidade, função (``codFuncao``), programa,
+    subfunção, projeto/atividade, natureza da despesa e fonte vêm do item; qualquer dimensão cujo
+    código esteja ausente fica ``None`` (gravada como ``-1`` no banco). A conta da natureza é
+    montada a partir de ``codCategoria``, ``codGrupo``, ``codModalidade`` e ``codElemento`` no
+    formato canônico de 8 dígitos (``CGMMEE00``, igual ao PAINEL); ``sk_subelemento`` da natureza
+    fica ``-1`` porque a API-SOF trunca ``codSubElemento`` na resposta de ``/empenhos``.
 
     Membros:
       - ``d_empenho``, real (``cod_processo``, ``processo_sof``, ``num_reserva`` e a data do
         empenho), que completa o que uma liquidação tenha inferido.
-      - ``d_credor``, inferido. Estrutura, funcional, natureza (o elemento do item, com a
-        hierarquia aninhada) e fonte de recurso, inferidas.
+      - ``d_natureza_despesa``, real (com ``cod_cta_desp_sof`` e ``sk_categoria_despesa`` a
+        ``sk_elemento``), quando os quatro níveis da natureza estão presentes.
+      - ``d_credor``, inferido. Estrutura, funcional (incluindo ``d_funcao``), hierarquia da
+        natureza (categoria a elemento) e fonte de recurso, inferidas.
 
     Regra adotada: ``fk_fem_empenho_ano`` exige ``ano_referencia == ano_empenho``, então um item
     de outro ano é rejeitado (``REGRA_NEGOCIO``). O item de despesa fica fora até
@@ -1703,6 +1708,7 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
         k_credor = None if documento is None else _chave(chave_credor, documento)
         orgao = _codigo(r.cod_orgao, TipoCodigo.ORGAO, "codOrgao")
         unidade = _codigo(r.cod_unidade, TipoCodigo.UNIDADE, "codUnidade")
+        funcao = _codigo(r.cod_funcao, TipoCodigo.FUNCAO, "codFuncao")
         programa = _codigo(r.cod_programa, TipoCodigo.PROGRAMA, "codPrograma")
         subfuncao = _codigo(r.cod_sub_funcao, TipoCodigo.SUBFUNCAO, "codSubFuncao")
         acao = _codigo(r.cod_projeto_atividade, TipoCodigo.PROJETO_ATIVIDADE, "codProjetoAtividade")
@@ -1718,14 +1724,51 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
             if orgao is None or unidade is None
             else _chave(chave_unidade, ano, empresa, orgao, unidade)
         )
+        k_funcao = None if funcao is None else _chave(chave_funcao, ano, funcao)
         k_programa = None if programa is None else _chave(chave_programa, ano, programa)
         k_subfuncao = None if subfuncao is None else _chave(chave_subfuncao, ano, subfuncao)
         k_acao = None if acao is None else _chave(chave_projeto_atividade, ano, acao)
+        k_categoria = None if categoria is None else _chave(chave_categoria_despesa, ano, categoria)
+        k_grupo = (
+            None
+            if categoria is None or grupo is None
+            else _chave(chave_grupo_despesa, ano, categoria, grupo)
+        )
+        k_modalidade = (
+            None
+            if categoria is None or grupo is None or modalidade is None
+            else _chave(chave_modalidade, ano, categoria, grupo, modalidade)
+        )
         k_elemento = (
             None
             if categoria is None or grupo is None or modalidade is None or elemento is None
             else _chave(chave_elemento, ano, categoria, grupo, modalidade, elemento)
         )
+        k_natureza: ChaveNatural | None = None
+        membro_natureza: MembroDimensao | None = None
+        if (
+            categoria is not None
+            and grupo is not None
+            and modalidade is not None
+            and elemento is not None
+            and k_categoria is not None
+            and k_grupo is not None
+            and k_modalidade is not None
+            and k_elemento is not None
+        ):
+            prefixo_conta = f"{categoria}{grupo}{modalidade}{elemento}"
+            conta = f"{prefixo_conta}00" if len(prefixo_conta) == 6 else prefixo_conta[:8]
+            k_natureza = _chave(chave_natureza_despesa, ano, conta)
+            membro_natureza = _real(
+                k_natureza,
+                {
+                    "cod_cta_desp_sof": conta,
+                    "sk_categoria_despesa": k_categoria,
+                    "sk_grupo_despesa": k_grupo,
+                    "sk_modalidade": k_modalidade,
+                    "sk_elemento": k_elemento,
+                },
+            )
         k_fonte = None if fonte is None else _chave(chave_fonte_recurso, ano, fonte)
 
         empenho = _real(
@@ -1738,10 +1781,12 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
             },
         )
         membros = [
-            *_inferidos(k_credor, k_orgao, k_unidade, k_programa, k_subfuncao, k_acao),
-            *_inferidos(k_elemento, k_fonte),
+            *_inferidos(k_credor, k_orgao, k_unidade, k_funcao, k_programa, k_subfuncao, k_acao),
+            *_inferidos(k_categoria, k_grupo, k_modalidade, k_elemento, k_fonte),
             empenho,
         ]
+        if membro_natureza is not None:
+            membros.append(membro_natureza)
         linha = FEmpenhoSnapshotMensal(
             sk_empenho=k_empenho,
             ano_referencia=ano,
@@ -1751,9 +1796,11 @@ class TransformadorEmpenhosSof(_TransformadorBase[FEmpenhoSnapshotMensal, _Pagin
             sk_credor=k_credor,
             sk_orgao=k_orgao,
             sk_unidade=k_unidade,
+            sk_funcao=k_funcao,
             sk_subfuncao=k_subfuncao,
             sk_programa=k_programa,
             sk_projeto_atividade=k_acao,
+            sk_natureza_despesa=k_natureza,
             sk_fonte_recurso=k_fonte,
             val_total_empenhado=_monetario(r.val_total_empenhado, "valTotalEmpenhado"),
             val_anulado_empenho=_monetario(r.val_anulado_empenho, "valAnuladoEmpenho"),

@@ -393,6 +393,10 @@ class _ConsultasPainelFalsas:
         _ = (ano, nivel)
         return []
 
+    def dotacoes_do_exercicio(self, ano: int, orgaos: Any) -> list[tuple[str, ...]]:
+        _ = (ano, orgaos)
+        return []
+
     def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
         _ = (ano, mes)
         return []

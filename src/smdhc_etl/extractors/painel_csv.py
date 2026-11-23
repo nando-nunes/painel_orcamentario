@@ -15,13 +15,15 @@ Cada célula vira o mesmo tipo que o JSON do PAINEL trazia, para que os modelos 
 - qualquer outro texto (``"5149154,99"``, ``"00.1.500.9001"``, ``"0004"``, vazio) → ``str``.
 
 Colunas de texto livre ou de documento (``TXT_*``, ``NOM_*``, ``HIST_*``, ``DESC*``, ``TEXTO_*``,
-``COD_CPF_CNPJ_SOF`` e os números de processo ``COD_NRO_PCSS_SOF*``) ficam sempre como ``str``.
+``COD_CPF_CNPJ_SOF``, os números de processo ``COD_NRO_PCSS_SOF*`` e os códigos de IR das
+liquidações, como ``CODIGO_RETENCAO_IR``) ficam sempre como ``str``.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import itertools
 import re
 from collections.abc import Iterator
 from datetime import UTC, date, datetime
@@ -42,13 +44,29 @@ EXTENSAO_PAINEL: Final = ".csv"
 
 SEPARADOR_CSV: Final = ";"
 """Separador de colunas dos CSVs do PAINEL."""
+LINHAS_POR_PAGINA_PAINEL: Final = 5000
+"""Linhas de dados por ``PaginaBruta`` do PAINEL. Um CSV grande (o de liquidações tem mais de
+100 mil linhas) vira várias páginas, cada uma gravada numa transação própria; assim a memória
+usada não cresce com o tamanho do arquivo."""
 
 _SUFIXO_COPIA_NAVEGADOR: Final = re.compile(r"\s*\(\d+\)\s*$")
 _SEPARADORES_NOME: Final = re.compile(r"[\s\-]+")
 _RE_INTEIRO: Final = re.compile(r"^-?(?:0|[1-9][0-9]*)$")
 _RE_DECIMAL_PONTO: Final = re.compile(r"^-?(?:0|[1-9][0-9]*)\.[0-9]+$")
 _PREFIXOS_TEXTO: Final = ("TXT_", "NOM_", "HIST_", "DESC", "TEXTO_")
-_COLUNAS_TEXTO: Final = frozenset({"COD_CPF_CNPJ_SOF", "COD_NRO_PCSS_SOF", "COD_NRO_PCSS_SOF_NE"})
+_COLUNAS_TEXTO: Final = frozenset(
+    {
+        "COD_CPF_CNPJ_SOF",
+        "COD_NRO_PCSS_SOF",
+        "COD_NRO_PCSS_SOF_NE",
+        # Códigos de IR das liquidações: são texto no modelo e na fonte, mas costumam vir só com
+        # dígitos; convertidos em número, o registro inteiro era rejeitado (VALIDACAO_SCHEMA).
+        "ANO_LANCAMENTO_IR",
+        "CODIGO_MOTIVO_ISENCAO_IR",
+        "CODIGO_RETENCAO_IR",
+        "NUMERO_LANCAMENTO_IR",
+    }
+)
 
 _MAPA_NOMES_PAINEL: Final[dict[str, Endpoint]] = {
     "dotacoes": Endpoint.PAINEL_DOTACOES,
@@ -114,22 +132,20 @@ def converter_celula(coluna: str, valor: str) -> ValorJson:
     return valor
 
 
-def ler_csv_painel(caminho: Path) -> list[dict[str, ValorJson]]:
-    """Lê um CSV do PAINEL e devolve um registro (``dict``) por linha de dados.
-
-    Linhas totalmente vazias são ignoradas. Um arquivo só com o cabeçalho devolve ``[]``.
-
-    Raises:
-        ErroCarga: se o arquivo não pode ser lido, não tem cabeçalho, tem coluna sem nome ou
-            repetida, tem linha com quantidade de colunas diferente do cabeçalho ou não é um
-            CSV válido.
-    """
+def _ler_texto(caminho: Path) -> str:
     try:
         conteudo = caminho.read_bytes()
     except OSError as exc:
         raise ErroCarga(f"Não foi possível ler o arquivo do PAINEL {caminho}: {exc}") from exc
+    return _decodificar_bytes(conteudo)
 
-    texto = _decodificar_bytes(conteudo)
+
+def _linhas_validadas(texto: str, nome: str) -> Iterator[tuple[list[str], list[str]]]:
+    """Valida o cabeçalho e devolve ``(cabeçalho, linha)`` para cada linha de dados.
+
+    Raises:
+        ErroCarga: nas mesmas condições de ``ler_csv_painel``.
+    """
     leitor = csv.reader(
         io.StringIO(texto, newline=""),
         delimiter=SEPARADOR_CSV,
@@ -140,51 +156,75 @@ def ler_csv_painel(caminho: Path) -> list[dict[str, ValorJson]]:
     try:
         cabecalho_bruto = next(leitor, None)
         if cabecalho_bruto is None or not any(c.strip() for c in cabecalho_bruto):
-            raise ErroCarga(f"O arquivo do PAINEL {caminho.name!r} não tem linha de cabeçalho.")
+            raise ErroCarga(f"O arquivo do PAINEL {nome!r} não tem linha de cabeçalho.")
         cabecalho = [coluna.strip() for coluna in cabecalho_bruto]
         if any(not coluna for coluna in cabecalho):
-            raise ErroCarga(f"O cabeçalho do arquivo do PAINEL {caminho.name!r} tem coluna vazia.")
+            raise ErroCarga(f"O cabeçalho do arquivo do PAINEL {nome!r} tem coluna vazia.")
         repetidas = sorted({c for c in cabecalho if cabecalho.count(c) > 1})
         if repetidas:
             raise ErroCarga(
-                f"O cabeçalho do arquivo do PAINEL {caminho.name!r} repete colunas: "
-                f"{', '.join(repetidas)}."
+                f"O cabeçalho do arquivo do PAINEL {nome!r} repete colunas: {', '.join(repetidas)}."
             )
-
-        registros: list[dict[str, ValorJson]] = []
         for linha in leitor:
             if not linha or all(not celula.strip() for celula in linha):
                 continue
             if len(linha) != len(cabecalho):
                 raise ErroCarga(
-                    f"A linha {leitor.line_num} do arquivo do PAINEL {caminho.name!r} tem "
+                    f"A linha {leitor.line_num} do arquivo do PAINEL {nome!r} tem "
                     f"{len(linha)} colunas; o cabeçalho tem {len(cabecalho)}."
                 )
-            registros.append(
-                {
-                    coluna: converter_celula(coluna, celula)
-                    for coluna, celula in zip(cabecalho, linha, strict=True)
-                }
-            )
+            yield cabecalho, linha
     except csv.Error as exc:
         raise ErroCarga(
-            f"CSV inválido no arquivo do PAINEL {caminho.name!r} (linha {leitor.line_num}): {exc}"
+            f"CSV inválido no arquivo do PAINEL {nome!r} (linha {leitor.line_num}): {exc}"
         ) from exc
-    return registros
+
+
+def _registro(cabecalho: list[str], linha: list[str]) -> dict[str, ValorJson]:
+    return {
+        coluna: converter_celula(coluna, celula)
+        for coluna, celula in zip(cabecalho, linha, strict=True)
+    }
+
+
+def ler_csv_painel(caminho: Path) -> list[dict[str, ValorJson]]:
+    """Lê um CSV do PAINEL e devolve um registro (``dict``) por linha de dados.
+
+    Linhas totalmente vazias são ignoradas. Um arquivo só com o cabeçalho devolve ``[]``.
+
+    Raises:
+        ErroCarga: se o arquivo não pode ser lido, não tem cabeçalho, tem coluna sem nome ou
+            repetida, tem linha com quantidade de colunas diferente do cabeçalho ou não é um
+            CSV válido.
+    """
+    texto = _ler_texto(caminho)
+    return [
+        _registro(cabecalho, linha) for cabecalho, linha in _linhas_validadas(texto, caminho.name)
+    ]
 
 
 class LeitorArquivoPainel:
-    """Extrator que lê os arquivos CSV do PAINEL como uma única ``PaginaBruta`` ``FILE``."""
+    """Extrator que lê os arquivos CSV do PAINEL em ``PaginaBruta`` ``FILE`` de até N linhas."""
 
-    def __init__(self, cfg: Configuracao) -> None:
-        """Armazena a configuração que define o diretório e o fuso da fonte PAINEL."""
+    def __init__(
+        self, cfg: Configuracao, *, linhas_por_pagina: int = LINHAS_POR_PAGINA_PAINEL
+    ) -> None:
+        """Armazena a configuração (diretório e fuso do PAINEL) e o tamanho das páginas."""
+        if linhas_por_pagina < 1:
+            raise ErroIntegridadeInterna("linhas_por_pagina deve ser >= 1.")
         self.cfg = cfg
+        self._linhas_por_pagina = linhas_por_pagina
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(painel_diretorio={str(self.cfg.painel_diretorio)!r})"
 
     def extrair(self, pedido: PedidoExtracao) -> Iterator[PaginaBruta]:
-        """Lê o CSV indicado por ``pedido`` e produz exatamente uma ``PaginaBruta`` ``FILE``.
+        """Lê o CSV indicado por ``pedido`` em ``PaginaBruta`` ``FILE`` de até N linhas cada.
+
+        O arquivo inteiro é validado antes da primeira página (cabeçalho e quantidade de colunas
+        de todas as linhas), então um CSV inválido falha sem gravar nada. As páginas são
+        numeradas de 1 a ``qtd_paginas``; um arquivo sem linhas de dados produz uma única página
+        ``SEM_REGISTROS``.
 
         Raises:
             ErroIntegridadeInterna: se o endpoint do pedido não é de método ``FILE``/origem
@@ -218,25 +258,31 @@ class LeitorArquivoPainel:
             )
 
         iniciado_em = datetime.now(UTC)
-        registros = ler_csv_painel(caminho)
-        finalizado_em = max(iniciado_em, datetime.now(UTC))
-        status_sof = StatusSof.OK if registros else StatusSof.SEM_REGISTROS
-        payload: list[ValorJson] = list(registros)
-
-        yield PaginaBruta(
-            pedido=pedido,
-            num_pagina=1,
-            metodo=MetodoRequisicao.FILE,
-            url_sem_credencial=None,
-            http_status=None,
-            status_sof=status_sof,
-            mensagem_sof=None,
-            qtd_paginas=1,
-            payload=payload,
-            registros=registros,
-            iniciado_em=iniciado_em,
-            finalizado_em=finalizado_em,
-        )
+        texto = _ler_texto(caminho)
+        total = sum(1 for _ in _linhas_validadas(texto, caminho.name))
+        qtd_paginas = max(1, -(-total // self._linhas_por_pagina))
+        linhas = _linhas_validadas(texto, caminho.name)
+        for num_pagina in range(1, qtd_paginas + 1):
+            registros = [
+                _registro(cabecalho, linha)
+                for cabecalho, linha in itertools.islice(linhas, self._linhas_por_pagina)
+            ]
+            finalizado_em = max(iniciado_em, datetime.now(UTC))
+            yield PaginaBruta(
+                pedido=pedido,
+                num_pagina=num_pagina,
+                metodo=MetodoRequisicao.FILE,
+                url_sem_credencial=None,
+                http_status=None,
+                status_sof=StatusSof.OK if registros else StatusSof.SEM_REGISTROS,
+                mensagem_sof=None,
+                qtd_paginas=qtd_paginas,
+                payload=list(registros),
+                registros=registros,
+                iniciado_em=iniciado_em,
+                finalizado_em=finalizado_em,
+            )
+            iniciado_em = finalizado_em
 
 
 def inferir_endpoint(caminho: Path) -> Endpoint:

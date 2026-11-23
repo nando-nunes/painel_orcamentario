@@ -8,7 +8,7 @@ Usado pelo planejador de requisições (combinações que só existem depois de 
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any, Final, Protocol
 
@@ -23,14 +23,25 @@ from smdhc_etl.db.schema_dw import (
     D_CATEGORIA_DESPESA,
     D_CONTRATO,
     D_CREDOR,
+    D_DOTACAO,
     D_ELEMENTO,
     D_EMPENHO,
     D_EMPRESA,
+    D_FONTE_RECURSO,
+    D_FUNCAO,
     D_GRUPO_DESPESA,
+    D_ITEM_DESPESA,
     D_MODALIDADE,
+    D_NATUREZA_DESPESA,
+    D_ORGAO,
+    D_PROGRAMA,
+    D_PROJETO_ATIVIDADE,
     D_SUBELEMENTO,
+    D_SUBFUNCAO,
+    D_UNIDADE,
     ERRO_REGISTRO_CARGA,
     ETL_REQUISICAO,
+    F_DOTACAO_SOF_SNAPSHOT,
     F_EMPENHO_SNAPSHOT_MENSAL,
     SCHEMA_DW,
     TABELAS,
@@ -39,9 +50,10 @@ from smdhc_etl.db.schema_dw import (
 from smdhc_etl.db.sql import compilar
 from smdhc_etl.domain.catalogo import Endpoint
 from smdhc_etl.domain.dimensoes import DIMENSOES, Dimensao
-from smdhc_etl.domain.enums import StatusCorrecao, StatusSof
-from smdhc_etl.domain.tipos import MEMBRO_DESCONHECIDO
-from smdhc_etl.errors import ErroIntegridadeInterna
+from smdhc_etl.domain.enums import OrigemDado, StatusCorrecao, StatusSof
+from smdhc_etl.domain.tipos import LARGURA_CODIGO, MEMBRO_DESCONHECIDO, TipoCodigo
+from smdhc_etl.errors import ErroIntegridadeInterna, ErroNormalizacao
+from smdhc_etl.utils import parsers
 
 __all__ = ["NIVEIS_NATUREZA", "RepositorioConsultas", "RepositorioConsultasPsycopg"]
 
@@ -52,9 +64,78 @@ NIVEIS_NATUREZA: Final[Mapping[Dimensao, int]] = MappingProxyType(
         Dimensao.MODALIDADE: 3,
         Dimensao.ELEMENTO: 4,
         Dimensao.SUBELEMENTO: 5,
+        Dimensao.ITEM_DESPESA: 6,
     }
 )
 """Profundidade de cada nível da natureza: quantos códigos o caminho até ele tem."""
+
+_TIPOS_DOTACAO: Final[tuple[TipoCodigo, ...]] = (
+    TipoCodigo.ORGAO,
+    TipoCodigo.UNIDADE,
+    TipoCodigo.FUNCAO,
+    TipoCodigo.SUBFUNCAO,
+    TipoCodigo.PROGRAMA,
+    TipoCodigo.PROJETO_ATIVIDADE,
+    TipoCodigo.CATEGORIA,
+    TipoCodigo.GRUPO,
+    TipoCodigo.MODALIDADE,
+    TipoCodigo.ELEMENTO,
+)
+"""Tipos dos 10 primeiros códigos da combinação de dotação (o 11º é ``codFonteRecurso`` curto)."""
+
+
+def _normalizar_fonte_curta(valor: Any) -> str | None:
+    """Extrai o código curto de 2 dígitos da fonte (ex.: ``'00.1.500.9001'`` → ``'00'``)."""
+    if valor is None:
+        return None
+    prefixo = str(valor).strip().split(".", 1)[0]
+    if not prefixo:
+        return None
+    try:
+        return parsers.codigo(prefixo, 2)
+    except ErroNormalizacao:
+        return None
+
+
+def _normalizar_dotacoes(
+    linhas: Iterable[tuple[Any, ...]], orgaos: Sequence[str]
+) -> list[tuple[str, ...]]:
+    """Normaliza, filtra pelos órgãos do escopo, deduplica e ordena combinações de dotação."""
+    orgaos_canonicos: list[str] = []
+    for orgao in orgaos:
+        try:
+            codigo = parsers.codigo(orgao, LARGURA_CODIGO[TipoCodigo.ORGAO])
+        except ErroNormalizacao:
+            continue
+        if codigo is not None and codigo not in orgaos_canonicos:
+            orgaos_canonicos.append(codigo)
+    ordem_orgao = {codigo: indice for indice, codigo in enumerate(orgaos_canonicos)}
+
+    vistas: set[tuple[str, ...]] = set()
+    for linha in linhas:
+        if len(linha) != 11:
+            continue
+        normalizados: list[str] = []
+        valido = True
+        for valor, tipo in zip(linha[:10], _TIPOS_DOTACAO, strict=True):
+            try:
+                codigo = parsers.codigo(valor, LARGURA_CODIGO[tipo])
+            except ErroNormalizacao:
+                valido = False
+                break
+            if codigo is None:
+                valido = False
+                break
+            normalizados.append(codigo)
+        if not valido:
+            continue
+        fonte = _normalizar_fonte_curta(linha[10])
+        if fonte is None or normalizados[0] not in ordem_orgao:
+            continue
+        normalizados.append(fonte)
+        vistas.add(tuple(normalizados))
+
+    return sorted(vistas, key=lambda item: (ordem_orgao[item[0]], item))
 
 
 class RepositorioConsultas(Protocol):
@@ -62,6 +143,14 @@ class RepositorioConsultas(Protocol):
 
     def caminhos_natureza(self, ano: int, nivel: Dimensao) -> list[tuple[str, ...]]:
         """Caminhos de códigos (categoria até ``nivel``) gravados no exercício ``ano``."""
+        ...
+
+    def dotacoes_do_exercicio(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        """Combinações distintas dos 11 filtros de dotação do exercício para ``despesas``.
+
+        Prioriza ``PAINEL_DOTACOES`` (CSV, como em 2026); quando o exercício não tem dotações do
+        PAINEL (como 2021 a 2025), deriva as combinações dos empenhos da API-SOF já carregados.
+        """
         ...
 
     def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
@@ -114,12 +203,13 @@ def _caminho_natureza(ano: int, nivel: Dimensao) -> Select[Any]:
     profundidade = NIVEIS_NATUREZA.get(nivel)
     if profundidade is None:
         raise ErroIntegridadeInterna(f"{nivel!r} não é um nível da natureza da despesa.")
-    cat, grp, mod, ele, sub = (
+    cat, grp, mod, ele, sub, itm = (
         D_CATEGORIA_DESPESA,
         D_GRUPO_DESPESA,
         D_MODALIDADE,
         D_ELEMENTO,
         D_SUBELEMENTO,
+        D_ITEM_DESPESA,
     )
     colunas: list[ColumnElement[Any]] = [cat.c.cod_categoria]
     origem: Any = cat
@@ -129,6 +219,7 @@ def _caminho_natureza(ano: int, nivel: Dimensao) -> Select[Any]:
         (mod, mod.c.cod_modalidade, mod.c.sk_grupo_despesa == grp.c.sk_grupo_despesa),
         (ele, ele.c.cod_elemento, ele.c.sk_modalidade == mod.c.sk_modalidade),
         (sub, sub.c.cod_subelemento, sub.c.sk_elemento == ele.c.sk_elemento),
+        (itm, itm.c.cod_item_despesa, itm.c.sk_subelemento == sub.c.sk_subelemento),
     )
     ultimo = cat
     for tabela, coluna, juncao in niveis[: profundidade - 1]:
@@ -172,10 +263,195 @@ class RepositorioConsultasPsycopg:
         """Caminhos de códigos (categoria até ``nivel``) gravados no exercício ``ano``.
 
         Raises:
-            ErroIntegridadeInterna: se ``nivel`` não é categoria, grupo, modalidade, elemento ou
-                subelemento.
+            ErroIntegridadeInterna: se ``nivel`` não é categoria, grupo, modalidade, elemento,
+                subelemento ou item de despesa.
         """
         return [tuple(str(v) for v in linha) for linha in self._ler(_caminho_natureza(ano, nivel))]
+
+    def dotacoes_do_exercicio(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        """Combinações distintas dos 11 filtros de dotação do exercício para ``despesas``.
+
+        Ordem de precedência:
+        1. ``f_dotacao_sof_snapshot`` / ``d_dotacao`` do ``PAINEL`` (CSV de dotações, ex. 2026);
+        2. ``f_empenho_snapshot_mensal`` da ``SOF_API`` com as 11 dimensões preenchidas (ex.
+           2021 a 2025 carregados após a correção de ``TransformadorEmpenhosSof``);
+        3. ``stg_raw_json`` dos empenhos ``SOF_API`` do exercício (fallback automático para
+           exercícios já carregados antes da correção do transformador).
+        """
+        if not orgaos:
+            return []
+        orgaos_norm = [
+            codigo
+            for orgao in orgaos
+            if (codigo := parsers.codigo(orgao, LARGURA_CODIGO[TipoCodigo.ORGAO])) is not None
+        ]
+        if not orgaos_norm:
+            return []
+
+        dot_painel = self._dotacoes_do_painel(ano, orgaos_norm)
+        if dot_painel:
+            return dot_painel
+
+        dot_empenhos = self._dotacoes_de_empenhos_sof(ano, orgaos_norm)
+        if dot_empenhos:
+            return dot_empenhos
+
+        return self._dotacoes_de_empenhos_sof_bruto(ano, orgaos_norm)
+
+    def _dotacoes_do_painel(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        f, d = F_DOTACAO_SOF_SNAPSHOT, D_DOTACAO
+        o, u, fu, sf = D_ORGAO, D_UNIDADE, D_FUNCAO, D_SUBFUNCAO
+        pr, pa, nd = D_PROGRAMA, D_PROJETO_ATIVIDADE, D_NATUREZA_DESPESA
+        cat, grp, mod, ele, fr = (
+            D_CATEGORIA_DESPESA,
+            D_GRUPO_DESPESA,
+            D_MODALIDADE,
+            D_ELEMENTO,
+            D_FONTE_RECURSO,
+        )
+        consulta = (
+            select(
+                o.c.cod_orgao,
+                u.c.cod_unidade,
+                fu.c.cod_funcao,
+                sf.c.cod_subfuncao,
+                pr.c.cod_programa,
+                pa.c.cod_projeto_atividade,
+                cat.c.cod_categoria,
+                grp.c.cod_grupo,
+                mod.c.cod_modalidade,
+                ele.c.cod_elemento,
+                fr.c.cod_fonte_recurso,
+            )
+            .select_from(
+                f.join(d, d.c.sk_dotacao == f.c.sk_dotacao)
+                .join(o, o.c.sk_orgao == d.c.sk_orgao)
+                .join(u, u.c.sk_unidade == d.c.sk_unidade)
+                .join(fu, fu.c.sk_funcao == d.c.sk_funcao)
+                .join(sf, sf.c.sk_subfuncao == d.c.sk_subfuncao)
+                .join(pr, pr.c.sk_programa == d.c.sk_programa)
+                .join(pa, pa.c.sk_projeto_atividade == d.c.sk_projeto_atividade)
+                .join(nd, nd.c.sk_natureza_despesa == d.c.sk_natureza_despesa)
+                .join(cat, cat.c.sk_categoria_despesa == nd.c.sk_categoria_despesa)
+                .join(grp, grp.c.sk_grupo_despesa == nd.c.sk_grupo_despesa)
+                .join(mod, mod.c.sk_modalidade == nd.c.sk_modalidade)
+                .join(ele, ele.c.sk_elemento == nd.c.sk_elemento)
+                .join(fr, fr.c.sk_fonte_recurso == d.c.sk_fonte_recurso)
+            )
+            .where(
+                f.c.cod_origem_dado == OrigemDado.PAINEL.value,
+                f.c.ano_exercicio == ano,
+                o.c.cod_orgao.in_(orgaos),
+                d.c.sk_dotacao > 0,
+                o.c.sk_orgao > 0,
+                u.c.sk_unidade > 0,
+                fu.c.sk_funcao > 0,
+                sf.c.sk_subfuncao > 0,
+                pr.c.sk_programa > 0,
+                pa.c.sk_projeto_atividade > 0,
+                nd.c.sk_natureza_despesa > 0,
+                cat.c.sk_categoria_despesa > 0,
+                grp.c.sk_grupo_despesa > 0,
+                mod.c.sk_modalidade > 0,
+                ele.c.sk_elemento > 0,
+                fr.c.sk_fonte_recurso > 0,
+            )
+            .distinct()
+        )
+        return _normalizar_dotacoes(self._ler(consulta), orgaos)
+
+    def _dotacoes_de_empenhos_sof(self, ano: int, orgaos: Sequence[str]) -> list[tuple[str, ...]]:
+        f = F_EMPENHO_SNAPSHOT_MENSAL
+        o, u, fu, sf = D_ORGAO, D_UNIDADE, D_FUNCAO, D_SUBFUNCAO
+        pr, pa, nd = D_PROGRAMA, D_PROJETO_ATIVIDADE, D_NATUREZA_DESPESA
+        cat, grp, mod, ele, fr = (
+            D_CATEGORIA_DESPESA,
+            D_GRUPO_DESPESA,
+            D_MODALIDADE,
+            D_ELEMENTO,
+            D_FONTE_RECURSO,
+        )
+        consulta = (
+            select(
+                o.c.cod_orgao,
+                u.c.cod_unidade,
+                fu.c.cod_funcao,
+                sf.c.cod_subfuncao,
+                pr.c.cod_programa,
+                pa.c.cod_projeto_atividade,
+                cat.c.cod_categoria,
+                grp.c.cod_grupo,
+                mod.c.cod_modalidade,
+                ele.c.cod_elemento,
+                fr.c.cod_fonte_recurso,
+            )
+            .select_from(
+                f.join(o, o.c.sk_orgao == f.c.sk_orgao)
+                .join(u, u.c.sk_unidade == f.c.sk_unidade)
+                .join(fu, fu.c.sk_funcao == f.c.sk_funcao)
+                .join(sf, sf.c.sk_subfuncao == f.c.sk_subfuncao)
+                .join(pr, pr.c.sk_programa == f.c.sk_programa)
+                .join(pa, pa.c.sk_projeto_atividade == f.c.sk_projeto_atividade)
+                .join(nd, nd.c.sk_natureza_despesa == f.c.sk_natureza_despesa)
+                .join(cat, cat.c.sk_categoria_despesa == nd.c.sk_categoria_despesa)
+                .join(grp, grp.c.sk_grupo_despesa == nd.c.sk_grupo_despesa)
+                .join(mod, mod.c.sk_modalidade == nd.c.sk_modalidade)
+                .join(ele, ele.c.sk_elemento == nd.c.sk_elemento)
+                .join(fr, fr.c.sk_fonte_recurso == f.c.sk_fonte_recurso)
+            )
+            .where(
+                f.c.cod_origem_dado == OrigemDado.SOF_API.value,
+                f.c.ano_referencia == ano,
+                o.c.cod_orgao.in_(orgaos),
+                o.c.sk_orgao > 0,
+                u.c.sk_unidade > 0,
+                fu.c.sk_funcao > 0,
+                sf.c.sk_subfuncao > 0,
+                pr.c.sk_programa > 0,
+                pa.c.sk_projeto_atividade > 0,
+                nd.c.sk_natureza_despesa > 0,
+                cat.c.sk_categoria_despesa > 0,
+                grp.c.sk_grupo_despesa > 0,
+                mod.c.sk_modalidade > 0,
+                ele.c.sk_elemento > 0,
+                fr.c.sk_fonte_recurso > 0,
+            )
+            .distinct()
+        )
+        return _normalizar_dotacoes(self._ler(consulta), orgaos)
+
+    def _dotacoes_de_empenhos_sof_bruto(
+        self, ano: int, orgaos: Sequence[str]
+    ) -> list[tuple[str, ...]]:
+        consulta = text(
+            """
+            SELECT DISTINCT
+                elem->>'codOrgao',
+                elem->>'codUnidade',
+                elem->>'codFuncao',
+                elem->>'codSubFuncao',
+                elem->>'codPrograma',
+                elem->>'codProjetoAtividade',
+                elem->>'codCategoria',
+                elem->>'codGrupo',
+                elem->>'codModalidade',
+                elem->>'codElemento',
+                elem->>'codFonteRecurso'
+            FROM dw_smdhc.etl_requisicao AS r
+            JOIN dw_smdhc.stg_raw_json AS p
+              ON p.id_requisicao = r.id_requisicao
+            CROSS JOIN LATERAL jsonb_array_elements(p.payload->'lstEmpenhos') AS elem
+            WHERE r.cod_endpoint = :endpoint
+              AND r.ano_referencia = :ano
+              AND r.status_sof = :status
+              AND jsonb_typeof(p.payload->'lstEmpenhos') = 'array'
+            """
+        ).bindparams(
+            endpoint=Endpoint.EMPENHOS.value,
+            ano=ano,
+            status=StatusSof.OK.value,
+        )
+        return _normalizar_dotacoes(self._ler(consulta), orgaos)
 
     def empenhos_da_competencia(self, ano: int, mes: int) -> list[tuple[int, str, int]]:
         """Empenhos do snapshot mensal da competência, de qualquer carga e origem."""

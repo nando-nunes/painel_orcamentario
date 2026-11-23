@@ -335,6 +335,12 @@ def test_filtraveis_cobrem_tipos_nao_numeric_e_excluem_os_numeric() -> None:
     credor = VIEWS_API["vw_catalogo_credor"]
     assert "versao_ativa" in credor.colunas_filtraveis
     assert "sk_credor" in credor.colunas_filtraveis
+    compromisso = VIEWS_API["vw_compromisso_pagar_atual"]
+    assert "numero_sei" in compromisso.colunas_filtraveis
+    assert "numero_documento_digitos" in compromisso.colunas_filtraveis
+    assert type(compromisso.tabela_sa.columns["numero_sei"].type) is Text
+    assert type(compromisso.tabela_sa.columns["numero_documento_digitos"].type) is Text
+    assert "val_em_aberto" not in compromisso.colunas_filtraveis
 
 
 def test_espec_view_e_congelada() -> None:

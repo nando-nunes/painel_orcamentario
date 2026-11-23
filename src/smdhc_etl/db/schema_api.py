@@ -32,7 +32,9 @@ expressões, e o tipo é o mais provável segundo as colunas de origem:
 * ``vw_contrato_atual``: ``cnpjs_credores`` e ``credores_pessoa_juridica`` são ``string_agg`` de
   ``VARCHAR`` (``Text``).
 * ``vw_compromisso_pagar_atual``: ``val_em_aberto`` é ``CASE`` com subtração de
-  ``valor_monetario`` (``Numeric(18, 2)``).
+  ``valor_monetario`` (``Numeric(18, 2)``), e ``numero_sei`` e ``numero_documento_digitos`` são
+  expressões de extração de texto (``regexp_match``/``regexp_replace``/``NULLIF``) sobre
+  ``numero_documento`` (``Text``).
 * ``vw_catalogo_programatico``: ``tipo_classificador`` e ``tipo_pa`` são ``VARCHAR(30)``
   declarados por ``CAST``, e ``codigo`` une ``cod_funcao``, ``cod_subfuncao``, ``cod_programa`` e
   ``cod_projeto_atividade`` com ``UNION ALL`` (``String``).
@@ -746,6 +748,8 @@ VW_COMPROMISSO_PAGAR_ATUAL: Final = Table(
     Column("val_pago", Numeric(18, 2)),
     Column("val_em_aberto", Numeric(18, 2)),
     Column("extraido_em", DateTime(timezone=True)),
+    Column("numero_sei", Text),
+    Column("numero_documento_digitos", Text),
 )
 
 VW_EXECUCAO_ANUAL: Final = Table(

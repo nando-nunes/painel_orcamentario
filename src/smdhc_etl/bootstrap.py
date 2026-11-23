@@ -364,6 +364,7 @@ def criar_contexto_etl(cfg: Configuracao | None = None) -> ContextoEtl:
                 diretorio_painel=config.painel_diretorio,
                 rodadas_repescagem=config.sof_api_rodadas_repescagem,
                 espera_repescagem_s=config.sof_api_espera_repescagem_s,
+                concorrencia=config.sof_api_concorrencia,
             )
             instancias_por_classe[classe_pipeline] = instancia
         mapa_pipelines[endpoint] = instancia

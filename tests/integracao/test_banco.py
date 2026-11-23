@@ -362,6 +362,12 @@ def test_papel_de_leitura_le_as_22_views_e_e_barrado_em_dw_smdhc_e_em_escrita(
                 sql.SQL("SELECT COUNT(*) FROM api_smdhc.{}").format(sql.Identifier(nome_view))
             )
             assert cur.fetchone() is not None
+            # COUNT(*) não avalia as colunas: ler uma linha inteira exercita, por exemplo, as
+            # funções de mascaramento do credor (EXECUTE), que o COUNT(*) dispensa.
+            cur.execute(
+                sql.SQL("SELECT * FROM api_smdhc.{} LIMIT 1").format(sql.Identifier(nome_view))
+            )
+            cur.fetchall()
 
         cur.execute("SAVEPOINT sp_select")
         with pytest.raises(errors.InsufficientPrivilege):
@@ -533,6 +539,130 @@ def test_aviso_de_qualidade_fica_ignorado_e_fora_dos_erros_pendentes(
             (id_carga,),
         )
         assert cur.fetchone() == (1,)
+
+
+@pytest.mark.integracao
+def test_resolver_em_varios_lotes_resolve_todos_os_membros(
+    conexao_etl: Connection[Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Com o teto de parâmetros baixo, o lote vira vários comandos e todos os ``sk`` voltam."""
+    import smdhc_etl.db.repositorios.dimensoes as modulo_dimensoes
+
+    monkeypatch.setattr(modulo_dimensoes, "LIMITE_PARAMETROS_POR_COMANDO", 40)
+    id_carga = _abrir_carga(conexao_etl, OrigemDado.SOF_API, "lotes")
+    membros = [
+        MembroDimensao(chave=chave_empenho(2099, "98", 990_000 + n), atributos={}, inferido=True)
+        for n in range(1, 61)
+    ]
+    reais = [
+        MembroDimensao(
+            chave=chave_empenho(2099, "98", 990_000 + n),
+            atributos={"objeto": f"EMPENHO DE TESTE {n}"},
+            inferido=False,
+        )
+        for n in range(1, 21)
+    ]
+    repo = RepositorioDimensoesPsycopg(conexao_etl)
+
+    sks = repo.resolver(membros, id_carga=id_carga)
+    sks_reais = repo.resolver(reais, id_carga=id_carga)
+
+    assert len({sks[m.chave] for m in membros}) == 60
+    assert all(sks_reais[m.chave] == sks[m.chave] for m in reais)
+
+
+@pytest.mark.integracao
+def test_empenhos_sof_grava_funcao_e_natureza_e_menos_um_quando_ausente(
+    conexao_etl: Connection[Any],
+) -> None:
+    """``TransformadorEmpenhosSof`` resolve função/natureza ou grava ``-1`` quando ausente."""
+    from smdhc_etl.domain.modelos import ContextoTransformacao
+    from smdhc_etl.domain.tipos import Competencia, ValorJson
+    from smdhc_etl.transformers.registro import TRANSFORMADORES
+
+    id_carga = _abrir_carga(conexao_etl, OrigemDado.SOF_API, "empenhos-funcao-natureza")
+    id_req = _abrir_requisicao(
+        conexao_etl,
+        id_carga,
+        Endpoint.EMPENHOS,
+        {"anoEmpenho": "2098", "mesEmpenho": "12", "codEmpresa": "01", "codOrgao": "34"},
+    )
+    contexto = ContextoTransformacao(
+        id_carga=id_carga,
+        endpoint=Endpoint.EMPENHOS,
+        competencia=Competencia(ano=2098, mes=12),
+    )
+    registros: list[dict[str, ValorJson]] = [
+        {
+            "anoEmpenho": 2098,
+            "codEmpresa": "01",
+            "codEmpenho": 980_001,
+            "codOrgao": "34",
+            "codUnidade": "10",
+            "codFuncao": "14",
+            "codSubFuncao": "422",
+            "codPrograma": "3013",
+            "codProjetoAtividade": "6178",
+            "codCategoria": "3",
+            "codGrupo": "3",
+            "codModalidade": "90",
+            "codElemento": "39",
+            "codFonteRecurso": "00",
+        },
+        {
+            "anoEmpenho": 2098,
+            "codEmpresa": "01",
+            "codEmpenho": 980_002,
+            "codOrgao": "34",
+            # Sem codFuncao e sem classificação de despesa -> deve gravar -1.
+        },
+    ]
+    resultado = TRANSFORMADORES[Endpoint.EMPENHOS]().transformar(registros, contexto)
+    assert resultado.rejeitados == []
+
+    repo_dim = RepositorioDimensoesPsycopg(conexao_etl)
+    sks = repo_dim.resolver(resultado.membros, id_carga=id_carga)
+    linhas_db = []
+    for linha in resultado.linhas:
+        dados = linha.model_dump()
+        for campo in list(dados):
+            if campo.startswith("sk_") and dados[campo] is not None:
+                dados[campo] = sks[getattr(linha, campo)]
+        dados.update(
+            {
+                "id_carga": id_carga,
+                "id_requisicao": id_req,
+                "cod_origem_dado": OrigemDado.SOF_API.value,
+                "extraido_em": datetime(2098, 12, 31, 12, 0, tzinfo=UTC),
+            }
+        )
+        linhas_db.append(dados)
+
+    repo_fatos = RepositorioFatosPsycopg(conexao_etl)
+    assert repo_fatos.inserir("f_empenho_snapshot_mensal", linhas_db) == 2
+
+    with conexao_etl.cursor() as cur:
+        cur.execute(
+            """
+            SELECT e.cod_empenho, f.sk_funcao, f.sk_natureza_despesa,
+                   fu.cod_funcao, nd.cod_cta_desp_sof, el.cod_elemento
+            FROM dw_smdhc.f_empenho_snapshot_mensal AS f
+            JOIN dw_smdhc.d_empenho AS e ON e.sk_empenho = f.sk_empenho
+            JOIN dw_smdhc.d_funcao AS fu ON fu.sk_funcao = f.sk_funcao
+            JOIN dw_smdhc.d_natureza_despesa AS nd
+              ON nd.sk_natureza_despesa = f.sk_natureza_despesa
+            JOIN dw_smdhc.d_elemento AS el ON el.sk_elemento = nd.sk_elemento
+            WHERE f.id_carga = %s
+            ORDER BY e.cod_empenho
+            """,
+            (id_carga,),
+        )
+        cheio, ausente = cur.fetchall()
+    assert cheio[0] == 980_001
+    assert cheio[1] > 0 and cheio[2] > 0
+    assert (cheio[3], cheio[4], cheio[5]) == ("14", "33903900", "39")
+    assert ausente[0] == 980_002
+    assert (ausente[1], ausente[2]) == (-1, -1)
 
 
 @pytest.mark.integracao

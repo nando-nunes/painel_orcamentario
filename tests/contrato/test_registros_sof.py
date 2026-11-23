@@ -18,6 +18,11 @@ _ROTA_API = re.compile(r"https://gateway\.apilib\.prefeitura\.sp\.gov\.br/sf/sof
 _CABECALHO_RETORNO = re.compile(r"^### .*Dados de Retorno\s*$", re.MULTILINE)
 _CABECALHO_CAMPOS = re.compile(r"^### .*\.1 Campos\s*$", re.MULTILINE)
 _PROXIMO_CABECALHO = re.compile(r"^### ", re.MULTILINE)
+# Na conversão do PDF do manual para Markdown, ``codFuncao`` (seção 5.2.4.1, ``empenhos``) ficou
+# numa linha fora da tabela com ``|`` (``codFuncao Código da Função String(2)``).
+_CAMPOS_FORA_DA_TABELA_NO_MANUAL: dict[Endpoint, frozenset[str]] = {
+    Endpoint.EMPENHOS: frozenset({"codFuncao"}),
+}
 
 
 def _endpoints_sof_do_catalogo() -> set[Endpoint]:
@@ -55,8 +60,9 @@ def _aliases_por_endpoint_derivados_do_manual() -> dict[Endpoint, set[str]]:
         proximo_cabecalho = _PROXIMO_CABECALHO.search(texto, inicio)
         fim = proximo_cabecalho.start() if proximo_cabecalho is not None else len(texto)
 
+        bloco_campos = texto[inicio:fim]
         aliases: set[str] = set()
-        for linha in texto[inicio:fim].splitlines():
+        for linha in bloco_campos.splitlines():
             if not linha.startswith("|"):
                 continue
             colunas = [coluna.strip() for coluna in linha.strip().strip("|").split("|")]
@@ -67,6 +73,11 @@ def _aliases_por_endpoint_derivados_do_manual() -> dict[Endpoint, set[str]]:
                 and not primeira_coluna.startswith("---")
             ):
                 aliases.add(primeira_coluna)
+        for campo_solto in _CAMPOS_FORA_DA_TABELA_NO_MANUAL.get(endpoint, ()):
+            assert re.search(rf"^{re.escape(campo_solto)}\s+", bloco_campos, re.MULTILINE), (
+                f"{endpoint.value}: campo {campo_solto!r} ausente da seção de campos do manual"
+            )
+            aliases.add(campo_solto)
 
         assert aliases, f"{endpoint.value}: tabela de retorno vazia"
         aliases_por_endpoint[endpoint] = aliases
