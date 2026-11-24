@@ -2,6 +2,9 @@
 .venv/
 venv/
 
+git_key
+git_key.pub
+
 # Configurações locais
 .env
 .env.local
