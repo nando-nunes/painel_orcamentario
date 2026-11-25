@@ -18,6 +18,9 @@ front-end-next/data/contratos-2026.json
 front-end-next/data/empenhos-2026.json
 front-end-next/docs/figma-make/referencias/image-6.png
 
+# Plano de trabalho local do assistente (a equipe não precisa dele no repositório)
+.agents/tasks/plano-integracao-front-end/
+
 # Logs
 *.log
 
