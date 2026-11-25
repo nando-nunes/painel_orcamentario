@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -12,7 +13,7 @@ import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
-from sqlalchemy import Numeric
+from sqlalchemy import Numeric, String, Text
 
 from smdhc_etl.api.app import create_app
 from smdhc_etl.api.dependencias import obter_operador
@@ -39,6 +40,7 @@ from smdhc_etl.services.cadastro_contratos import (
     ServicoCadastroContratosPadrao,
 )
 from smdhc_etl.services.leitura import (
+    COLUNAS_NOME_CREDOR,
     ConsultaView,
     DescricaoView,
     PaginaView,
@@ -537,3 +539,192 @@ def test_painel_grafico_html_resumo_e_detalhe_de_carga() -> None:
                 "content-disposition", ""
             )
             assert "id_carga" in resp_csv.text
+
+
+# --- LGPD: o CPF não sai da API ------------------------------------------------------------------
+# Os CPFs são exemplos válidos de documentação de validadores; nenhum é de pessoa real.
+
+_CPF_A = "52998224725"
+_CPF_A_FORMATADO = "529.982.247-25"
+_CPF_B = "11144477735"
+_CNPJ = "12345678000195"
+
+
+@pytest.mark.parametrize(
+    ("recurso", "coluna", "original", "esperado"),
+    [
+        ("catalogo_credor", "credor_exibicao", f"JOSE DA SILVA {_CPF_A}", "JOSE DA SILVA"),
+        ("catalogo_credor", "nome_fantasia_publico", f"ZE {_CPF_A_FORMATADO}", "ZE"),
+        ("empenho_atual", "credor_exibicao", f"MARIA SOUZA {_CPF_B}", "MARIA SOUZA"),
+        ("empenho_mensal", "credor_exibicao", f"MARIA SOUZA {_CPF_B}", "MARIA SOUZA"),
+        ("despesa_credor", "credor_exibicao", f"MARIA SOUZA {_CPF_B}", "MARIA SOUZA"),
+        ("liquidacao", "credor_exibicao", _CPF_A, "Pessoa Fisica"),
+        ("compromisso_pagar_atual", "credor_exibicao", f"MARIA SOUZA {_CPF_B}", "MARIA SOUZA"),
+        (
+            "contrato_atual",
+            "credores_pessoa_juridica",
+            f"ACME LTDA; MARIA SOUZA {_CPF_B}",
+            "ACME LTDA; MARIA SOUZA",
+        ),
+        ("catalogo_credor", "credor_exibicao", "ACME LTDA", "ACME LTDA"),
+        ("catalogo_credor", "credor_exibicao", None, None),
+    ],
+)
+def test_get_v1_tira_o_cpf_do_titular_das_colunas_de_nome_de_credor(
+    recurso: str, coluna: str, original: str | None, esperado: str | None
+) -> None:
+    linhas = [{coluna: original}]
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso(linhas=linhas))
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get(f"/v1/{recurso}")
+    assert resp.status_code == 200
+    [item] = resp.json()["itens"]
+    assert item[coluna] == esperado
+    assert linhas == [{coluna: original}], "a linha devolvida pelo repositório não pode mudar"
+
+
+def test_get_v1_so_mexe_nas_colunas_de_nome_de_credor() -> None:
+    """Número de 11 dígitos em coluna de chave ou de documento (fatura, processo) não é tocado."""
+    linhas = [
+        {
+            "nk_contrato": f"2026|34|{_CPF_A}",
+            "cod_processo": _CPF_B,
+            "cnpjs_credores": f"{_CNPJ}; 98765432000110",
+            "objeto": f"contrato {_CPF_A_FORMATADO}",
+            "credores_pessoa_juridica": f"ACME LTDA; MARIA SOUZA {_CPF_B}",
+        }
+    ]
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso(linhas=linhas))
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get("/v1/contrato_atual")
+    [item] = resp.json()["itens"]
+    assert item["credores_pessoa_juridica"] == "ACME LTDA; MARIA SOUZA"
+    assert item["nk_contrato"] == f"2026|34|{_CPF_A}"
+    assert item["cod_processo"] == _CPF_B
+    assert item["cnpjs_credores"] == f"{_CNPJ}; 98765432000110"
+    assert item["objeto"] == f"contrato {_CPF_A_FORMATADO}"
+
+
+def test_toda_coluna_de_nome_de_credor_das_views_passa_pela_mascara() -> None:
+    """Falha se uma view ganhar coluna de nome de credor fora de ``COLUNAS_NOME_CREDOR``."""
+    padrao = re.compile(r"credor|razao|fantasia")
+    documentos_publicos = {"cnpj_credor", "cnpjs_credores"}  # documento de PJ: público
+    textuais = {
+        coluna.name
+        for espec in VIEWS_API.values()
+        for coluna in espec.tabela_sa.columns
+        if isinstance(coluna.type, (String, Text))
+    }
+    candidatas = {nome for nome in textuais if padrao.search(nome)} - documentos_publicos
+    assert candidatas == COLUNAS_NOME_CREDOR
+
+
+@dataclass
+class _ConsultasPainelComCpf(_ConsultasPainelFalsas):
+    """Falsa de ``RepositorioConsultas`` com linhas rejeitadas como as fontes as entregam."""
+
+    def listar_requisicoes(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        _ = limite
+        # Hash com 11 dígitos que fecham a conta do CPF: a máscara por valor o estragaria.
+        return [{"id_requisicao": 10, "id_carga": id_carga or 1, "hash_parametros": f"a{_CPF_A}b"}]
+
+    def listar_erros(
+        self, *, id_carga: int | None = None, limite: int | None = 1000
+    ) -> list[dict[str, Any]]:
+        _ = limite
+        return [
+            {
+                "id_erro": 1,
+                "id_carga": id_carga or 1,
+                "tabela_destino": "f_empenho_snapshot_mensal",
+                "chave_registro": f"2026|{_CPF_A}",
+                "motivo_erro": f"documento {_CPF_A_FORMATADO} inválido",
+                "dados_rejeitados": {
+                    "numCpfCnpj": _CPF_A,
+                    "txtRazaoSocial": "JOSE DA SILVA",
+                    "nomEmpresa": "PREFEITURA DO MUNICIPIO",
+                },
+            },
+            {
+                "id_erro": 2,
+                "id_carga": id_carga or 1,
+                "tabela_destino": "f_compromisso_pagar_snapshot",
+                "chave_registro": None,
+                "motivo_erro": "valor inválido",
+                "dados_rejeitados": {
+                    "cpfCnpjCredor": _CNPJ,
+                    "razaoSocialCredor": f"MARIA SOUZA {_CPF_B}",
+                },
+            },
+        ]
+
+
+def _contexto_painel_com_cpf() -> ContextoApi:
+    carga = {
+        "id_carga": 1,
+        "codigo_execucao": "SOF_API:empenhos:2026-03:abcd1234",
+        "status": "ERRO",
+    }
+    ctx = _criar_contexto_falso()
+    ctx.servico_painel = ServicoPainelCargasPadrao(_ConsultasPainelComCpf(cargas=[carga]))
+    return ctx
+
+
+def test_painel_detalhe_da_carga_nao_expoe_cpf_nos_registros_rejeitados() -> None:
+    with TestClient(create_app(contexto=_contexto_painel_com_cpf())) as client:
+        resp = client.get("/painel/api/cargas/1")
+    assert resp.status_code == 200
+    detalhe = resp.json()
+    rejeitado_pf, rejeitado_pj = detalhe["rejeitados"]
+    assert rejeitado_pf["chave_registro"] == "2026|[CPF protegido]"
+    assert rejeitado_pf["motivo_erro"] == "documento [CPF protegido] inválido"
+    assert rejeitado_pf["dados_rejeitados"] == {
+        "numCpfCnpj": "[CPF protegido]",
+        "txtRazaoSocial": "Pessoa Fisica",
+        "nomEmpresa": "PREFEITURA DO MUNICIPIO",
+    }
+    # MEI: o CNPJ é público, o nome só perde o CPF do titular.
+    assert rejeitado_pj["chave_registro"] is None
+    assert rejeitado_pj["dados_rejeitados"] == {
+        "cpfCnpjCredor": _CNPJ,
+        "razaoSocialCredor": "MARIA SOUZA",
+    }
+    # Requisições não têm dado pessoal e não passam pela máscara por valor.
+    assert detalhe["requisicoes"][0]["hash_parametros"] == f"a{_CPF_A}b"
+    for cpf in (_CPF_A, _CPF_A_FORMATADO, _CPF_B):
+        assert cpf not in str(detalhe["rejeitados"])
+
+
+@pytest.mark.parametrize(
+    "consulta",
+    [
+        "formato=json&id_carga=1",
+        "formato=csv&id_carga=1",
+        "formato=json",
+        "formato=csv&limite=10",
+    ],
+)
+def test_painel_exportacao_de_erros_nao_expoe_cpf(consulta: str) -> None:
+    with TestClient(create_app(contexto=_contexto_painel_com_cpf())) as client:
+        resp = client.get(f"/painel/api/exportar/erros?{consulta}")
+    assert resp.status_code == 200
+    for cpf in (_CPF_A, _CPF_A_FORMATADO, _CPF_B):
+        assert cpf not in resp.text
+    assert "JOSE DA SILVA" not in resp.text  # nome de pessoa física
+    assert "MARIA SOUZA" in resp.text  # nome de MEI, sem o CPF
+    assert "[CPF protegido]" in resp.text
+    assert _CNPJ in resp.text
+
+
+@pytest.mark.parametrize("tipo", ["cargas", "requisicoes"])
+def test_painel_exportacao_de_cargas_e_requisicoes_nao_passa_pela_mascara(tipo: str) -> None:
+    with TestClient(create_app(contexto=_contexto_painel_com_cpf())) as client:
+        resp = client.get(f"/painel/api/exportar/{tipo}?formato=json&id_carga=1")
+    assert resp.status_code == 200
+    assert "[CPF protegido]" not in resp.text
+    if tipo == "requisicoes":
+        assert f"a{_CPF_A}b" in resp.text

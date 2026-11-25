@@ -18,8 +18,10 @@ from sqlalchemy.types import TypeEngine
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura
 from smdhc_etl.db.schema_api import VIEWS_API, EspecView
 from smdhc_etl.errors import ErroIntegridadeInterna, ErroSmdhc
+from smdhc_etl.utils.lgpd import mascarar_nome_credor
 
 __all__ = [
+    "COLUNAS_NOME_CREDOR",
     "VIEWS_POR_RECURSO",
     "ConsultaView",
     "DescricaoView",
@@ -69,6 +71,33 @@ def _converter_filtro(tipo: TypeEngine[Any], texto: str) -> object:
 
 VIEWS_POR_RECURSO: dict[str, EspecView] = {espec.recurso: espec for espec in VIEWS_API.values()}
 """Mapeamento ``recurso`` (sem ``vw_``) -> ``EspecView`` para as 22 views de ``api_smdhc``."""
+
+COLUNAS_NOME_CREDOR: Final[frozenset[str]] = frozenset(
+    {"credor_exibicao", "credores_pessoa_juridica", "nome_fantasia_publico"}
+)
+"""Colunas com nome de credor que passam por ``mascarar_nome_credor`` antes de sair da API.
+
+``exibir_nome_credor_publico`` esconde o nome de quem não tem CNPJ, mas o MEI tem CNPJ e o nome
+dele termina com o CPF do titular. Só estas colunas são tocadas: números de 11 dígitos em outras
+colunas de texto (``numero_documento``, ``nk_compromisso``, ``objeto``) são fatura e processo, e
+mascará-los estragaria o dado.
+"""
+
+
+def _proteger_itens(view: EspecView, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Devolve ``itens`` com o CPF fora das colunas de nome de credor que a view tem."""
+    colunas = COLUNAS_NOME_CREDOR.intersection(view.colunas)
+    if not colunas:
+        return itens
+    protegidos: list[dict[str, Any]] = []
+    for item in itens:
+        copia = dict(item)
+        for coluna in colunas:
+            valor = copia.get(coluna)
+            if isinstance(valor, str):
+                copia[coluna] = mascarar_nome_credor(valor)
+        protegidos.append(copia)
+    return protegidos
 
 
 class ConsultaView(BaseModel):
@@ -187,6 +216,7 @@ class ServicoLeituraPadrao:
            ``consulta.ordenar_por`` (sem o prefixo ``-``) existe em ``view.colunas``.
         3. Lê a página com ``RepositorioLeitura.listar`` e, se ``consulta.incluir_total``, o
            total com ``RepositorioLeitura.contar``.
+        4. Tira o CPF do titular de MEI das colunas de ``COLUNAS_NOME_CREDOR`` (LGPD).
 
         Raises:
             ErroIntegridadeInterna: se ``recurso`` não é uma view de ``api_smdhc`` (as rotas são
@@ -240,7 +270,7 @@ class ServicoLeituraPadrao:
         total = self._repositorio.contar(view, filtros) if consulta.incluir_total else None
         return PaginaView(
             recurso=recurso,
-            itens=itens,
+            itens=_proteger_itens(view, itens),
             limite=consulta.limite,
             deslocamento=consulta.deslocamento,
             total=total,

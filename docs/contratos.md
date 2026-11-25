@@ -185,6 +185,19 @@ Onde:
 - **`hash_registro(registro)`:** `sha512_hex(json_canonico(registro))` — gravado em `hash_registro` nas tabelas fato.
 - **`hash_atributos(atributos)`:** `sha512_hex(json_canonico(...))` convertendo referências `ChaveNatural` para `{"dimensao": ..., "valores": [...]}` — gravado em `hash_atributos` nas dimensões.
 
+### 4.3 Proteção de CPF (`utils.lgpd`)
+
+Cada função devolve uma cópia. O CPF dos testes (`529.982.247-25`) é um exemplo público, não é de pessoa real.
+
+| Função | Regra | Exemplo |
+| --- | --- | --- |
+| `cpf_valido(valor)` | 11 dígitos, com ou sem `.` e `-`, com os dois dígitos verificadores corretos. Recusa sequências de um dígito só. | `"52998224725" → True`, `"52998224726" → False` |
+| `mascarar_texto(texto)` | Troca por `[CPF protegido]` o CPF com pontuação (sempre) e os 11 dígitos seguidos que passam na conta do CPF. Não toca CNPJ nem números de 11 dígitos que não fecham a conta (fatura, processo). | `"CPF 529.982.247-25" → "CPF [CPF protegido]"` |
+| `mascarar_nome_credor(nome)` | Tira o CPF do fim do nome de MEI, mesmo sem dígito verificador válido. Trata cada nome de uma lista separada por `;`. Se só sobra o CPF, devolve `Pessoa Fisica`. | `"JOSE DA SILVA 52998224725" → "JOSE DA SILVA"` |
+| `mascarar_json(valor)` | Em objeto JSON, chave de documento (`numCpfCnpj`, `COD_CPF_CNPJ_SOF`, `cpfCnpjCredor`) com valor que não é CNPJ vira `[CPF protegido]`, e os nomes do credor no mesmo objeto (`txtRazaoSocial`, `NOM_RZAO_SOCI_SOF`, `razaoSocialCredor`, `txtNomeFantasia`) viram `Pessoa Fisica`. Os demais textos passam por `mascarar_texto`. | `{"numCpfCnpj": "52998224725", "txtRazaoSocial": "JOSE"} → {"numCpfCnpj": "[CPF protegido]", "txtRazaoSocial": "Pessoa Fisica"}` |
+
+Onde se aplica: `ServicoLeituraPadrao` (colunas `credor_exibicao`, `credores_pessoa_juridica` e `nome_fantasia_publico` de qualquer view, em `COLUNAS_NOME_CREDOR`) e `ServicoPainelCargasPadrao` (`dados_rejeitados`, `chave_registro` e `motivo_erro` em `GET /painel/api/cargas/{id_carga}` e `GET /painel/api/exportar/erros`). Requisições e cargas não passam pela máscara por valor: 161 hashes de `etl_requisicao` têm 11 dígitos seguidos que passam na conta do CPF.
+
 ---
 
 ## 5. Mapeamento Campo a Campo dos 4 CSVs do PAINEL
@@ -343,6 +356,7 @@ Notação das fontes:
   - **Serialização de `NUMERIC`:** toda coluna `Numeric` é serializada como `str` com casas decimais fixas (`"1234.50"`) ou `null`, nunca como `float` JSON.
   - **Filtros tipados:** o valor de cada filtro é convertido para o tipo da coluna (inteiro, booleano `true`/`false`, data ou instante ISO 8601, texto); valor que não converte retorna `422`.
   - **Erros (RFC 9457):** todas as respostas de erro (`422`, `500`, `503`) usam `Content-Type: application/problem+json` com `type`, `title`, `status`, `detail` e `instance`. Sem credencial de leitura, `GET /v1/{recurso}` responde `503`.
+  - **CPF (LGPD):** as colunas `credor_exibicao`, `credores_pessoa_juridica` e `nome_fantasia_publico` saem sem o CPF do titular de MEI (seção 4.3). `cnpj_credor` e `cnpjs_credores` continuam públicos.
   - **Somente Leitura:** não existem rotas `POST`, `PUT`, `PATCH` ou `DELETE`.
 
 ### 7.2 CLI (`smdhc-etl`)

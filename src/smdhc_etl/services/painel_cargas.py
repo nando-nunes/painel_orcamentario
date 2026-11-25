@@ -23,6 +23,7 @@ from smdhc_etl.db.repositorios.consultas import RepositorioConsultas
 from smdhc_etl.domain.catalogo import ESPECIFICACOES, Endpoint
 from smdhc_etl.domain.enums import StatusCarga
 from smdhc_etl.errors import ErroIntegridadeInterna
+from smdhc_etl.utils.lgpd import mascarar_json, mascarar_texto
 
 __all__ = [
     "FormatoExportacao",
@@ -81,6 +82,24 @@ def _enriquecer_carga(linha: dict[str, Any]) -> dict[str, Any]:
         "competencia": extrair_competencia_codigo(codigo),
         "duracao_segundos": _calcular_duracao_segundos(iniciado_em, finalizado_em),
     }
+
+
+def _proteger_erro(erro: dict[str, Any]) -> dict[str, Any]:
+    """Tira CPF e nome de pessoa física de uma linha de ``erro_registro_carga`` (LGPD).
+
+    ``dados_rejeitados`` é a linha bruta da fonte, com o documento e o nome do credor. A chave do
+    registro e o motivo do erro são texto livre. Só as linhas de erro passam por aqui: cargas e
+    requisições não têm dado pessoal, e a máscara por valor estragaria os hashes (161 hashes
+    de ``etl_requisicao`` têm 11 dígitos seguidos que passam na conta do CPF).
+    """
+    protegido = dict(erro)
+    if "dados_rejeitados" in protegido:
+        protegido["dados_rejeitados"] = mascarar_json(protegido["dados_rejeitados"])
+    for coluna in ("chave_registro", "motivo_erro"):
+        valor = protegido.get(coluna)
+        if isinstance(valor, str):
+            protegido[coluna] = mascarar_texto(valor)
+    return protegido
 
 
 def _serializar_escalar(valor: Any) -> Any:
@@ -245,7 +264,7 @@ class ServicoPainelCargasPadrao:
         return {
             "carga": _enriquecer_carga(carga_bruta) if isinstance(carga_bruta, dict) else None,
             "requisicoes": detalhe.get("requisicoes", []),
-            "rejeitados": detalhe.get("rejeitados", []),
+            "rejeitados": [_proteger_erro(erro) for erro in detalhe.get("rejeitados", [])],
         }
 
     def exportar(
@@ -278,7 +297,10 @@ class ServicoPainelCargasPadrao:
         elif tipo == "requisicoes":
             linhas = self._consultas.listar_requisicoes(id_carga=id_carga, limite=limite_efetivo)
         elif tipo == "erros":
-            linhas = self._consultas.listar_erros(id_carga=id_carga, limite=limite_efetivo)
+            linhas = [
+                _proteger_erro(erro)
+                for erro in self._consultas.listar_erros(id_carga=id_carga, limite=limite_efetivo)
+            ]
         else:
             raise ErroIntegridadeInterna(f"Tipo de exportação desconhecido: {tipo!r}.")
 
