@@ -12,6 +12,11 @@ git_key.pub
 
 # Arquivos de amostra com CPF e nome real
 gestao_orcamentaria_*.json
+# front-end-next: dumps antigos do Supabase (nomes de MEI com CPF) e captura de tela
+# com nome de pessoa física. Nenhum código usa esses arquivos; ficam só na máquina local.
+front-end-next/data/contratos-2026.json
+front-end-next/data/empenhos-2026.json
+front-end-next/docs/figma-make/referencias/image-6.png
 
 # Logs
 *.log
