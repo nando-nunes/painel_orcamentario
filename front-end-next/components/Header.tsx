@@ -1,12 +1,10 @@
 'use client'
 
 import { cn } from '../lib/ui'
-import { OrgSwitcher } from './OrgSwitcher'
-import { Can } from './Can'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-export type TabKey = 'executiva' | 'sei' | 'fornecedores' | 'emendas' | 'contratos' | 'etl' | 'cadastros' | 'organizacao' | 'perfil' | 'componentes'
+export type TabKey = 'executiva' | 'sei' | 'fornecedores' | 'emendas' | 'contratos' | 'etl' | 'cadastros' | 'componentes'
 
 const TABS: { key: TabKey; label: string; href: string }[] = [
   { key: 'executiva', label: 'Visão Executiva', href: '/' },
@@ -19,7 +17,6 @@ const TABS: { key: TabKey; label: string; href: string }[] = [
 const ADMIN_TABS: { key: TabKey; label: string; href: string }[] = [
   { key: 'etl', label: 'Monitoramento ETL', href: '/admin/etl' },
   { key: 'cadastros', label: 'Cadastros', href: '/admin/cadastros' },
-  { key: 'organizacao', label: 'Organização', href: '/admin/organizacao' },
 ]
 
 const TRAILING_TABS: { key: TabKey; label: string; href: string }[] = [
@@ -78,12 +75,6 @@ export function Header() {
               <span className="text-slate-700">FUMCAD</span> · <span className="text-slate-700">FMID</span>
             </p>
           </div>
-          <div className="absolute right-0 top-1/2 flex -translate-y-1/2 items-center gap-2">
-            <OrgSwitcher />
-            <Link href="/perfil" aria-label="Abrir perfil" title="Perfil" className={`flex size-9 items-center justify-center rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand ${pathname === '/perfil' ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink-soft hover:border-slate-300 hover:text-brand'}`}>
-              <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5" /><path d="M4.5 21a7.5 7.5 0 0 1 15 0" /></svg>
-            </Link>
-          </div>
         </div>
       </div>
 
@@ -94,9 +85,7 @@ export function Header() {
       >
         <div className="flex min-w-max items-end gap-1" style={{ background: 'none' }}>
           {TABS.map(renderTab)}
-          <Can roles={['admin']}>
-            {ADMIN_TABS.map((tabItem, index) => renderTab(tabItem, TABS.length + index))}
-          </Can>
+          {ADMIN_TABS.map((tabItem, index) => renderTab(tabItem, TABS.length + index))}
           {TRAILING_TABS.map((tabItem, index) => renderTab(tabItem, TABS.length + ADMIN_TABS.length + index))}
         </div>
       </nav>

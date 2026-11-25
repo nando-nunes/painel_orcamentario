@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react'
 import type { NeonInvitation, NeonOrganization } from '@/data/schema'
-import { getOrganization, getOrganizationInvitations, getOrganizationMembers, request, type OrganizationMember } from '@/lib/api'
+import { request } from '@/lib/api'
+import { getOrganization, getOrganizationInvitations, getOrganizationMembers, type OrganizationMember } from '@/feature_login/lib/api.auth'
 import { BaseCard as Card, Btn, ChevronDownIcon, TextInput } from '@/lib/atoms'
 import { useApi } from '@/hooks/useApi'
 

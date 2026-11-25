@@ -4,7 +4,6 @@ import { useMemo, useState } from 'react'
 import { Card, Search, cn, brl } from '../lib/ui'
 import { createContrato, deleteContrato, getContratos, updateContrato } from '../lib/api'
 import { useApi } from '../hooks/useApi'
-import { Can } from '../components/Can'
 import {
   CONTRATO_COORDENACOES,
   type ContratoCadastrado,
@@ -377,7 +376,7 @@ export function Contratos() {
                       >
                         <PencilIcon />
                       </button>
-                      <Can roles={['admin']}><button onClick={() => void remove(c.id)} title="Excluir" className="rounded p-1.5 text-slate-500 transition-colors hover:bg-red-100 hover:text-red-600"><TrashIcon /></button></Can>
+                      <button onClick={() => void remove(c.id)} title="Excluir" className="rounded p-1.5 text-slate-500 transition-colors hover:bg-red-100 hover:text-red-600"><TrashIcon /></button>
                     </div>
                   </td>
                 </tr>
@@ -565,7 +564,7 @@ function Editor({
                 <Field label="Dias ( → 31/12)" value={dias} readOnly />
                 <Field label="Reajuste no ano" value={brl(reajusteNoAno(draft, a.indice))} readOnly />
                 <Field label={`Provisão ${anoBase + i + 2}`} value={brl(provisaoAnoSeguinte(draft, a.indice))} readOnly />
-                <Can roles={['admin']}><button onClick={() => removeAditamento(i)} title="Remover aditamento" className="mb-1 flex h-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600"><TrashIcon /></button></Can>
+                <button onClick={() => removeAditamento(i)} title="Remover aditamento" className="mb-1 flex h-9 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-red-50 hover:text-red-600"><TrashIcon /></button>
               </div>
             ))}
             {draft.aditamentos.length === 0 && (

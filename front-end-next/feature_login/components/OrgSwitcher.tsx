@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { useAuth } from '@/lib/AuthContext'
+import { useAuth } from '@/feature_login/lib/AuthContext'
 
 export function OrgSwitcher() {
   const [open, setOpen] = useState(false)

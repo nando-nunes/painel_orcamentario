@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { useAuth } from '@/lib/AuthContext'
+import { useAuth } from '@/feature_login/lib/AuthContext'
 
 type CanProps = {
   roles: readonly string[]

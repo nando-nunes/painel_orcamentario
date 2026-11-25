@@ -1,11 +1,12 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
-import { useAuth } from '@/lib/AuthContext'
-import { getActiveSessions, request } from '@/lib/api'
+import { useAuth } from '@/feature_login/lib/AuthContext'
+import { request } from '@/lib/api'
+import { getActiveSessions } from '@/feature_login/lib/api.auth'
 import { BaseCard as Card, Btn, TextInput } from '@/lib/atoms'
 import { useApi } from '@/hooks/useApi'
-import { Can } from '@/components/Can'
+import { Can } from '@/feature_login/components/Can'
 
 const formatDateTime = (value: Date | string) => new Date(value).toLocaleString('pt-BR', { dateStyle: 'medium', timeStyle: 'short' })
 
