@@ -1,116 +1,678 @@
 'use client'
 
-import { useState } from 'react'
-import type { ControleCarga, ErroRegistroCarga, StgRawJson, VwStgJsonFazenda } from '@/data/schema'
-import { getErrosCargaFiltrados, getStagingRawJson, getVwStgJsonFazenda, request } from '@/lib/api'
-import { BaseCard as Card, Btn, ExpandableTableRow, ProcessSlideOver } from '@/lib/atoms'
+import { Fragment, useState, type FormEvent } from 'react'
+import { ErroApi } from '@/components/ErroApi'
 import { JsonViewer } from '@/components/JsonViewer'
-import { StatusPill, cn } from '@/lib/ui'
+import type { ControleCarga, ErroRegistroCarga, RequisicaoCarga, ResumoPainel, StatusCarga, StatusCorrecao } from '@/data/schema'
 import { useApi } from '@/hooks/useApi'
 import { useCargas } from '@/hooks/useCargas'
+import { useReconciliacao } from '@/hooks/useReconciliacao'
+import { getDetalheCarga, urlExportacaoPainel, type LinhaView, type TipoExportacaoPainel } from '@/lib/api'
+import { BaseCard as Card, Btn, ProcessSlideOver } from '@/lib/atoms'
+import { formatBRL } from '@/lib/decimal'
+import { formatarIntervalo, paginaDoDeslocamento, podeAvancarPagina, podeVoltarPagina } from '@/lib/paginacao'
+import { StatusPill, cn } from '@/lib/ui'
 
-type EtlView = 'cargas' | 'erros' | 'staging'
+type AbaEtl = 'cargas' | 'erros' | 'reconciliacao'
+type TomPill = 'blue' | 'green' | 'amber' | 'red' | 'slate'
+type ChaveMedida = 'orcado_atualizado' | 'empenhado_liquido' | 'liquidado' | 'pago_exercicio'
+type LinhaReconciliacao = LinhaView<'reconciliacao_painel_api_sof'>
 
-const statusTone: Record<ControleCarga['status'], 'blue' | 'green' | 'amber'> = {
-  'EM ANDAMENTO': 'blue',
+/** Cargas do resumo (`?ultimas=N`). */
+const ULTIMAS_CARGAS = 50
+/** Requisições e rejeições carregadas por carga. Acima disso, a tela avisa e aponta a exportação. */
+const LIMITE_DETALHE = 500
+const LIMITE_RECONCILIACAO = 50
+
+const STATUS_CARGA: StatusCarga[] = ['EM_ANDAMENTO', 'SUCESSO', 'PARCIAL', 'ERRO', 'CANCELADO']
+
+const TOM_CARGA: Record<StatusCarga, TomPill> = {
+  EM_ANDAMENTO: 'blue',
   SUCESSO: 'green',
-  ERRO: 'amber',
+  PARCIAL: 'amber',
+  ERRO: 'red',
+  CANCELADO: 'slate',
 }
 
-const formatDateTime = (value: Date | string | null) => value ? new Date(value).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' }) : '—'
-
-function SubNav({ view, onView }: { view: EtlView; onView: (view: EtlView) => void }) {
-  const items: { key: EtlView; label: string }[] = [{ key: 'cargas', label: 'Cargas' }, { key: 'erros', label: 'Erros' }, { key: 'staging', label: 'Staging' }]
-  return <div className="flex gap-1 rounded-lg border border-line bg-white p-1">{items.map((item) => <button key={item.key} type="button" onClick={() => onView(item.key)} className={cn('rounded-md px-3 py-1.5 text-sm font-semibold transition-colors', view === item.key ? 'bg-brand text-white' : 'text-ink-soft hover:bg-slate-50')}>{item.label}</button>)}</div>
+const TOM_CORRECAO: Record<StatusCorrecao, TomPill> = {
+  PENDENTE: 'amber',
+  IGNORADO: 'slate',
+  CORRIGIDO: 'green',
+  REPROCESSADO: 'blue',
 }
 
-function LoadCard({ carga, onOpen }: { carga: ControleCarga; onOpen: () => void }) {
-  const processed = carga.qtd_linhas_inseridas + carga.qtd_linhas_atualizadas + carga.qtd_linhas_rejeitadas
-  const progress = carga.qtd_linhas_lidas > 0 ? Math.min(100, Math.round((processed / carga.qtd_linhas_lidas) * 100)) : 0
-  return <Card className="cursor-pointer p-4 transition-all hover:-translate-y-0.5 hover:border-slate-300" onClick={onOpen}>
-    <div className="flex items-start justify-between gap-3"><p className="min-w-0 truncate font-semibold text-ink" title={carga.origem}>{carga.origem}</p><StatusPill tone={statusTone[carga.status]}>{carga.status}</StatusPill></div>
-    <p className="mt-2 text-xs tabular-nums text-muted">Início: {formatDateTime(carga.data_inicio)}</p>
-    <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-2 border-y border-line py-3 text-xs"><div><dt className="text-muted">Inseridas</dt><dd className="mt-0.5 font-bold tabular-nums text-ink">{carga.qtd_linhas_inseridas.toLocaleString('pt-BR')}</dd></div><div><dt className="text-muted">Atualizadas</dt><dd className="mt-0.5 font-bold tabular-nums text-ink">{carga.qtd_linhas_atualizadas.toLocaleString('pt-BR')}</dd></div></dl>
-    {carga.status === 'EM ANDAMENTO' && <div className="mt-4"><div className="mb-1.5 flex justify-between text-[11px] font-semibold text-ink-soft"><span>Processamento</span><span className="tabular-nums">{progress}%</span></div><div className="h-1.5 overflow-hidden rounded-full bg-blue-100"><span className="block h-full rounded-full bg-brand transition-[width] duration-700 ease-out animate-pulse" style={{ width: `${progress}%` }} /></div></div>}
-  </Card>
+const MEDIDAS: { chave: ChaveMedida; rotulo: string }[] = [
+  { chave: 'orcado_atualizado', rotulo: 'Orçado atualizado' },
+  { chave: 'empenhado_liquido', rotulo: 'Empenhado líquido' },
+  { chave: 'liquidado', rotulo: 'Liquidado' },
+  { chave: 'pago_exercicio', rotulo: 'Pago no exercício' },
+]
+
+const estiloBotao =
+  'inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink-soft transition-colors hover:bg-slate-50'
+
+function inteiro(valor: number | null | undefined): string {
+  return valor === null || valor === undefined ? '—' : valor.toLocaleString('pt-BR')
 }
 
-function LoadDetails({ carga }: { carga: ControleCarga }) {
-  const fields: [string, string | number][] = [
-    ['ID', carga.id], ['Origem', carga.origem], ['Status', carga.status], ['Data de início', formatDateTime(carga.data_inicio)], ['Data de término', formatDateTime(carga.data_fim)], ['Linhas lidas', carga.qtd_linhas_lidas], ['Linhas inseridas', carga.qtd_linhas_inseridas], ['Linhas atualizadas', carga.qtd_linhas_atualizadas], ['Linhas rejeitadas', carga.qtd_linhas_rejeitadas],
+function texto(valor: string | null | undefined): string {
+  return valor ? valor : '—'
+}
+
+function dataHora(valor: string | null): string {
+  if (!valor) return '—'
+  const data = new Date(valor)
+  return Number.isNaN(data.getTime()) ? '—' : data.toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'medium' })
+}
+
+/** Data sem horário (`AAAA-MM-DD`), montada sem passar pelo fuso horário. */
+function dataSimples(valor: string | null): string {
+  if (!valor) return '—'
+  const [ano, mes, dia] = valor.split('-')
+  return ano && mes && dia ? `${dia}/${mes}/${ano}` : valor
+}
+
+/** Competência `MM/AAAA` a partir de `ano_referencia` e `mes_referencia`. */
+function competencia(linha: { ano_referencia?: number | null; mes_referencia?: number | null }): string {
+  if (!linha.ano_referencia || !linha.mes_referencia) return '—'
+  return `${String(linha.mes_referencia).padStart(2, '0')}/${linha.ano_referencia}`
+}
+
+function valorDaMedida(linha: LinhaReconciliacao, prefixo: 'painel' | 'sof' | 'dif', medida: ChaveMedida): string | null {
+  const chave = `${prefixo}_${medida}` as const
+  return linha[chave] ?? null
+}
+
+function Exportar({ tipo, rotulo, idCarga }: { tipo: TipoExportacaoPainel; rotulo: string; idCarga?: number }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-xs font-semibold text-muted">{rotulo}</span>
+      <a href={urlExportacaoPainel(tipo, 'csv', idCarga)} download className={estiloBotao}>
+        CSV
+      </a>
+      <a href={urlExportacaoPainel(tipo, 'json', idCarga)} download className={estiloBotao}>
+        JSON
+      </a>
+    </div>
+  )
+}
+
+function Indicador({ rotulo, valor }: { rotulo: string; valor: string }) {
+  return (
+    <Card className="p-4">
+      <p className="text-[10px] font-bold uppercase tracking-wider text-muted">{rotulo}</p>
+      <p className="mt-2 font-archivo text-xl font-black tabular-nums text-ink">{valor}</p>
+    </Card>
+  )
+}
+
+function SubNav({ aba, onAba }: { aba: AbaEtl; onAba: (aba: AbaEtl) => void }) {
+  const itens: { chave: AbaEtl; rotulo: string }[] = [
+    { chave: 'cargas', rotulo: 'Cargas' },
+    { chave: 'erros', rotulo: 'Erros' },
+    { chave: 'reconciliacao', rotulo: 'Reconciliação' },
   ]
-  return <div className="space-y-6"><dl className="divide-y divide-line rounded-lg border border-line">{fields.map(([label, value]) => <div key={label} className="flex items-start justify-between gap-4 px-3.5 py-3 text-sm"><dt className="text-muted">{label}</dt><dd className="max-w-[60%] break-words text-right font-semibold tabular-nums text-ink">{typeof value === 'number' ? value.toLocaleString('pt-BR') : value}</dd></div>)}</dl>{carga.msg_erro && <div><p className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-danger">Mensagem de erro</p><pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-950">{carga.msg_erro}</pre></div>}</div>
+  return (
+    <div className="flex flex-wrap gap-1 rounded-lg border border-line bg-white p-1">
+      {itens.map((item) => (
+        <button
+          key={item.chave}
+          type="button"
+          aria-pressed={aba === item.chave}
+          onClick={() => onAba(item.chave)}
+          className={cn(
+            'rounded-md px-3 py-1.5 text-sm font-semibold transition-colors',
+            aba === item.chave ? 'bg-brand text-white' : 'text-ink-soft hover:bg-slate-50',
+          )}
+        >
+          {item.rotulo}
+        </button>
+      ))}
+    </div>
+  )
 }
 
-function CargasView({ loads }: { loads: ReturnType<typeof useCargas> }) {
-  const { data, loading, error } = loads
-  const [selected, setSelected] = useState<ControleCarga | null>(null)
-  const statuses: ControleCarga['status'][] = ['EM ANDAMENTO', 'SUCESSO', 'ERRO']
-  return <><div className="grid gap-4 lg:grid-cols-3">{statuses.map((status) => { const cargas = data?.filter((item) => item.status === status) ?? []; return <section key={status} className="rounded-xl border border-line bg-slate-50/70 p-3"><div className="mb-3 flex items-center justify-between border-b border-line px-1 pb-3"><StatusPill tone={statusTone[status]}>{status}</StatusPill><span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-muted">{cargas.length}</span></div><div className="space-y-3">{loading && <p className="p-4 text-center text-sm text-muted">Carregando…</p>}{error && <p className="p-4 text-center text-sm text-danger">{error.message}</p>}{cargas.map((carga) => <LoadCard key={carga.id} carga={carga} onOpen={() => setSelected(carga)} />)}{!loading && !error && cargas.length === 0 && <p className="p-4 text-center text-xs text-muted">Nenhuma carga neste estado.</p>}</div></section>})}</div><ProcessSlideOver open={Boolean(selected)} onClose={() => setSelected(null)} processNumber={selected ? `Carga ${selected.id}` : ''} details={selected ? <LoadDetails carga={selected} /> : null} history={selected ? <div className="space-y-3 text-sm text-ink-soft"><p>Iniciada em {formatDateTime(selected.data_inicio)}.</p><p>{selected.data_fim ? `Finalizada em ${formatDateTime(selected.data_fim)}.` : 'Processamento em andamento.'}</p></div> : null} /></>
+function MedidaCarga({ rotulo, valor }: { rotulo: string; valor: number }) {
+  return (
+    <div>
+      <dt className="text-muted">{rotulo}</dt>
+      <dd className="mt-0.5 font-bold tabular-nums text-ink">{inteiro(valor)}</dd>
+    </div>
+  )
 }
 
-function MultiPillGroup({ options, selected, onChange, allLabel = 'Todos' }: { options: string[]; selected: string[]; onChange: (values: string[]) => void; allLabel?: string }) {
-  const isAllSelected = selected.length === 0 || selected.includes(allLabel)
-  const toggle = (option: string) => {
-    if (option === allLabel) return onChange([allLabel])
-    const next = selected.includes(option) ? selected.filter((item) => item !== option && item !== allLabel) : [...selected.filter((item) => item !== allLabel), option]
-    onChange(next.length === 0 || next.length === options.length - 1 ? [allLabel] : next)
+function CartaoCarga({ carga, onAbrir }: { carga: ControleCarga; onAbrir: () => void }) {
+  return (
+    <Card className="cursor-pointer p-4 transition-all hover:-translate-y-0.5 hover:border-slate-300" onClick={onAbrir}>
+      <div className="flex items-start justify-between gap-3">
+        <p className="min-w-0 truncate font-semibold text-ink" title={carga.codigo_execucao}>
+          {carga.endpoint ?? carga.codigo_execucao}
+        </p>
+        <StatusPill tone={TOM_CARGA[carga.status]}>{carga.status}</StatusPill>
+      </div>
+      <p className="mt-2 text-xs tabular-nums text-muted">
+        Carga {carga.id_carga} · competência {texto(carga.competencia)}
+      </p>
+      <p className="mt-1 text-xs tabular-nums text-muted">Início: {dataHora(carga.iniciado_em)}</p>
+      <dl className="mt-4 grid grid-cols-3 gap-x-3 gap-y-2 border-t border-line pt-3 text-xs">
+        <MedidaCarga rotulo="Inseridas" valor={carga.qtd_linhas_inseridas} />
+        <MedidaCarga rotulo="Atualizadas" valor={carga.qtd_linhas_atualizadas} />
+        <MedidaCarga rotulo="Rejeitadas" valor={carga.qtd_linhas_rejeitadas} />
+      </dl>
+      {carga.status === 'EM_ANDAMENTO' && (
+        <p className="mt-3 animate-pulse text-[11px] font-semibold text-brand">Processamento em andamento</p>
+      )}
+    </Card>
+  )
+}
+
+function CargaDetalhes({ carga }: { carga: ControleCarga }) {
+  const campos: [string, string][] = [
+    ['Código de execução', carga.codigo_execucao],
+    ['Origem', carga.cod_origem_dado],
+    ['Endpoint', texto(carga.endpoint)],
+    ['Competência', texto(carga.competencia)],
+    ['Tipo', carga.tipo_carga],
+    ['Janela', carga.janela_inicial || carga.janela_final ? `${dataSimples(carga.janela_inicial)} a ${dataSimples(carga.janela_final)}` : '—'],
+    ['Início', dataHora(carga.iniciado_em)],
+    ['Término', dataHora(carga.finalizado_em)],
+    ['Duração', carga.duracao_segundos === null ? '—' : `${carga.duracao_segundos.toLocaleString('pt-BR', { maximumFractionDigits: 2 })} s`],
+    ['Requisições registradas', inteiro(carga.qtd_requisicoes_registrada)],
+    ['Requisições com erro', inteiro(carga.qtd_requisicoes_erro)],
+    ['Linhas lidas', inteiro(carga.qtd_linhas_lidas)],
+    ['Linhas inseridas', inteiro(carga.qtd_linhas_inseridas)],
+    ['Linhas atualizadas', inteiro(carga.qtd_linhas_atualizadas)],
+    ['Linhas rejeitadas', inteiro(carga.qtd_linhas_rejeitadas)],
+    ['Erros pendentes', inteiro(carga.erros_pendentes)],
+  ]
+  return (
+    <div className="space-y-5">
+      <dl className="divide-y divide-line rounded-lg border border-line">
+        {campos.map(([rotulo, valor]) => (
+          <div key={rotulo} className="flex items-start justify-between gap-4 px-3.5 py-2.5 text-sm">
+            <dt className="text-muted">{rotulo}</dt>
+            <dd className="max-w-[60%] break-words text-right font-semibold tabular-nums text-ink">{valor}</dd>
+          </div>
+        ))}
+      </dl>
+      {carga.mensagem_erro && (
+        <div>
+          <p className="mb-2 text-[10px] font-black uppercase tracking-[0.16em] text-danger">Mensagem de erro</p>
+          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-red-200 bg-red-50 p-3 text-xs leading-5 text-red-950">
+            {carga.mensagem_erro}
+          </pre>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RequisicoesDaCarga({
+  idCarga,
+  carga,
+  requisicoes,
+}: {
+  idCarga: number
+  carga: ControleCarga | null
+  requisicoes: RequisicaoCarga[]
+}) {
+  const cheia = requisicoes.length >= LIMITE_DETALHE
+  return (
+    <div className="space-y-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-ink-soft">
+          {carga
+            ? `${inteiro(requisicoes.length)} de ${inteiro(carga.qtd_requisicoes_registrada)} requisições carregadas.`
+            : 'Carregando requisições…'}
+        </p>
+        <Exportar tipo="requisicoes" rotulo="Exportar requisições" idCarga={idCarga} />
+      </div>
+      {cheia && (
+        <p className="text-xs text-amber-700">Mostrando as primeiras {LIMITE_DETALHE} requisições. A exportação traz todas.</p>
+      )}
+      <div className="max-h-[60vh] overflow-auto rounded-lg border border-line">
+        <table className="w-full min-w-[620px] text-left text-xs">
+          <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted">
+            <tr>
+              <th className="px-3 py-2.5">ID</th>
+              <th className="px-3 py-2.5">Endpoint</th>
+              <th className="px-3 py-2.5">Página</th>
+              <th className="px-3 py-2.5">Competência</th>
+              <th className="px-3 py-2.5">HTTP</th>
+              <th className="px-3 py-2.5">Situação SOF</th>
+              <th className="px-3 py-2.5">Registros</th>
+              <th className="px-3 py-2.5">Finalizada em</th>
+            </tr>
+          </thead>
+          <tbody>
+            {requisicoes.map((requisicao) => (
+              <tr key={requisicao.id_requisicao} className="border-t border-line text-ink-soft">
+                <td className="px-3 py-2 font-mono text-ink">{requisicao.id_requisicao}</td>
+                <td className="px-3 py-2">{requisicao.cod_endpoint}</td>
+                <td className="px-3 py-2 tabular-nums">{requisicao.num_pagina}</td>
+                <td className="px-3 py-2 tabular-nums">{competencia(requisicao)}</td>
+                <td className="px-3 py-2 tabular-nums">{requisicao.http_status ?? '—'}</td>
+                <td className="px-3 py-2">{requisicao.status_sof}</td>
+                <td className="px-3 py-2 tabular-nums">{inteiro(requisicao.qtd_registros)}</td>
+                <td className="px-3 py-2 tabular-nums">{dataHora(requisicao.finalizado_em)}</td>
+              </tr>
+            ))}
+            {carga !== null && requisicoes.length === 0 && (
+              <tr>
+                <td colSpan={8} className="p-6 text-center text-muted">
+                  Nenhuma requisição registrada.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+function GavetaCarga({ idCarga, onFechar }: { idCarga: number; onFechar: () => void }) {
+  const detalhe = useApi(() => getDetalheCarga(idCarga, LIMITE_DETALHE), [idCarga])
+  const carga = detalhe.data?.carga ?? null
+  return (
+    <ProcessSlideOver
+      open
+      onClose={onFechar}
+      eyebrow="Carga do ETL"
+      processNumber={`Carga ${idCarga}`}
+      details={
+        detalhe.error ? (
+          <ErroApi erro={detalhe.error} />
+        ) : carga ? (
+          <CargaDetalhes carga={carga} />
+        ) : (
+          <p className="text-sm text-muted">Carregando…</p>
+        )
+      }
+      history={
+        detalhe.error ? (
+          <ErroApi erro={detalhe.error} />
+        ) : (
+          <RequisicoesDaCarga idCarga={idCarga} carga={carga} requisicoes={detalhe.data?.requisicoes ?? []} />
+        )
+      }
+    />
+  )
+}
+
+function CargasView({
+  resumo,
+  carregando,
+  erro,
+}: {
+  resumo: ResumoPainel | null
+  carregando: boolean
+  erro: Error | null
+}) {
+  const [abertaId, setAbertaId] = useState<number | null>(null)
+  const cargas = resumo?.cargas ?? []
+  const kpis = resumo?.kpis
+  return (
+    <div className="space-y-6">
+      {erro && <ErroApi erro={erro} />}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
+        <Indicador rotulo={`Cargas (últimas ${ULTIMAS_CARGAS})`} valor={inteiro(kpis?.total_cargas)} />
+        <Indicador rotulo="Requisições" valor={inteiro(kpis?.total_requisicoes)} />
+        <Indicador rotulo="Linhas inseridas" valor={inteiro(kpis?.total_linhas_inseridas)} />
+        <Indicador rotulo="Linhas atualizadas" valor={inteiro(kpis?.total_linhas_atualizadas)} />
+        <Indicador rotulo="Linhas rejeitadas" valor={inteiro(kpis?.total_linhas_rejeitadas)} />
+        <Indicador
+          rotulo="Endpoints executados"
+          valor={kpis ? `${inteiro(kpis.endpoints_executados)} de ${inteiro(kpis.endpoints_em_escopo)}` : '—'}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-ink-soft">
+          Somente leitura. A lista se atualiza a cada 5 segundos enquanto houver carga em andamento.
+        </p>
+        <Exportar tipo="cargas" rotulo="Histórico de cargas (até 1000 mais recentes)" />
+      </div>
+      {carregando && resumo === null && <p className="text-sm text-muted">Carregando cargas…</p>}
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+        {STATUS_CARGA.map((status) => {
+          const itens = cargas.filter((carga) => carga.status === status)
+          return (
+            <section key={status} className="rounded-xl border border-line bg-slate-50/70 p-3">
+              <div className="mb-3 flex items-center justify-between border-b border-line px-1 pb-3">
+                <StatusPill tone={TOM_CARGA[status]}>{status}</StatusPill>
+                <span className="rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-muted">
+                  {itens.length}
+                </span>
+              </div>
+              <div className="space-y-3">
+                {itens.map((carga) => (
+                  <CartaoCarga key={carga.id_carga} carga={carga} onAbrir={() => setAbertaId(carga.id_carga)} />
+                ))}
+                {resumo !== null && itens.length === 0 && (
+                  <p className="p-4 text-center text-xs text-muted">Nenhuma carga neste estado.</p>
+                )}
+              </div>
+            </section>
+          )
+        })}
+      </div>
+      {abertaId !== null && <GavetaCarga key={abertaId} idCarga={abertaId} onFechar={() => setAbertaId(null)} />}
+    </div>
+  )
+}
+
+function RejeicoesDaCarga({ idCarga }: { idCarga: number }) {
+  const detalhe = useApi(() => getDetalheCarga(idCarga, LIMITE_DETALHE), [idCarga])
+  const [registroAberto, setRegistroAberto] = useState<ErroRegistroCarga | null>(null)
+  const rejeitados = detalhe.data?.rejeitados ?? []
+  const cheia = rejeitados.length >= LIMITE_DETALHE
+
+  return (
+    <>
+      <Card className="overflow-hidden">
+        <div className="flex flex-col gap-3 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-archivo font-black text-ink">Registros rejeitados da carga {idCarga}</h2>
+            <p className="mt-1 text-sm text-ink-soft">
+              {detalhe.data ? `${inteiro(rejeitados.length)} registros rejeitados carregados.` : 'Carregando…'} Somente
+              leitura: o status de correção não muda aqui.
+            </p>
+          </div>
+          <Exportar tipo="erros" rotulo="Exportar erros" idCarga={idCarga} />
+        </div>
+        {detalhe.error && (
+          <div className="p-5">
+            <ErroApi erro={detalhe.error} />
+          </div>
+        )}
+        {cheia && (
+          <p className="px-5 pt-4 text-xs text-amber-700">
+            Mostrando os primeiros {LIMITE_DETALHE} registros. A exportação traz todos.
+          </p>
+        )}
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1040px] text-left">
+            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted">
+              <tr>
+                <th className="px-5 py-3">ID erro</th>
+                <th className="px-3 py-3">Tabela destino</th>
+                <th className="px-3 py-3">Chave do registro</th>
+                <th className="px-3 py-3">Motivo</th>
+                <th className="px-3 py-3">Categoria</th>
+                <th className="px-3 py-3">Criado em</th>
+                <th className="px-3 py-3">Status de correção</th>
+                <th className="px-5 py-3 text-right">Dados</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rejeitados.map((erro) => (
+                <tr key={erro.id_erro} className="border-t border-line text-sm text-ink-soft transition-colors hover:bg-slate-50">
+                  <td className="px-5 py-3 font-mono text-xs text-ink">{erro.id_erro}</td>
+                  <td className="px-3 py-3 font-mono text-xs">{erro.tabela_destino}</td>
+                  <td className="max-w-56 px-3 py-3">
+                    <span className="block truncate font-mono text-xs" title={texto(erro.chave_registro)}>
+                      {texto(erro.chave_registro)}
+                    </span>
+                  </td>
+                  <td className="max-w-72 px-3 py-3">
+                    <span className="block truncate text-xs" title={erro.motivo_erro}>
+                      {erro.motivo_erro}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 text-xs">{texto(erro.categoria_erro)}</td>
+                  <td className="px-3 py-3 text-xs tabular-nums">{dataHora(erro.criado_em)}</td>
+                  <td className="px-3 py-3">
+                    <StatusPill tone={TOM_CORRECAO[erro.status_correcao]}>{erro.status_correcao}</StatusPill>
+                  </td>
+                  <td className="px-5 py-3 text-right">
+                    <Btn size="sm" variant="ghost" onClick={() => setRegistroAberto(erro)}>
+                      Ver dados
+                    </Btn>
+                  </td>
+                </tr>
+              ))}
+              {detalhe.loading && detalhe.data === null && (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-sm text-muted">
+                    Carregando registros…
+                  </td>
+                </tr>
+              )}
+              {detalhe.data !== null && rejeitados.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="p-10 text-center text-sm text-muted">
+                    Esta carga não tem registros rejeitados.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </Card>
+      {registroAberto !== null && (
+        <ProcessSlideOver
+          open
+          onClose={() => setRegistroAberto(null)}
+          eyebrow="Registro rejeitado"
+          processNumber={`Erro ${registroAberto.id_erro}`}
+          details={
+            <div className="space-y-5">
+              <dl className="divide-y divide-line rounded-lg border border-line text-sm">
+                <div className="flex justify-between gap-4 px-3 py-2.5">
+                  <dt className="text-muted">Tabela destino</dt>
+                  <dd className="font-mono text-ink">{registroAberto.tabela_destino}</dd>
+                </div>
+                <div className="flex justify-between gap-4 px-3 py-2.5">
+                  <dt className="text-muted">Chave do registro</dt>
+                  <dd className="break-all font-mono text-ink">{texto(registroAberto.chave_registro)}</dd>
+                </div>
+                <div className="flex justify-between gap-4 px-3 py-2.5">
+                  <dt className="text-muted">Motivo</dt>
+                  <dd className="max-w-[65%] text-right text-ink">{registroAberto.motivo_erro}</dd>
+                </div>
+              </dl>
+              <JsonViewer data={registroAberto.dados_rejeitados} />
+            </div>
+          }
+          history={<p className="text-sm text-ink-soft">Registrado em {dataHora(registroAberto.criado_em)}.</p>}
+        />
+      )}
+    </>
+  )
+}
+
+function ErrosView({ resumo, erro }: { resumo: ResumoPainel | null; erro: Error | null }) {
+  const [digitado, setDigitado] = useState('')
+  const [escolhida, setEscolhida] = useState<number | null>(null)
+  const cargas = resumo?.cargas ?? []
+  const comRejeicao = cargas.filter((carga) => carga.qtd_linhas_rejeitadas > 0)
+  const idAtivo = escolhida ?? comRejeicao[0]?.id_carga ?? cargas[0]?.id_carga ?? null
+
+  const abrirCarga = (evento: FormEvent<HTMLFormElement>) => {
+    evento.preventDefault()
+    const numero = Number(digitado)
+    if (Number.isInteger(numero) && numero >= 1) setEscolhida(numero)
   }
-  return <div className="flex flex-wrap gap-2">{options.map((option) => { const active = option === allLabel ? isAllSelected : selected.includes(option); return <button key={option} type="button" onClick={() => toggle(option)} aria-pressed={active} className={cn('rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors', active ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink-soft hover:bg-slate-50')}>{option}</button> })}</div>
+
+  return (
+    <div className="space-y-5">
+      {erro && <ErroApi erro={erro} />}
+      <Card className="p-5">
+        <form onSubmit={abrirCarga} className="flex flex-wrap items-end gap-3">
+          <label className="text-xs font-semibold text-ink-soft">
+            ID da carga
+            <input
+              type="number"
+              min={1}
+              inputMode="numeric"
+              value={digitado}
+              onChange={(evento) => setDigitado(evento.target.value)}
+              placeholder="ex.: 405"
+              className="mt-1 block w-40 rounded-md border border-line bg-white px-3 py-2 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/10"
+            />
+          </label>
+          <Btn type="submit" size="sm">
+            Abrir carga
+          </Btn>
+        </form>
+        {comRejeicao.length > 0 && (
+          <div className="mt-4">
+            <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Cargas recentes com rejeições</p>
+            <div className="flex flex-wrap gap-2">
+              {comRejeicao.map((carga) => (
+                <button
+                  key={carga.id_carga}
+                  type="button"
+                  aria-pressed={carga.id_carga === idAtivo}
+                  onClick={() => setEscolhida(carga.id_carga)}
+                  className={cn(
+                    'rounded-full border px-3 py-1.5 text-xs font-semibold tabular-nums transition-colors',
+                    carga.id_carga === idAtivo ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink-soft hover:bg-slate-50',
+                  )}
+                >
+                  {carga.id_carga}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="mt-4 text-xs text-muted">
+          A lista traz só as últimas {ULTIMAS_CARGAS} cargas. Para outra carga, digite o ID.
+        </p>
+      </Card>
+      {idAtivo !== null && <RejeicoesDaCarga key={idAtivo} idCarga={idAtivo} />}
+      {idAtivo === null && !erro && <p className="text-sm text-muted">Carregando cargas…</p>}
+    </div>
+  )
 }
 
-function ErrorsView() {
-  const errors = useApi<ErroRegistroCarga[]>(getErrosCargaFiltrados, [])
-  const [cargas, setCargas] = useState<string[]>(['Todos'])
-  const [tabelas, setTabelas] = useState<string[]>(['Todos'])
-  const [statuses, setStatuses] = useState<string[]>(['Todos'])
-  const [payload, setPayload] = useState<ErroRegistroCarga | null>(null)
-  const [optimisticStatuses, setOptimisticStatuses] = useState<Record<string, ErroRegistroCarga['status_correcao']>>({})
-  const allErrors = errors.data ?? []
-  const errorData = allErrors.map((error) => ({ ...error, status_correcao: optimisticStatuses[error.id_erro] ?? error.status_correcao }))
-  const cargaOptions = ['Todos', ...Array.from(new Set(allErrors.map((error) => error.id_carga)))]
-  const tabelaOptions = ['Todos', ...Array.from(new Set(allErrors.map((error) => error.tabela_destino)))]
-  const statusOptions = ['Todos', 'PENDENTE', 'IGNORADO', 'CORRIGIDO']
-  const filtered = errorData.filter((error) => (cargas.includes('Todos') || cargas.includes(error.id_carga)) && (tabelas.includes('Todos') || tabelas.includes(error.tabela_destino)) && (statuses.includes('Todos') || statuses.includes(error.status_correcao)))
-  const grouped = Object.entries(filtered.reduce<Record<string, ErroRegistroCarga[]>>((groups, error) => {
-    const group = groups[error.tabela_destino] ?? []
-    group.push(error)
-    groups[error.tabela_destino] = group
-    return groups
-  }, {}))
-
-  const updateStatus = async (error: ErroRegistroCarga, status: ErroRegistroCarga['status_correcao']) => {
-    const previous = optimisticStatuses[error.id_erro] ?? error.status_correcao
-    setOptimisticStatuses((current) => ({ ...current, [error.id_erro]: status }))
-    try {
-      await request(`/erros-carga/${error.id_erro}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status_correcao: status }) })
-      await errors.refetch()
-      setOptimisticStatuses((current) => { const next = { ...current }; delete next[error.id_erro]; return next })
-    } catch {
-      setOptimisticStatuses((current) => ({ ...current, [error.id_erro]: previous }))
-    }
+function ReconciliacaoView() {
+  const [pagina, setPagina] = useState(1)
+  const { data, loading, error } = useReconciliacao(pagina, LIMITE_RECONCILIACAO)
+  const itens = data?.itens ?? []
+  const estado = {
+    deslocamento: data?.deslocamento ?? (pagina - 1) * LIMITE_RECONCILIACAO,
+    limite: LIMITE_RECONCILIACAO,
+    total: data?.total ?? null,
   }
+  const colunas = 3 + MEDIDAS.length * 3
 
-  return <><Card className="mb-5 p-5"><div className="mb-4 border-b border-line pb-3"><h2 className="font-archivo font-black text-ink">Filtros de erros</h2><p className="mt-1 text-sm text-ink-soft">Combine filtros para localizar registros rejeitados.</p></div><div className="grid gap-5 lg:grid-cols-3"><div><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">ID da carga</p><MultiPillGroup options={cargaOptions} selected={cargas} onChange={setCargas} /></div><div><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Tabela destino</p><MultiPillGroup options={tabelaOptions} selected={tabelas} onChange={setTabelas} /></div><div><p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-muted">Status de correção</p><MultiPillGroup options={statusOptions} selected={statuses} onChange={setStatuses} /></div></div></Card><Card className="overflow-hidden"><div className="border-b border-line px-5 py-4"><h2 className="font-archivo font-black text-ink">Registros rejeitados</h2><p className="mt-1 text-sm text-ink-soft">{filtered.length} registro(s) agrupados pela tabela de destino.</p></div><div className="overflow-x-auto"><table className="w-full min-w-[980px] text-left"><thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted"><tr><th className="px-4 py-3">Tabela destino</th><th className="px-3 py-3">Erros</th><th className="px-3 py-3">Carga(s)</th><th className="px-3 py-3">Pendentes</th></tr></thead><tbody>{errors.loading && <tr><td colSpan={4} className="p-10 text-center text-sm text-muted">Carregando erros…</td></tr>}{errors.error && <tr><td colSpan={4} className="p-10 text-center text-sm text-danger">{errors.error.message}</td></tr>}{grouped.map(([tabela, items]) => <ExpandableTableRow key={tabela} custom={{ label: tabela, colSpan: 4, cells: [<span className="font-semibold tabular-nums text-ink">{items.length}</span>, <span className="font-mono text-xs">{Array.from(new Set(items.map((item) => item.id_carga))).join(', ')}</span>, <span className="font-semibold tabular-nums text-amber-700">{items.filter((item) => item.status_correcao === 'PENDENTE').length}</span>], details: <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white"><table className="w-full min-w-[890px] text-left"><thead className="bg-slate-100/80 text-[10px] font-bold uppercase tracking-wider text-muted"><tr><th className="px-4 py-2.5">ID erro</th><th className="px-4 py-2.5">Data</th><th className="px-4 py-2.5">Motivo</th><th className="px-4 py-2.5">Payload</th><th className="px-4 py-2.5">Status correção</th></tr></thead><tbody>{items.map((error) => <tr key={error.id_erro} className="border-t border-slate-100 text-xs text-ink-soft"><td className="px-4 py-3 font-mono text-ink">{error.id_erro}</td><td className="px-4 py-3 tabular-nums">{formatDateTime(error.data_erro)}</td><td className="max-w-56 px-4 py-3"><span className="block truncate" title={error.motivo_erro}>{error.motivo_erro}</span></td><td className="px-4 py-3"><Btn size="sm" variant="ghost" onClick={() => setPayload(error)}>Ver payload</Btn></td><td className="px-4 py-3"><div className="flex items-center gap-2"><select value={error.status_correcao} onChange={(event) => void updateStatus(error, event.target.value as ErroRegistroCarga['status_correcao'])} className="rounded-md border border-line bg-white px-2 py-1.5 text-xs font-semibold text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/10"><option value="PENDENTE">PENDENTE</option><option value="IGNORADO">IGNORADO</option><option value="CORRIGIDO">CORRIGIDO</option></select><Btn size="sm" variant="danger-ghost" onClick={() => void updateStatus(error, 'IGNORADO')}>Ignorar</Btn><Btn size="sm" variant="primary" onClick={() => void updateStatus(error, 'CORRIGIDO')}>Corrigir</Btn></div></td></tr>)}</tbody></table></div> }} />)}{!errors.loading && filtered.length === 0 && <tr><td colSpan={4} className="p-10 text-center text-sm text-muted">Não há erros para os filtros informados.</td></tr>}</tbody></table></div></Card>{payload && <div className="fixed inset-0 z-[110] grid place-items-center bg-slate-950/35 p-4" role="dialog" aria-modal="true" aria-labelledby="payload-title"><Card className="w-full max-w-3xl p-5"><div className="flex items-start justify-between gap-4"><div><p className="text-[10px] font-bold uppercase tracking-wider text-brand">Dados rejeitados</p><h2 id="payload-title" className="mt-1 font-archivo text-lg font-black text-ink">Payload · {payload.id_erro}</h2></div><button type="button" onClick={() => setPayload(null)} className="text-xl text-muted hover:text-ink" aria-label="Fechar">×</button></div><div className="mt-5 max-h-[65vh] overflow-auto"><JsonViewer data={payload.dados_rejeitados} /></div></Card></div>}</>
-}
-
-function StagingView() {
-  const [mode, setMode] = useState<'raw' | 'view'>('raw')
-  const [page, setPage] = useState(0)
-  const [selected, setSelected] = useState<StgRawJson | null>(null)
-  const raw = useApi<StgRawJson[]>(getStagingRawJson, [])
-  const view = useApi<VwStgJsonFazenda[]>(getVwStgJsonFazenda, [])
-  const pageSize = 10
-  const rows = raw.data ?? []
-  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize))
-  const pageRows = rows.slice(page * pageSize, (page + 1) * pageSize)
-  const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
-
-  return <><Card className="overflow-hidden"><div className="flex flex-col gap-4 border-b border-line px-5 py-4 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-archivo font-black text-ink">Staging de dados</h2><p className="mt-1 text-sm text-ink-soft">Payloads brutos e visão normalizada da fazenda.</p></div><Btn size="sm" variant={mode === 'view' ? 'primary' : 'secondary'} onClick={() => setMode((current) => current === 'raw' ? 'view' : 'raw')}>{mode === 'raw' ? 'Ver como tabela (vw_stg_json_fazenda)' : 'Voltar ao JSON bruto'}</Btn></div>{mode === 'raw' ? <><div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left"><thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted"><tr><th className="px-5 py-3">SK staging</th><th className="px-3 py-3">ID carga</th><th className="px-3 py-3">Endpoint origem</th><th className="px-3 py-3">Data ingestão</th><th className="px-5 py-3 text-right">Payload</th></tr></thead><tbody>{raw.loading && <tr><td colSpan={5} className="p-10 text-center text-sm text-muted">Carregando staging…</td></tr>}{raw.error && <tr><td colSpan={5} className="p-10 text-center text-sm text-danger">{raw.error.message}</td></tr>}{pageRows.map((row) => <tr key={row.sk_staging} className="border-t border-line text-sm hover:bg-slate-50"><td className="px-5 py-3 font-mono tabular-nums text-ink">{row.sk_staging}</td><td className="px-3 py-3 font-mono text-xs text-ink-soft">{row.id_carga}</td><td className="max-w-64 px-3 py-3"><span className="block truncate" title={row.endpoint_origem}>{row.endpoint_origem}</span></td><td className="px-3 py-3 tabular-nums text-ink-soft">{formatDateTime(row.data_ingestao)}</td><td className="px-5 py-3 text-right"><Btn size="sm" variant="ghost" onClick={() => setSelected(row)}>Expandir JSON</Btn></td></tr>)}{!raw.loading && rows.length === 0 && <tr><td colSpan={5} className="p-10 text-center text-sm text-muted">Nenhum payload disponível.</td></tr>}</tbody></table></div><div className="flex items-center justify-between border-t border-line px-5 py-3"><p className="text-xs text-muted">Página <span className="font-semibold tabular-nums text-ink">{page + 1}</span> de {pageCount}</p><div className="flex gap-2"><Btn size="sm" variant="ghost" disabled={page === 0} onClick={() => setPage((current) => current - 1)}>Anterior</Btn><Btn size="sm" variant="ghost" disabled={page >= pageCount - 1} onClick={() => setPage((current) => current + 1)}>Próxima</Btn></div></div></> : <div className="overflow-x-auto"><table className="w-full min-w-[1220px] text-left"><thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted"><tr><th className="px-4 py-3">cd_dotacao_id</th><th className="px-3 py-3">cd_orgao</th><th className="px-3 py-3 text-right">vl_orcado_ano</th><th className="px-3 py-3 text-right">vl_empenhado_liquido</th><th className="px-3 py-3 text-right">vl_liquidado</th><th className="px-3 py-3 text-right">vl_pago</th><th className="px-4 py-3">data_extracao</th></tr></thead><tbody>{view.loading && <tr><td colSpan={7} className="p-10 text-center text-sm text-muted">Carregando view…</td></tr>}{view.error && <tr><td colSpan={7} className="p-10 text-center text-sm text-danger">{view.error.message}</td></tr>}{view.data?.map((row) => <ExpandableTableRow key={`${row.cd_dotacao_id}-${row.data_extracao}`} custom={{ label: row.cd_dotacao_id, colSpan: 7, cells: [<span className="font-mono text-xs text-ink">{row.cd_orgao}</span>, <span className="block text-right tabular-nums">{money(row.vl_orcado_ano)}</span>, <span className="block text-right tabular-nums">{money(row.vl_empenhado_liquido)}</span>, <span className="block text-right tabular-nums">{money(row.vl_liquidado)}</span>, <span className="block text-right tabular-nums">{money(row.vl_pago)}</span>, <span className="tabular-nums">{formatDateTime(row.data_extracao)}</span>], details: <dl className="grid gap-3 rounded-lg border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2"><div><dt className="text-xs text-muted">Dotação</dt><dd className="mt-1 font-mono text-ink">{row.cd_dotacao_id}</dd></div><div><dt className="text-xs text-muted">Órgão</dt><dd className="mt-1 font-mono text-ink">{row.cd_orgao}</dd></div><div><dt className="text-xs text-muted">Extração</dt><dd className="mt-1 tabular-nums text-ink">{formatDateTime(row.data_extracao)}</dd></div><div><dt className="text-xs text-muted">Execução líquida</dt><dd className="mt-1 font-semibold tabular-nums text-ink">{money(row.vl_empenhado_liquido)}</dd></div></dl> }} />)}{!view.loading && view.data?.length === 0 && <tr><td colSpan={7} className="p-10 text-center text-sm text-muted">A view não retornou registros.</td></tr>}</tbody></table></div>}</Card><ProcessSlideOver open={Boolean(selected)} onClose={() => setSelected(null)} processNumber={selected ? `Staging ${selected.sk_staging}` : ''} details={selected ? <div className="space-y-5"><dl className="divide-y divide-line rounded-lg border border-line text-sm"><div className="flex justify-between gap-4 px-3 py-2.5"><dt className="text-muted">Carga</dt><dd className="font-mono text-ink">{selected.id_carga}</dd></div><div className="flex justify-between gap-4 px-3 py-2.5"><dt className="text-muted">Ingestão</dt><dd className="tabular-nums text-ink">{formatDateTime(selected.data_ingestao)}</dd></div></dl><JsonViewer data={selected.payload} /></div> : null} history={selected ? <p className="text-sm text-ink-soft">Recebido de {selected.endpoint_origem}.</p> : null} /></>
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-line px-5 py-4">
+        <h2 className="font-archivo font-black text-ink">Reconciliação Painel × API-SOF</h2>
+        <p className="mt-1 text-sm text-ink-soft">
+          Compara, dotação a dotação, o valor do painel com o da API-SOF. As diferenças vêm prontas da view. Somente leitura.
+        </p>
+      </div>
+      {error ? (
+        <div className="p-5">
+          <ErroApi erro={error} />
+        </div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1320px] text-left text-sm">
+            <thead className="bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-muted">
+              <tr>
+                <th rowSpan={2} className="px-5 py-3">Competência</th>
+                <th rowSpan={2} className="px-3 py-3">Chave comum SOF</th>
+                <th rowSpan={2} className="px-3 py-3">Status</th>
+                {MEDIDAS.map((medida) => (
+                  <th key={medida.chave} colSpan={3} className="border-l border-line px-3 py-2 text-center">
+                    {medida.rotulo}
+                  </th>
+                ))}
+              </tr>
+              <tr>
+                {MEDIDAS.map((medida) => (
+                  <Fragment key={medida.chave}>
+                    <th className="border-l border-line px-3 py-2 text-right">Painel</th>
+                    <th className="px-3 py-2 text-right">SOF</th>
+                    <th className="px-3 py-2 text-right">Diferença</th>
+                  </Fragment>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {itens.map((linha) => (
+                <tr
+                  key={`${linha.ano_referencia}-${linha.mes_referencia}-${linha.chave_comum_sof}`}
+                  className="border-t border-line text-ink-soft transition-colors hover:bg-slate-50"
+                >
+                  <td className="px-5 py-3 tabular-nums">{competencia(linha)}</td>
+                  <td className="px-3 py-3 font-mono text-xs text-ink">{texto(linha.chave_comum_sof)}</td>
+                  <td className="px-3 py-3">
+                    <StatusPill tone={linha.status_reconciliacao === 'SEM_CORRESPONDENCIA' ? 'amber' : 'slate'}>
+                      {texto(linha.status_reconciliacao)}
+                    </StatusPill>
+                  </td>
+                  {MEDIDAS.map((medida) => (
+                    <Fragment key={medida.chave}>
+                      <td className="border-l border-line px-3 py-3 text-right tabular-nums">
+                        {formatBRL(valorDaMedida(linha, 'painel', medida.chave))}
+                      </td>
+                      <td className="px-3 py-3 text-right tabular-nums">{formatBRL(valorDaMedida(linha, 'sof', medida.chave))}</td>
+                      <td className="px-3 py-3 text-right tabular-nums">{formatBRL(valorDaMedida(linha, 'dif', medida.chave))}</td>
+                    </Fragment>
+                  ))}
+                </tr>
+              ))}
+              {loading && data === null && (
+                <tr>
+                  <td colSpan={colunas} className="p-10 text-center text-sm text-muted">
+                    Carregando…
+                  </td>
+                </tr>
+              )}
+              {data !== null && itens.length === 0 && (
+                <tr>
+                  <td colSpan={colunas} className="p-10 text-center text-sm text-muted">
+                    Nenhuma linha nesta página.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-line px-5 py-3 text-sm text-ink-soft">
+        <span>{data && !loading ? formatarIntervalo(estado, itens.length) : ''}</span>
+        <div className="flex items-center gap-2">
+          <Btn variant="ghost" disabled={loading || !podeVoltarPagina(estado)} onClick={() => setPagina((atual) => Math.max(1, atual - 1))}>
+            Anterior
+          </Btn>
+          <span className="text-xs">Página {paginaDoDeslocamento(estado.deslocamento, LIMITE_RECONCILIACAO)}</span>
+          <Btn
+            variant="ghost"
+            disabled={loading || !podeAvancarPagina(estado) || itens.length === 0}
+            onClick={() => setPagina((atual) => atual + 1)}
+          >
+            Próxima
+          </Btn>
+        </div>
+      </div>
+    </Card>
+  )
 }
 
 export function Etl() {
-  const [view, setView] = useState<EtlView>('cargas')
-  const cargas = useCargas()
-  return <div className="mx-auto w-full max-w-[1440px] px-4 pb-10 pt-6 sm:px-6 lg:px-8"><div className="flex flex-col justify-between gap-4 border-l-2 border-brand pl-4 sm:flex-row sm:items-end"><div><p className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand">Operação de dados</p><h1 className="mt-1 font-archivo text-2xl font-black tracking-tight text-ink">Monitoramento ETL</h1><p className="mt-1 text-sm text-ink-soft">Acompanhe a ingestão, qualidade e preparação dos dados orçamentários.</p></div><SubNav view={view} onView={setView} /></div><div className="mt-6">{view === 'cargas' && <CargasView loads={cargas} />}{view === 'erros' && <ErrorsView />}{view === 'staging' && <StagingView />}</div></div>
+  const [aba, setAba] = useState<AbaEtl>('cargas')
+  const resumo = useCargas(ULTIMAS_CARGAS)
+  return (
+    <div className="mx-auto w-full max-w-[1440px] px-4 pb-10 pt-6 sm:px-6 lg:px-8">
+      <div className="flex flex-col justify-between gap-4 border-l-2 border-brand pl-4 sm:flex-row sm:items-end">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-brand">Operação de dados</p>
+          <h1 className="mt-1 font-archivo text-2xl font-black tracking-tight text-ink">Monitoramento ETL</h1>
+          <p className="mt-1 text-sm text-ink-soft">Acompanhe a ingestão, a qualidade e a reconciliação dos dados orçamentários.</p>
+        </div>
+        <SubNav aba={aba} onAba={setAba} />
+      </div>
+      <div className="mt-6">
+        {aba === 'cargas' && <CargasView resumo={resumo.data} carregando={resumo.loading} erro={resumo.error} />}
+        {aba === 'erros' && <ErrosView resumo={resumo.data} erro={resumo.error} />}
+        {aba === 'reconciliacao' && <ReconciliacaoView />}
+      </div>
+    </div>
+  )
 }

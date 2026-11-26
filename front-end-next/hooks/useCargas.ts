@@ -1,23 +1,28 @@
 'use client'
-
-import { useEffect } from 'react'
-import { getCargas } from '@/lib/api'
+import { useEffect, useRef } from 'react'
+import { getResumoPainel } from '@/lib/api'
 import { useApi } from './useApi'
 
-/** Atualiza a lista a cada cinco segundos enquanto existir uma carga em andamento. */
-export function useCargas() {
-  const result = useApi(getCargas, [])
-  const hasPendingLoad = result.data?.some((carga) => carga.status === 'EM ANDAMENTO') ?? false
+/**
+ * Resumo das últimas `ultimas` cargas do painel de ETL. Enquanto houver carga em andamento,
+ * a lista é atualizada a cada cinco segundos.
+ */
+export function useCargas(ultimas: number) {
+  const resultado = useApi(() => getResumoPainel(ultimas), [ultimas])
+  const haCargaEmAndamento = resultado.data?.cargas.some((carga) => carga.status === 'EM_ANDAMENTO') ?? false
+  const atualizarRef = useRef(resultado.refetch)
 
   useEffect(() => {
-    if (!hasPendingLoad) return
+    atualizarRef.current = resultado.refetch
+  })
 
-    const intervalId = window.setInterval(() => {
-      void result.refetch()
+  useEffect(() => {
+    if (!haCargaEmAndamento) return
+    const intervalo = window.setInterval(() => {
+      void atualizarRef.current()
     }, 5_000)
+    return () => window.clearInterval(intervalo)
+  }, [haCargaEmAndamento])
 
-    return () => window.clearInterval(intervalId)
-  }, [hasPendingLoad])
-
-  return result
+  return resultado
 }

@@ -672,12 +672,15 @@ export function EmptyState({
 export function ProcessSlideOver({
   open,
   onClose,
+  eyebrow = 'Processo SEI',
   processNumber,
   details,
   history,
 }: {
   open: boolean
   onClose: () => void
+  /** Rótulo pequeno acima do número. Padrão: "Processo SEI". */
+  eyebrow?: string
   processNumber: string
   details: ReactNode
   history: ReactNode
@@ -708,7 +711,7 @@ export function ProcessSlideOver({
         <header className="border-b border-line px-5 pb-0 pt-5">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand">Processo SEI</p>
+              <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand">{eyebrow}</p>
               <h2 id={titleId} className="mt-1 truncate font-archivo text-xl font-black tracking-tight text-ink">{processNumber}</h2>
             </div>
             <button

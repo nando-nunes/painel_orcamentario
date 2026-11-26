@@ -1,12 +1,10 @@
 import type {
-  ControleCarga,
   DCredor,
-  ErroRegistroCarga,
+  DetalheCarga,
   EmendaComDimensoes,
   FatoDotacaoSnapshot,
   FatoEmpenho,
-  StgRawJson,
-  VwStgJsonFazenda,
+  ResumoPainel,
   VwExecucaoOrgao,
 } from '@/data/schema'
 import type { ContratoCadastrado } from '@/data/mock'
@@ -85,6 +83,30 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
   }
 
   return payload as T
+}
+
+/* Painel de ETL (/painel/api/*), somente leitura ---------------------------- */
+
+/** Resumo das últimas `ultimas` cargas, com KPIs. */
+export async function getResumoPainel(ultimas: number): Promise<ResumoPainel> {
+  return request<ResumoPainel>(`/painel/api/resumo?ultimas=${ultimas}`)
+}
+
+/** Uma carga, com até `limiteItens` requisições e até `limiteItens` rejeições. */
+export async function getDetalheCarga(idCarga: number, limiteItens: number): Promise<DetalheCarga> {
+  return request<DetalheCarga>(`/painel/api/cargas/${idCarga}?limite_itens=${limiteItens}`)
+}
+
+export type TipoExportacaoPainel = 'cargas' | 'requisicoes' | 'erros'
+
+/**
+ * URL de download de `/painel/api/exportar/{tipo}`. Sem `idCarga`, o servidor devolve as linhas
+ * mais recentes. Com `idCarga`, devolve a carga inteira.
+ */
+export function urlExportacaoPainel(tipo: TipoExportacaoPainel, formato: 'csv' | 'json', idCarga?: number): string {
+  const query = new URLSearchParams({ formato })
+  if (idCarga !== undefined) query.set('id_carga', String(idCarga))
+  return `${API_BASE_URL.replace(/\/$/, '')}/painel/api/exportar/${tipo}?${query.toString()}`
 }
 
 /* Views /v1 ---------------------------------------------------------------- */
@@ -174,35 +196,11 @@ export const getCredores = async (_query = ''): Promise<DCredor[]> => {
   return []
 }
 
-export const getCargas = async (): Promise<ControleCarga[]> => {
-  console.warn('getCargas aguardando integração com a API Python (/painel/api/resumo).')
-  return []
-}
 
-export const getErrosCarga = async (_id: string | number): Promise<ErroRegistroCarga[]> => {
-  console.warn('getErrosCarga aguardando integração com a API Python (/painel/api/cargas/{id_carga}).')
-  return []
-}
 
-export const getErrosCargaFiltrados = async (): Promise<ErroRegistroCarga[]> => {
-  console.warn('getErrosCargaFiltrados aguardando integração com a API Python (/painel/api/erros).')
-  return []
-}
 
-export const getStagingFazenda = async (): Promise<StgRawJson[]> => {
-  console.warn('getStagingFazenda aguardando integração com a API Python (/painel/api/staging).')
-  return []
-}
 
-export const getStagingRawJson = async (): Promise<StgRawJson[]> => {
-  console.warn('getStagingRawJson aguardando integração com a API Python (/painel/api/staging).')
-  return []
-}
 
-export const getVwStgJsonFazenda = async (): Promise<VwStgJsonFazenda[]> => {
-  console.warn('getVwStgJsonFazenda aguardando integração com a API Python (/v1/reconciliacao_painel_api_sof).')
-  return []
-}
 
 export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
   console.warn('getSnapshots aguardando integração com a API Python (/v1/dotacao_atual).')
