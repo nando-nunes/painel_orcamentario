@@ -69,7 +69,7 @@ export function buildDotacoesTree(linhas: any[]): Dotacao[] {
     r.saldo += (l.atualizado || 0) - (l.empenhado || 0);
   }
 
-  const formatNode = (n: any) => {
+  const formatNode = (n: any): Dotacao => {
     const pct = n.orcado ? Math.round((n.empenhado / n.orcado) * 100) : 0;
     return {
       descricao: n.descricao,
@@ -81,7 +81,7 @@ export function buildDotacoesTree(linhas: any[]): Dotacao[] {
       saldo: brl(n.saldo),
       pct,
       status: pct > 90 ? 'danger' : pct > 70 ? 'warn' : 'ok',
-      children: n.children ? Array.from(n.children.values()).map(formatNode) : undefined
+      children: n.children ? (Array.from(n.children.values()).map(formatNode) as Dotacao['children']) : undefined
     };
   };
 

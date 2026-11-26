@@ -1,6 +1,4 @@
 /* Static data extracted from the Figma design ---------------------------- */
-import { buildDotacoesTree, buildKpis, buildProcessos, buildFornecedores } from '../lib/mappers'
-export const kpis = buildKpis()
 
 export type Dotacao = {
   descricao: string
@@ -15,7 +13,6 @@ export type Dotacao = {
   children?: { descricao: string; codigo: string; orcado: string; empenhado: string; pct: number; saldo: string; status: 'ok' | 'warn' }[]
 }
 
-export const dotacoes: Dotacao[] = buildDotacoesTree()
 
 export const barData = Array.from({ length: 12 }, (_, i) => ({
   label: ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'][i],
@@ -34,7 +31,6 @@ export type ProcessoSei = {
 }
 
 /* Catálogo usado para busca preditiva (autocomplete) no consulta de processos */
-export const processosSei: ProcessoSei[] = buildProcessos()
 
 export const notasEmpenho = [
   { cod: '38062', data: '31/08/2026', proj: 'ADM', emp: 'R$ 800.000,00', liq: 'R$ 800.000,00', pago: 'R$ 800.000,00', sit: 'Pago Total', tone: 'green' as const },
@@ -52,7 +48,6 @@ export const fornecedores = [
   { nome: 'TechGlobal Serviços Terceirizados', cnpj: '21.999.888/0001-77' },
 ]
 
-export const fornecedoresDashboard = buildFornecedores()
 
 export const modalidades = [
   { label: 'Pregão Eletrônico', value: 8.3, display: 'R$ 8,3M', pct: '45%', color: '#1e3a8a' },

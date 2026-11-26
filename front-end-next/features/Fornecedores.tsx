@@ -179,7 +179,7 @@ type CredorVersion = {
   tipo: string
 }
 
-function versionsForSupplier(supplier: (typeof fornecedoresDashboard)[number]): CredorVersion[] {
+function versionsForSupplier(supplier: { nome: string; cnpj: string }): CredorVersion[] {
   const base = supplier.nome
   return [
     { versao: 1, num_cpf_cnpj: supplier.cnpj, valido_de: '01/01/2023', valido_ate: '31/12/2024', versao_ativa: false, hash_atributos: 'a31d9f2', razao_social: base.replace(' E SAUDE', ''), nome_fantasia: 'Instituto Nacional de Tecnologia', tipo: 'Pessoa Jurídica' },
