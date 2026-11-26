@@ -757,6 +757,39 @@ def test_listar_cargas_recusa_ultimas_menor_que_1() -> None:
         repo.listar_cargas(ultimas=0)
 
 
+def test_detalhar_carga_filtra_por_id_carga_antes_de_agregar_e_nao_usa_a_view() -> None:
+    """A CTE ``carga_pedida`` filtra por ``id_carga`` antes de qualquer agregação.
+
+    Reproduz o ``statement_timeout`` das cargas 405, 457 e 509: ``vw_qualidade_carga``
+    agregava todo o histórico antes do filtro por ``id_carga``.
+    """
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.return_value = []
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+    repo.detalhar_carga(405)
+    sql, params = cur.execute.call_args_list[0].args
+    assert "vw_qualidade_carga" not in sql
+    assert 405 in params.values()
+    pos_cte_carga = sql.index("carga_pedida AS")
+    pos_filtro = sql.index("WHERE dw_smdhc.controle_carga.id_carga = %(id_carga_1)s")
+    pos_cte_requisicoes = sql.index("requisicoes_da_pedida AS")
+    pos_cte_erros = sql.index("erros_da_pedida AS")
+    assert pos_cte_carga < pos_filtro < pos_cte_requisicoes < pos_cte_erros
+    assert "JOIN carga_pedida ON dw_smdhc.etl_requisicao.id_carga" in sql
+    assert "JOIN carga_pedida ON dw_smdhc.erro_registro_carga.id_carga" in sql
+    assert "GROUP BY dw_smdhc.etl_requisicao.id_carga" in sql
+    assert "GROUP BY dw_smdhc.erro_registro_carga.id_carga" in sql
+
+
+def test_detalhar_carga_mantem_as_mesmas_chaves_e_a_ordem_de_hoje() -> None:
+    pool, cur = _pool_com_cursor()
+    cur.fetchall.side_effect = [[tuple(range(len(_CHAVES_LISTAR_CARGAS)))], [], []]
+    repo = RepositorioConsultasPsycopg(lambda: pool)
+    resultado = repo.detalhar_carga(1)
+    assert list(resultado) == ["carga", "requisicoes", "rejeitados"]
+    assert list(resultado["carga"]) == _CHAVES_LISTAR_CARGAS
+
+
 def test_repr_dos_repositorios_nao_vaza_segredo(
     conexao: Connection[Any], pool_leitura: PoolConexoes, pool_escrita: PoolConexoes
 ) -> None:

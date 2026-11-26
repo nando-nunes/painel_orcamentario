@@ -692,11 +692,17 @@ class RepositorioConsultasPsycopg:
         return [dict(zip(nomes, linha, strict=True)) for linha in self._ler(consulta)]
 
     def detalhar_carga(self, id_carga: int, *, limite_itens: int = 500) -> dict[str, Any]:
-        """Devolve a carga, suas requisições (``etl_requisicao``) e rejeições."""
+        """Devolve a carga, suas requisições (``etl_requisicao``) e rejeições.
+
+        Não usa ``vw_qualidade_carga``: ela agrega todo o histórico antes do filtro por
+        ``id_carga`` e estourava o ``statement_timeout`` (mesmo defeito de ``listar_cargas``).
+        Aqui uma CTE escolhe primeiro a carga pedida e só então agrega requisições e erros
+        dela, com ``COALESCE`` para 0 nas cargas sem requisições ou sem erros.
+        """
         if id_carga < 1 or limite_itens < 1:
             raise ErroIntegridadeInterna("id_carga e limite_itens devem ser >= 1.")
-        cc, vq = CONTROLE_CARGA, VIEW_QUALIDADE_CARGA
-        colunas_carga = [
+        cc, req, err = CONTROLE_CARGA, ETL_REQUISICAO, ERRO_REGISTRO_CARGA
+        colunas_cc = [
             cc.c.id_carga,
             cc.c.codigo_execucao,
             cc.c.cod_origem_dado,
@@ -713,15 +719,47 @@ class RepositorioConsultasPsycopg:
             cc.c.qtd_linhas_atualizadas,
             cc.c.qtd_linhas_rejeitadas,
             cc.c.mensagem_erro,
-            vq.c.qtd_requisicoes_registrada,
-            vq.c.qtd_requisicoes_ok,
-            vq.c.qtd_requisicoes_erro,
-            vq.c.erros_pendentes,
         ]
-        consulta_carga = (
-            select(*colunas_carga)
-            .select_from(cc.outerjoin(vq, cc.c.id_carga == vq.c.id_carga))
-            .where(cc.c.id_carga == id_carga)
+        pedida = select(*colunas_cc).where(cc.c.id_carga == id_carga).cte("carga_pedida")
+        requisicoes = (
+            select(
+                req.c.id_carga,
+                func.count(req.c.id_requisicao).label("qtd_requisicoes_registrada"),
+                func.count(req.c.id_requisicao)
+                .filter(req.c.status_sof == StatusSof.OK.value)
+                .label("qtd_requisicoes_ok"),
+                func.count(req.c.id_requisicao)
+                .filter(req.c.status_sof.in_((StatusSof.ERRO_HTTP.value, StatusSof.ERRO_SOF.value)))
+                .label("qtd_requisicoes_erro"),
+            )
+            .select_from(req.join(pedida, req.c.id_carga == pedida.c.id_carga))
+            .group_by(req.c.id_carga)
+            .cte("requisicoes_da_pedida")
+        )
+        erros = (
+            select(
+                err.c.id_carga,
+                func.count(err.c.id_erro)
+                .filter(err.c.status_correcao == StatusCorrecao.PENDENTE.value)
+                .label("erros_pendentes"),
+            )
+            .select_from(err.join(pedida, err.c.id_carga == pedida.c.id_carga))
+            .group_by(err.c.id_carga)
+            .cte("erros_da_pedida")
+        )
+        colunas_carga = [
+            *[pedida.c[coluna.name] for coluna in colunas_cc],
+            func.coalesce(requisicoes.c.qtd_requisicoes_registrada, 0).label(
+                "qtd_requisicoes_registrada"
+            ),
+            func.coalesce(requisicoes.c.qtd_requisicoes_ok, 0).label("qtd_requisicoes_ok"),
+            func.coalesce(requisicoes.c.qtd_requisicoes_erro, 0).label("qtd_requisicoes_erro"),
+            func.coalesce(erros.c.erros_pendentes, 0).label("erros_pendentes"),
+        ]
+        consulta_carga = select(*colunas_carga).select_from(
+            pedida.outerjoin(requisicoes, pedida.c.id_carga == requisicoes.c.id_carga).outerjoin(
+                erros, pedida.c.id_carga == erros.c.id_carga
+            )
         )
         nomes_carga = [col.name for col in colunas_carga]
         linhas_carga = [
