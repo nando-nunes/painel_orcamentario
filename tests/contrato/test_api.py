@@ -40,6 +40,7 @@ from smdhc_etl.services.cadastro_contratos import (
     ServicoCadastroContratosPadrao,
 )
 from smdhc_etl.services.leitura import (
+    COLUNAS_DESCRICAO_PROPONENTE,
     COLUNAS_NOME_CREDOR,
     ConsultaView,
     DescricaoView,
@@ -619,6 +620,138 @@ def test_toda_coluna_de_nome_de_credor_das_views_passa_pela_mascara() -> None:
     }
     candidatas = {nome for nome in textuais if padrao.search(nome)} - documentos_publicos
     assert candidatas == COLUNAS_NOME_CREDOR
+
+
+_DESCRICAO_PA = 'E2884 - Realização do Projeto Histórias". Organização: Fulano de Tal'
+
+
+@pytest.mark.parametrize(
+    ("recurso", "coluna"),
+    [
+        ("dotacao_atual", "desc_projeto_atividade"),
+        ("dotacao_atual", "proj_ativ_descricao"),
+        ("dotacao_atual", "desc_projeto_atividade_origem"),
+        ("dotacao_atual", "desc_emenda"),
+        ("dotacao_atual", "entidade_beneficiada"),
+        ("catalogo_programatico", "descricao"),
+        ("contrato_evento", "descricao"),
+        ("empenho_atual", "desc_projeto_atividade"),
+        ("empenho_atual", "desc_emenda"),
+        ("reserva_atual", "desc_projeto_atividade"),
+        ("despesa_credor", "desc_projeto_atividade"),
+        ("execucao_anual", "pa_nome"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("cpf", "original", "esperado"),
+    [
+        (_CPF_A, f"{_DESCRICAO_PA} {_CPF_A}", f"{_DESCRICAO_PA} [CPF protegido]"),
+        (
+            _CPF_A_FORMATADO,
+            f"{_DESCRICAO_PA} {_CPF_A_FORMATADO}",
+            f"{_DESCRICAO_PA} [CPF protegido]",
+        ),
+        (
+            _CPF_B,
+            f'Projeto "X" {_CPF_B}" seguido de texto',
+            'Projeto "X" [CPF protegido]" seguido de texto',
+        ),
+    ],
+)
+def test_get_v1_mascara_o_cpf_no_meio_das_descricoes_de_pa_e_de_emenda(
+    recurso: str, coluna: str, cpf: str, original: str, esperado: str
+) -> None:
+    """O CPF do proponente sai da descrição do PA; o resto do texto fica como está."""
+    assert coluna in COLUNAS_DESCRICAO_PROPONENTE
+    assert coluna in VIEWS_API[f"vw_{recurso}"].colunas
+    linhas = [{coluna: original}]
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso(linhas=linhas))
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get(f"/v1/{recurso}")
+    assert resp.status_code == 200
+    [item] = resp.json()["itens"]
+    assert item[coluna] == esperado
+    assert cpf not in resp.text
+    assert linhas == [{coluna: original}], "a linha devolvida pelo repositório não pode mudar"
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        None,
+        "",
+        "Manutenção e Operação da Casa da Mulher Brasileira",
+        "Processo 6016.2026/0012345-6 e fatura 12345678900",  # 11 dígitos, verificador errado
+        "CNPJ 12345678000195 da entidade",  # 14 dígitos
+        f"Portaria {_CNPJ}",
+    ],
+)
+def test_get_v1_nao_mexe_em_descricao_de_pa_sem_cpf(texto: str | None) -> None:
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(
+        _RepositorioLeituraFalso(linhas=[{"descricao": texto}])
+    )
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get("/v1/catalogo_programatico")
+    [item] = resp.json()["itens"]
+    assert item["descricao"] == texto
+
+
+def test_get_v1_dotacao_atual_mascara_o_pa_de_emenda_e_deixa_o_resto() -> None:
+    """Caso real: o PA 9025 (emenda E2884) traz o CPF do proponente na descrição."""
+    linhas = [
+        {
+            "cod_projeto_atividade": "9025",
+            "desc_projeto_atividade": f"{_DESCRICAO_PA} {_CPF_A}",
+            "proj_ativ_descricao": f"{_DESCRICAO_PA} {_CPF_A}",
+            "cod_emenda": _CPF_B,  # código, não descrição: fora da máscara
+            "is_emenda_parlamentar": True,
+            "vl_orcado_ano": Decimal("75000.00"),
+        }
+    ]
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso(linhas=linhas))
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get("/v1/dotacao_atual?is_emenda_parlamentar=true&limite=1000")
+    assert resp.status_code == 200
+    [item] = resp.json()["itens"]
+    assert item["desc_projeto_atividade"] == f"{_DESCRICAO_PA} [CPF protegido]"
+    assert item["proj_ativ_descricao"] == item["desc_projeto_atividade"]
+    assert item["cod_projeto_atividade"] == "9025"
+    assert item["cod_emenda"] == _CPF_B
+    assert item["vl_orcado_ano"] == "75000.00"
+    assert _CPF_A not in resp.text
+
+
+def test_get_v1_nao_mascara_objeto_de_contrato() -> None:
+    """``objeto`` tem Renavam e processo de 11 dígitos; o Renavam passa na conta do CPF."""
+    renavam = "00593729072"  # dígitos verificadores corretos, mas é um Renavam
+    linhas = [{"objeto": f"Multa veicular, Renavam {renavam}."}]
+    ctx = _criar_contexto_falso()
+    ctx.servico_leitura = ServicoLeituraPadrao(_RepositorioLeituraFalso(linhas=linhas))
+    with TestClient(create_app(contexto=ctx)) as client:
+        resp = client.get("/v1/contrato_atual")
+    [item] = resp.json()["itens"]
+    assert item["objeto"] == f"Multa veicular, Renavam {renavam}."
+
+
+def test_toda_coluna_de_descricao_de_pa_das_views_passa_pela_mascara() -> None:
+    """Falha se uma view ganhar coluna de descrição de PA ou de emenda fora da lista."""
+    padrao = re.compile(
+        r"^(desc_projeto_atividade(_origem)?|proj_ativ_descricao|pa_nome|descricao|desc_emenda"
+        r"|entidade_beneficiada)$"
+    )
+    textuais = {
+        coluna.name
+        for espec in VIEWS_API.values()
+        for coluna in espec.tabela_sa.columns
+        if isinstance(coluna.type, (String, Text))
+    }
+    assert {nome for nome in textuais if padrao.search(nome)} == COLUNAS_DESCRICAO_PROPONENTE
+    for recurso, esquema in ESQUEMAS_VIEWS.items():
+        for nome in COLUNAS_DESCRICAO_PROPONENTE & set(esquema.colunas):
+            assert nome in esquema.colunas_filtraveis, f"{recurso}.{nome}"
 
 
 @dataclass

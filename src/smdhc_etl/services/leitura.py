@@ -18,9 +18,10 @@ from sqlalchemy.types import TypeEngine
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura
 from smdhc_etl.db.schema_api import VIEWS_API, EspecView
 from smdhc_etl.errors import ErroIntegridadeInterna, ErroSmdhc
-from smdhc_etl.utils.lgpd import mascarar_nome_credor
+from smdhc_etl.utils.lgpd import mascarar_nome_credor, mascarar_texto
 
 __all__ = [
+    "COLUNAS_DESCRICAO_PROPONENTE",
     "COLUNAS_NOME_CREDOR",
     "VIEWS_POR_RECURSO",
     "ConsultaView",
@@ -84,18 +85,46 @@ mascará-los estragaria o dado.
 """
 
 
+COLUNAS_DESCRICAO_PROPONENTE: Final[frozenset[str]] = frozenset(
+    {
+        "desc_projeto_atividade",
+        "desc_projeto_atividade_origem",
+        "proj_ativ_descricao",
+        "pa_nome",
+        "descricao",
+        "desc_emenda",
+        "entidade_beneficiada",
+    }
+)
+"""Colunas de descrição de PA, de ação ou de emenda que passam por ``mascarar_texto``.
+
+A descrição de um PA de emenda traz o proponente (``E2884 - Realização do Projeto ...
+Organização: Fulano 12345678901``), e o CPF vem no meio do texto. Aqui o CPF vira
+``[CPF protegido]`` e o resto do texto fica. Só CPF com pontuação ou com os dois dígitos
+verificadores corretos é trocado, então números de processo e de fatura não são tocados.
+``descricao`` existe em ``vw_catalogo_programatico`` (onde está o PA) e em ``vw_contrato_evento``.
+``objeto`` fica de fora de propósito: tem Renavam e número de processo de 11 dígitos, e um
+Renavam já passa na conta do CPF.
+"""
+
+
 def _proteger_itens(view: EspecView, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Devolve ``itens`` com o CPF fora das colunas de nome de credor que a view tem."""
-    colunas = COLUNAS_NOME_CREDOR.intersection(view.colunas)
-    if not colunas:
+    """Devolve ``itens`` com o CPF fora das colunas de nome de credor e de descrição de PA."""
+    nomes = COLUNAS_NOME_CREDOR.intersection(view.colunas)
+    descricoes = COLUNAS_DESCRICAO_PROPONENTE.intersection(view.colunas)
+    if not nomes and not descricoes:
         return itens
     protegidos: list[dict[str, Any]] = []
     for item in itens:
         copia = dict(item)
-        for coluna in colunas:
+        for coluna in nomes:
             valor = copia.get(coluna)
             if isinstance(valor, str):
                 copia[coluna] = mascarar_nome_credor(valor)
+        for coluna in descricoes:
+            valor = copia.get(coluna)
+            if isinstance(valor, str):
+                copia[coluna] = mascarar_texto(valor)
         protegidos.append(copia)
     return protegidos
 
