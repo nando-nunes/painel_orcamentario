@@ -208,15 +208,6 @@ export interface FatoEmpenho {
 }
 
 /** Contrato da view Postgres: `vw_execucao_orgao`. */
-export interface VwExecucaoOrgao {
-  /** Coluna Postgres: `ano_exercicio`. */ ano_exercicio: number
-  /** Coluna Postgres: `sigla_orgao`. */ sigla_orgao: string
-  /** Coluna Postgres: `desc_orgao`. */ desc_orgao: string
-  /** Coluna Postgres: `vl_orcado_atualizado`. */ vl_orcado_atualizado: number
-  /** Coluna Postgres: `vl_empenhado`. */ vl_empenhado: number
-  /** Coluna Postgres: `vl_liquidado`. */ vl_liquidado: number
-  /** Coluna Postgres: `vl_pago`. */ vl_pago: number
-}
 
 /** Situação de uma carga (`controle_carga.status`, constraint `chk_carga_status`). */
 export type StatusCarga = 'EM_ANDAMENTO' | 'SUCESSO' | 'PARCIAL' | 'ERRO' | 'CANCELADO'

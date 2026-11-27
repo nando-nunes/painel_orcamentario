@@ -13,7 +13,7 @@ function Bone({
 }
 
 /* ── Skeleton KPI card — matches KpiCard exactly ──────────────────────────── */
-function SkeletonKpiCard({ delay }: { delay: number }) {
+export function SkeletonKpiCard({ delay }: { delay: number }) {
   return (
     <div
       className="flex min-w-[220px] flex-col rounded-2xl border border-[#e0e5ed] bg-white p-3.5 shadow-[0px_2px_6px_0px_rgba(0,0,0,0.04)]"

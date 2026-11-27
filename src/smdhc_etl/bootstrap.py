@@ -19,6 +19,7 @@ from smdhc_etl.audit import GerenciadorAuditoria, RegistradorCarga
 from smdhc_etl.config import Configuracao, carregar_configuracao
 from smdhc_etl.db.pools import PoolConexoes, criar_pool_escrita, criar_pool_leitura
 from smdhc_etl.db.repositorios.consultas import RepositorioConsultas, RepositorioConsultasPsycopg
+from smdhc_etl.db.repositorios.dashboard import RepositorioDashboardPsycopg
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura, RepositorioLeituraPsycopg
 from smdhc_etl.db.schema_api import EspecView
 from smdhc_etl.db.uow import UnidadeDeTrabalho, UnidadeDeTrabalhoPsycopg
@@ -42,6 +43,7 @@ from smdhc_etl.services.cadastro_contratos import (
     ServicoCadastroContratos,
     ServicoCadastroContratosPadrao,
 )
+from smdhc_etl.services.dashboard import ServicoDashboard, ServicoDashboardPadrao
 from smdhc_etl.services.leitura import ServicoLeitura, ServicoLeituraPadrao
 from smdhc_etl.services.painel_cargas import ServicoPainelCargas, ServicoPainelCargasPadrao
 
@@ -141,6 +143,9 @@ class ContextoApi:
         servico_leitura: serviço que lista e descreve as 22 views de ``api_smdhc``.
         operador_local: operador retornado por ``obter_operador`` nesta fase.
         pool_leitura: pool de conexões somente leitura, aberto no ``lifespan`` com ``wait=False``.
+        servico_painel: painel de cargas do ETL, que lê ``dw_smdhc`` pelo pool de escrita.
+        servico_dashboard: Visão Executiva (``/v1/dashboard``), sobre o pool de leitura; ``None``
+            sem a credencial de leitura.
     """
 
     cfg: Configuracao
@@ -148,6 +153,7 @@ class ContextoApi:
     operador_local: Operador
     pool_leitura: PoolGerenciavel | None = None
     servico_painel: ServicoPainelCargas | None = None
+    servico_dashboard: ServicoDashboard | None = None
     _pool_tardio_painel: _PoolTardio | None = None
 
     def abrir(self) -> None:
@@ -281,14 +287,17 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
     Se ``db_leitura_senha`` estiver configurada, cria o pool de leitura com ``open=False`` para que
     o ``lifespan`` do FastAPI o abra com ``open(wait=False)``. Se a senha não estiver definida,
     mantém ``pool_leitura=None`` e usa um repositório tardio para que ``/saude``, ``/v1/views`` e
-    ``/docs`` funcionem sem ``.env``.
+    ``/docs`` funcionem sem ``.env``. O ``ServicoDashboard`` usa o mesmo pool de leitura; sem a
+    senha, fica ``None`` e ``/v1/dashboard/*`` responde 503.
     """
     config = cfg if cfg is not None else carregar_configuracao()
     pool_leitura: PoolConexoes | None = None
     repositorio: RepositorioLeitura
+    servico_dashboard: ServicoDashboard | None = None
     if config.db_leitura_senha is not None:
         pool_leitura = criar_pool_leitura(config)
         repositorio = RepositorioLeituraPsycopg(pool_leitura)
+        servico_dashboard = ServicoDashboardPadrao(RepositorioDashboardPsycopg(pool_leitura))
     else:
         repositorio = _RepositorioLeituraTardio(config)
     servico_leitura = ServicoLeituraPadrao(repositorio)
@@ -303,6 +312,7 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
         operador_local=operador,
         pool_leitura=pool_leitura,
         servico_painel=servico_painel,
+        servico_dashboard=servico_dashboard,
         _pool_tardio_painel=pool_tardio_painel,
     )
 

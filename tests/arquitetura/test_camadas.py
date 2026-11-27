@@ -45,7 +45,14 @@ PROIBICOES = {
         frozenset({"smdhc_etl.db", "psycopg", "sqlalchemy"}),
         True,
     ),
-    frozenset({"smdhc_etl.services.leitura", "smdhc_etl.db.repositorios.leitura"}): (
+    frozenset(
+        {
+            "smdhc_etl.services.leitura",
+            "smdhc_etl.db.repositorios.leitura",
+            "smdhc_etl.services.dashboard",
+            "smdhc_etl.db.repositorios.dashboard",
+        }
+    ): (
         frozenset({"smdhc_etl.db.schema_dw"}),
         True,
     ),

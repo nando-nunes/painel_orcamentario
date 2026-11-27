@@ -366,6 +366,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/dotacoes-arvore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Árvore de dotações por projeto/atividade e natureza de despesa
+         * @description PA → natureza (``cod_cta_desp_sof``) com orçado atualizado, empenhado, liquidado, pago,
+         *     saldo e % de execução. Na fonte despesa_sof, ``disponivel=false`` e o motivo.
+         */
+        get: operations["obter_arvore_dotacoes_v1_dashboard_dotacoes_arvore_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboard/filtros": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Anos, fonte de cada ano e opções de filtro da Visão Executiva
+         * @description Para cada ano: a fonte, os meses (despesa_sof) ou a competência (dotacao), os órgãos e,
+         *     na fonte dotacao, os projetos/atividades.
+         */
+        get: operations["obter_filtros_v1_dashboard_filtros_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboard/kpis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Cartões da Visão Executiva e métricas por órgão
+         * @description Os oito cartões (com a quebra Atividades, Folha e Emendas na fonte dotacao) e
+         *     ``por_orgao``, com as mesmas métricas por órgão.
+         */
+        get: operations["obter_kpis_v1_dashboard_kpis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/despesa_credor": {
         parameters: {
             query?: never;
@@ -633,6 +696,69 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AnoDashboard
+         * @description Opções de filtro de um ano.
+         */
+        AnoDashboard: {
+            /** Ano Execucao */
+            ano_execucao: number;
+            /** @description Competência carregada do PAINEL (fonte dotacao); null na fonte despesa_sof. */
+            competencia: components["schemas"]["CompetenciaDashboard"] | null;
+            fonte: components["schemas"]["FonteDashboard"];
+            /**
+             * Meses Disponiveis
+             * @description Meses com dados da API-SOF (fonte despesa_sof); null na fonte dotacao.
+             */
+            meses_disponiveis: number[] | null;
+            /** Orgaos */
+            orgaos: components["schemas"]["OrgaoDashboard"][];
+            /**
+             * Projetos Atividades
+             * @description PAs com dotação no ano (fonte dotacao); null na fonte despesa_sof.
+             */
+            projetos_atividades: components["schemas"]["ProjetoAtividadeDashboard"][] | null;
+        };
+        /**
+         * CartaoKpi
+         * @description Um cartão da Visão Executiva.
+         */
+        CartaoKpi: {
+            chave: components["schemas"]["ChaveCartaoKpi"];
+            /**
+             * Coluna Origem
+             * @description Coluna somada na view da fonte; null quando a fonte não tem o valor.
+             */
+            coluna_origem: string | null;
+            /**
+             * Motivo Indisponivel
+             * @description Por que o total é null; null quando há valor.
+             */
+            motivo_indisponivel: string | null;
+            /** @description Atividades, Folha e Emendas (fonte dotacao); null na fonte despesa_sof. */
+            quebra: components["schemas"]["QuebraClassificacao"] | null;
+            /** Titulo */
+            titulo: string;
+            /** Total */
+            total: string | null;
+        };
+        /** @enum {string} */
+        ChaveCartaoKpi: "orcamento_inicial" | "congelado" | "disponivel" | "atualizado" | "empenhado" | "liquidado" | "pago" | "saldo";
+        /**
+         * CompetenciaDashboard
+         * @description Competência usada no cálculo: ano, mês e, na fonte ``dotacao``, a data de extração.
+         */
+        CompetenciaDashboard: {
+            /** Ano Execucao */
+            ano_execucao: number;
+            /**
+             * Data Extracao Fonte
+             * @description Data de extração do PAINEL (fonte dotacao); null na fonte despesa_sof.
+             */
+            data_extracao_fonte: string | null;
+            /** Mes Referencia */
+            mes_referencia: number;
+        };
+        /**
          * DescricaoView
          * @description Metadados públicos de uma view expostos em ``GET /v1/views``.
          *
@@ -655,6 +781,8 @@ export interface components {
             /** Recurso */
             recurso: string;
         };
+        /** @enum {string} */
+        FonteDashboard: "dotacao" | "despesa_sof";
         /** @enum {string} */
         FormatoExportacao: "json" | "csv";
         /** HTTPValidationError */
@@ -2144,6 +2272,143 @@ export interface components {
             /** Vl Transferido Reserva */
             vl_transferido_reserva?: string | null;
         };
+        /**
+         * MetricasOrgao
+         * @description As métricas dos cartões para um órgão ("Ver por órgão").
+         */
+        MetricasOrgao: {
+            /** Atualizado */
+            atualizado: string | null;
+            /** Cod Orgao */
+            cod_orgao: string | null;
+            /** Congelado */
+            congelado: string | null;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+            /** Disponivel */
+            disponivel: string | null;
+            /** Empenhado */
+            empenhado: string | null;
+            /** Liquidado */
+            liquidado: string | null;
+            /** Orcamento Inicial */
+            orcamento_inicial: string | null;
+            /** Pago */
+            pago: string | null;
+            /**
+             * Quantidade Registros
+             * @description Dotações (fonte dotacao) ou linhas da API-SOF (fonte despesa_sof).
+             */
+            quantidade_registros: number;
+            /** Saldo */
+            saldo: string | null;
+        };
+        /**
+         * NoNaturezaDespesa
+         * @description Natureza de despesa (``cod_cta_desp_sof``) dentro de um PA.
+         */
+        NoNaturezaDespesa: {
+            /** Cod Cta Desp Sof */
+            cod_cta_desp_sof: string | null;
+            /** Desc Natureza */
+            desc_natureza: string | null;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Orcado Atualizado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            orcado_atualizado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /**
+             * Percentual Execucao
+             * @description Empenhado / orçado atualizado x 100; null quando o orçado é zero.
+             */
+            percentual_execucao: string | null;
+            /** Quantidade Dotacoes */
+            quantidade_dotacoes: number;
+            /**
+             * Saldo
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            saldo: string;
+        };
+        /**
+         * NoProjetoAtividade
+         * @description PA da árvore, com os totais das suas naturezas.
+         */
+        NoProjetoAtividade: {
+            /** Cod Projeto Atividade */
+            cod_projeto_atividade: string | null;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /** Naturezas */
+            naturezas: components["schemas"]["NoNaturezaDespesa"][];
+            /**
+             * Orcado Atualizado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            orcado_atualizado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /**
+             * Percentual Execucao
+             * @description Empenhado / orçado atualizado x 100; null quando o orçado é zero.
+             */
+            percentual_execucao: string | null;
+            /** Quantidade Dotacoes */
+            quantidade_dotacoes: number;
+            /**
+             * Saldo
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            saldo: string;
+        };
+        /**
+         * OrgaoDashboard
+         * @description Órgão do ano. ``sigla_orgao`` é nula nas views, então o órgão é ``cod_orgao``.
+         */
+        OrgaoDashboard: {
+            /** Cod Orgao */
+            cod_orgao: string;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+        };
         /** PaginaCatalogoContaReceita */
         PaginaCatalogoContaReceita: {
             /**
@@ -2820,6 +3085,100 @@ export interface components {
              * @default about:blank
              */
             type: string;
+        };
+        /**
+         * ProjetoAtividadeDashboard
+         * @description Projeto/atividade com dotação no ano (só na fonte ``dotacao``).
+         */
+        ProjetoAtividadeDashboard: {
+            /**
+             * Cod Orgaos
+             * @description Órgãos em que o PA tem dotação no ano (cod_orgao), em ordem.
+             */
+            cod_orgaos: string[];
+            /** Cod Projeto Atividade */
+            cod_projeto_atividade: string;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+        };
+        /**
+         * QuebraClassificacao
+         * @description Quebra de um cartão pela ``REGRA_CLASSIFICACAO``; soma exatamente o total.
+         */
+        QuebraClassificacao: {
+            /**
+             * Atividades
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            atividades: string;
+            /**
+             * Emendas
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            emendas: string;
+            /**
+             * Folha
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            folha: string;
+        };
+        /**
+         * RespostaArvoreDotacoes
+         * @description Resposta de ``GET /v1/dashboard/dotacoes-arvore``.
+         */
+        RespostaArvoreDotacoes: {
+            competencia: components["schemas"]["CompetenciaDashboard"];
+            /**
+             * Disponivel
+             * @description false na fonte despesa_sof, que não tem dotações.
+             */
+            disponivel: boolean;
+            fonte: components["schemas"]["FonteDashboard"];
+            /**
+             * Motivo
+             * @description Por que a árvore não está disponível.
+             */
+            motivo: string | null;
+            /** Projetos Atividades */
+            projetos_atividades: components["schemas"]["NoProjetoAtividade"][];
+        };
+        /**
+         * RespostaFiltrosDashboard
+         * @description Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.
+         */
+        RespostaFiltrosDashboard: {
+            /** Anos */
+            anos: components["schemas"]["AnoDashboard"][];
+        };
+        /**
+         * RespostaKpisDashboard
+         * @description Resposta de ``GET /v1/dashboard/kpis``.
+         */
+        RespostaKpisDashboard: {
+            /** Cartoes */
+            cartoes: components["schemas"]["CartaoKpi"][];
+            competencia: components["schemas"]["CompetenciaDashboard"];
+            fonte: components["schemas"]["FonteDashboard"];
+            /**
+             * Motivo Sem Quebra
+             * @description Por que não há quebra; null na fonte dotacao.
+             */
+            motivo_sem_quebra: string | null;
+            /** Por Orgao */
+            por_orgao: components["schemas"]["MetricasOrgao"][];
+            /**
+             * Quantidade Registros
+             * @description Dotações (fonte dotacao) ou linhas da API-SOF (fonte despesa_sof) somadas.
+             */
+            quantidade_registros: number;
+            /**
+             * Regra Classificacao
+             * @description Regra da quebra Atividades, Folha e Emendas; null na fonte despesa_sof.
+             */
+            regra_classificacao: string | null;
         };
         /**
          * StatusSaude
@@ -3578,6 +3937,164 @@ export interface operations {
             };
             /** @description Filtro inexistente, coluna não filtrável ou limite inválido. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_arvore_dotacoes_v1_dashboard_dotacoes_arvore_get: {
+        parameters: {
+            query: {
+                /** @description Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof). */
+                ano_execucao: number;
+                /** @description Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao. */
+                mes_referencia?: number | null;
+                /** @description Órgão (cod_orgao). Repita o parâmetro para vários (IN). */
+                cod_orgao?: string[] | null;
+                /** @description Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN). */
+                cod_projeto_atividade?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaArvoreDotacoes"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Linhas da API-SOF do mesmo órgão e mês que podem se sobrepor. */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_filtros_v1_dashboard_filtros_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaFiltrosDashboard"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_kpis_v1_dashboard_kpis_get: {
+        parameters: {
+            query: {
+                /** @description Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof). */
+                ano_execucao: number;
+                /** @description Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao. */
+                mes_referencia?: number | null;
+                /** @description Órgão (cod_orgao). Repita o parâmetro para vários (IN). */
+                cod_orgao?: string[] | null;
+                /** @description Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN). */
+                cod_projeto_atividade?: string[] | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaKpisDashboard"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Linhas da API-SOF do mesmo órgão e mês que podem se sobrepor. */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

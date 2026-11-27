@@ -5,10 +5,9 @@ import type {
   FatoDotacaoSnapshot,
   FatoEmpenho,
   ResumoPainel,
-  VwExecucaoOrgao,
 } from '@/data/schema'
 import type { ContratoCadastrado } from '@/data/mock'
-import { buildEmendas, buildDotacoesTree, buildKpis, buildProcessos, buildFornecedores } from '@/lib/mappers'
+import { buildEmendas, buildProcessos, buildFornecedores } from '@/lib/mappers'
 
 import type { components } from '@/lib/api-types'
 
@@ -109,6 +108,57 @@ export function urlExportacaoPainel(tipo: TipoExportacaoPainel, formato: 'csv' |
   return `${API_BASE_URL.replace(/\/$/, '')}/painel/api/exportar/${tipo}?${query.toString()}`
 }
 
+/* Visão Executiva (/v1/dashboard/*), somente leitura ----------------------- */
+
+export type FonteDashboard = Schemas['FonteDashboard']
+export type AnoDashboard = Schemas['AnoDashboard']
+export type ProjetoAtividadeDashboard = Schemas['ProjetoAtividadeDashboard']
+export type RespostaFiltrosDashboard = Schemas['RespostaFiltrosDashboard']
+export type CartaoKpi = Schemas['CartaoKpi']
+export type MetricasOrgao = Schemas['MetricasOrgao']
+export type RespostaKpisDashboard = Schemas['RespostaKpisDashboard']
+export type NoProjetoAtividade = Schemas['NoProjetoAtividade']
+export type NoNaturezaDespesa = Schemas['NoNaturezaDespesa']
+export type RespostaArvoreDotacoes = Schemas['RespostaArvoreDotacoes']
+
+/**
+ * Filtros de /kpis e /dotacoes-arvore. Lista vazia é "sem filtro"; cada código vira um
+ * parâmetro repetido, que a API trata como IN. O mês só existe na fonte despesa_sof.
+ */
+export type FiltrosDashboard = {
+  ano_execucao: number
+  mes_referencia?: number | null
+  cod_orgao?: readonly string[]
+  cod_projeto_atividade?: readonly string[]
+}
+
+/** Query string estável: a mesma seleção em outra ordem gera o mesmo texto. */
+export function consultaDashboard(filtros: FiltrosDashboard): string {
+  const query = new URLSearchParams()
+  query.set('ano_execucao', String(filtros.ano_execucao))
+  if (filtros.mes_referencia != null) query.set('mes_referencia', String(filtros.mes_referencia))
+  for (const codigo of [...(filtros.cod_orgao ?? [])].sort()) query.append('cod_orgao', codigo)
+  for (const codigo of [...(filtros.cod_projeto_atividade ?? [])].sort()) {
+    query.append('cod_projeto_atividade', codigo)
+  }
+  return query.toString()
+}
+
+/** Anos, a fonte de cada um e as opções de filtro. */
+export async function getFiltrosDashboard(): Promise<RespostaFiltrosDashboard> {
+  return request<RespostaFiltrosDashboard>('/v1/dashboard/filtros')
+}
+
+/** Os oito cartões e as métricas por órgão ("Ver por órgão"). */
+export async function getKpisDashboard(filtros: FiltrosDashboard): Promise<RespostaKpisDashboard> {
+  return request<RespostaKpisDashboard>(`/v1/dashboard/kpis?${consultaDashboard(filtros)}`)
+}
+
+/** Árvore PA → natureza. Na fonte despesa_sof, vem com disponivel=false e o motivo. */
+export async function getArvoreDotacoes(filtros: FiltrosDashboard): Promise<RespostaArvoreDotacoes> {
+  return request<RespostaArvoreDotacoes>(`/v1/dashboard/dotacoes-arvore?${consultaDashboard(filtros)}`)
+}
+
 /* Views /v1 ---------------------------------------------------------------- */
 
 /** Recurso de cada view em /v1/<recurso>, com a linha que ele devolve. */
@@ -181,10 +231,6 @@ export async function listarView<R extends RecursoView>(
   return request<PaginaView<LinhaView<R>>>(`/v1/${recurso}${qs ? `?${qs}` : ''}`)
 }
 
-export const getDotacoesAtuais = async (_filtros: FiltrosOrcamentarios = {}): Promise<FatoDotacaoSnapshot[]> => {
-  console.warn('getDotacoesAtuais aguardando integração com a API Python (/v1/dotacao_atual).')
-  return []
-}
 
 export const getEmpenhosPorAno = async (_ano: number, _filtros: FiltrosOrcamentarios = {}): Promise<FatoEmpenho[]> => {
   console.warn('getEmpenhosPorAno aguardando integração com a API Python (/v1/empenho_atual).')
@@ -207,20 +253,8 @@ export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
   return []
 }
 
-export const getVwExecucaoOrgao = async (): Promise<VwExecucaoOrgao[]> => {
-  console.warn('getVwExecucaoOrgao aguardando integração com a API Python (/v1/execucao_orgao).')
-  return []
-}
 
-export const getDotacoesTree = async () => {
-  console.warn('getDotacoesTree aguardando integração com a API Python (/v1/dashboard/dotacoes-arvore).')
-  return buildDotacoesTree([])
-}
 
-export const getKpis = async () => {
-  console.warn('getKpis aguardando integração com a API Python (/v1/dashboard/kpis).')
-  return buildKpis([])
-}
 
 export const getProcessos = async () => {
   console.warn('getProcessos aguardando integração com a API Python (/v1/dashboard/processos).')

@@ -1,6 +1,198 @@
 {
   "components": {
     "schemas": {
+      "AnoDashboard": {
+        "additionalProperties": false,
+        "description": "Opções de filtro de um ano.",
+        "properties": {
+          "ano_execucao": {
+            "title": "Ano Execucao",
+            "type": "integer"
+          },
+          "competencia": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CompetenciaDashboard"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Competência carregada do PAINEL (fonte dotacao); null na fonte despesa_sof."
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteDashboard"
+          },
+          "meses_disponiveis": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Meses com dados da API-SOF (fonte despesa_sof); null na fonte dotacao.",
+            "title": "Meses Disponiveis"
+          },
+          "orgaos": {
+            "items": {
+              "$ref": "#/components/schemas/OrgaoDashboard"
+            },
+            "title": "Orgaos",
+            "type": "array"
+          },
+          "projetos_atividades": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ProjetoAtividadeDashboard"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "PAs com dotação no ano (fonte dotacao); null na fonte despesa_sof.",
+            "title": "Projetos Atividades"
+          }
+        },
+        "required": [
+          "ano_execucao",
+          "fonte",
+          "meses_disponiveis",
+          "competencia",
+          "orgaos",
+          "projetos_atividades"
+        ],
+        "title": "AnoDashboard",
+        "type": "object"
+      },
+      "CartaoKpi": {
+        "additionalProperties": false,
+        "description": "Um cartão da Visão Executiva.",
+        "properties": {
+          "chave": {
+            "$ref": "#/components/schemas/ChaveCartaoKpi"
+          },
+          "coluna_origem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Coluna somada na view da fonte; null quando a fonte não tem o valor.",
+            "title": "Coluna Origem"
+          },
+          "motivo_indisponivel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Por que o total é null; null quando há valor.",
+            "title": "Motivo Indisponivel"
+          },
+          "quebra": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuebraClassificacao"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Atividades, Folha e Emendas (fonte dotacao); null na fonte despesa_sof."
+          },
+          "titulo": {
+            "title": "Titulo",
+            "type": "string"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          }
+        },
+        "required": [
+          "chave",
+          "titulo",
+          "coluna_origem",
+          "total",
+          "quebra",
+          "motivo_indisponivel"
+        ],
+        "title": "CartaoKpi",
+        "type": "object"
+      },
+      "ChaveCartaoKpi": {
+        "enum": [
+          "orcamento_inicial",
+          "congelado",
+          "disponivel",
+          "atualizado",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "saldo"
+        ],
+        "type": "string"
+      },
+      "CompetenciaDashboard": {
+        "additionalProperties": false,
+        "description": "Competência usada no cálculo: ano, mês e, na fonte ``dotacao``, a data de extração.",
+        "properties": {
+          "ano_execucao": {
+            "title": "Ano Execucao",
+            "type": "integer"
+          },
+          "data_extracao_fonte": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Data de extração do PAINEL (fonte dotacao); null na fonte despesa_sof.",
+            "title": "Data Extracao Fonte"
+          },
+          "mes_referencia": {
+            "title": "Mes Referencia",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ano_execucao",
+          "mes_referencia",
+          "data_extracao_fonte"
+        ],
+        "title": "CompetenciaDashboard",
+        "type": "object"
+      },
       "DescricaoView": {
         "additionalProperties": false,
         "description": "Metadados públicos de uma view expostos em ``GET /v1/views``.\n\nAttributes:\n    nome: nome da view no schema ``api_smdhc`` (ex.: ``vw_dotacao_atual``).\n    recurso: nome do recurso HTTP em ``/v1/<recurso>`` (ex.: ``dotacao_atual``).\n    colunas: nomes das colunas na ordem exata do DDL.\n    colunas_filtraveis: colunas não ``Numeric`` que aceitam filtro de igualdade.\n    ordenacao_padrao: colunas usadas na ordenação quando ``ordenar_por`` não é informado.",
@@ -46,6 +238,13 @@
         ],
         "title": "DescricaoView",
         "type": "object"
+      },
+      "FonteDashboard": {
+        "enum": [
+          "dotacao",
+          "despesa_sof"
+        ],
+        "type": "string"
       },
       "FormatoExportacao": {
         "enum": [
@@ -8675,6 +8874,431 @@
         "title": "LinhaReservaAtual",
         "type": "object"
       },
+      "MetricasOrgao": {
+        "additionalProperties": false,
+        "description": "As métricas dos cartões para um órgão (\"Ver por órgão\").",
+        "properties": {
+          "atualizado": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Atualizado"
+          },
+          "cod_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Orgao"
+          },
+          "congelado": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Congelado"
+          },
+          "desc_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Orgao"
+          },
+          "disponivel": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disponivel"
+          },
+          "empenhado": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Empenhado"
+          },
+          "liquidado": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidado"
+          },
+          "orcamento_inicial": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Orcamento Inicial"
+          },
+          "pago": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pago"
+          },
+          "quantidade_registros": {
+            "description": "Dotações (fonte dotacao) ou linhas da API-SOF (fonte despesa_sof).",
+            "title": "Quantidade Registros",
+            "type": "integer"
+          },
+          "saldo": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saldo"
+          }
+        },
+        "required": [
+          "cod_orgao",
+          "desc_orgao",
+          "quantidade_registros",
+          "orcamento_inicial",
+          "congelado",
+          "disponivel",
+          "atualizado",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "saldo"
+        ],
+        "title": "MetricasOrgao",
+        "type": "object"
+      },
+      "NoNaturezaDespesa": {
+        "additionalProperties": false,
+        "description": "Natureza de despesa (``cod_cta_desp_sof``) dentro de um PA.",
+        "properties": {
+          "cod_cta_desp_sof": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Cta Desp Sof"
+          },
+          "desc_natureza": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Natureza"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "orcado_atualizado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Orcado Atualizado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "percentual_execucao": {
+            "anyOf": [
+              {
+                "description": "Percentual como texto decimal com 2 casas (93.41 = 93,41%).",
+                "examples": [
+                  "93.41"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empenhado / orçado atualizado x 100; null quando o orçado é zero.",
+            "title": "Percentual Execucao"
+          },
+          "quantidade_dotacoes": {
+            "title": "Quantidade Dotacoes",
+            "type": "integer"
+          },
+          "saldo": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Saldo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cod_cta_desp_sof",
+          "desc_natureza",
+          "quantidade_dotacoes",
+          "orcado_atualizado",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "saldo",
+          "percentual_execucao"
+        ],
+        "title": "NoNaturezaDespesa",
+        "type": "object"
+      },
+      "NoProjetoAtividade": {
+        "additionalProperties": false,
+        "description": "PA da árvore, com os totais das suas naturezas.",
+        "properties": {
+          "cod_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Projeto Atividade"
+          },
+          "desc_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Projeto Atividade"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "naturezas": {
+            "items": {
+              "$ref": "#/components/schemas/NoNaturezaDespesa"
+            },
+            "title": "Naturezas",
+            "type": "array"
+          },
+          "orcado_atualizado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Orcado Atualizado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "percentual_execucao": {
+            "anyOf": [
+              {
+                "description": "Percentual como texto decimal com 2 casas (93.41 = 93,41%).",
+                "examples": [
+                  "93.41"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empenhado / orçado atualizado x 100; null quando o orçado é zero.",
+            "title": "Percentual Execucao"
+          },
+          "quantidade_dotacoes": {
+            "title": "Quantidade Dotacoes",
+            "type": "integer"
+          },
+          "saldo": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Saldo",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cod_projeto_atividade",
+          "desc_projeto_atividade",
+          "quantidade_dotacoes",
+          "orcado_atualizado",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "saldo",
+          "percentual_execucao",
+          "naturezas"
+        ],
+        "title": "NoProjetoAtividade",
+        "type": "object"
+      },
+      "OrgaoDashboard": {
+        "additionalProperties": false,
+        "description": "Órgão do ano. ``sigla_orgao`` é nula nas views, então o órgão é ``cod_orgao``.",
+        "properties": {
+          "cod_orgao": {
+            "title": "Cod Orgao",
+            "type": "string"
+          },
+          "desc_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Orgao"
+          }
+        },
+        "required": [
+          "cod_orgao",
+          "desc_orgao"
+        ],
+        "title": "OrgaoDashboard",
+        "type": "object"
+      },
       "PaginaCatalogoContaReceita": {
         "additionalProperties": false,
         "properties": {
@@ -9865,6 +10489,211 @@
           "status"
         ],
         "title": "ProblemaDetalhe",
+        "type": "object"
+      },
+      "ProjetoAtividadeDashboard": {
+        "additionalProperties": false,
+        "description": "Projeto/atividade com dotação no ano (só na fonte ``dotacao``).",
+        "properties": {
+          "cod_orgaos": {
+            "description": "Órgãos em que o PA tem dotação no ano (cod_orgao), em ordem.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Cod Orgaos",
+            "type": "array"
+          },
+          "cod_projeto_atividade": {
+            "title": "Cod Projeto Atividade",
+            "type": "string"
+          },
+          "desc_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Projeto Atividade"
+          }
+        },
+        "required": [
+          "cod_projeto_atividade",
+          "desc_projeto_atividade",
+          "cod_orgaos"
+        ],
+        "title": "ProjetoAtividadeDashboard",
+        "type": "object"
+      },
+      "QuebraClassificacao": {
+        "additionalProperties": false,
+        "description": "Quebra de um cartão pela ``REGRA_CLASSIFICACAO``; soma exatamente o total.",
+        "properties": {
+          "atividades": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Atividades",
+            "type": "string"
+          },
+          "emendas": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Emendas",
+            "type": "string"
+          },
+          "folha": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Folha",
+            "type": "string"
+          }
+        },
+        "required": [
+          "atividades",
+          "folha",
+          "emendas"
+        ],
+        "title": "QuebraClassificacao",
+        "type": "object"
+      },
+      "RespostaArvoreDotacoes": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/dotacoes-arvore``.",
+        "properties": {
+          "competencia": {
+            "$ref": "#/components/schemas/CompetenciaDashboard"
+          },
+          "disponivel": {
+            "description": "false na fonte despesa_sof, que não tem dotações.",
+            "title": "Disponivel",
+            "type": "boolean"
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteDashboard"
+          },
+          "motivo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Por que a árvore não está disponível.",
+            "title": "Motivo"
+          },
+          "projetos_atividades": {
+            "items": {
+              "$ref": "#/components/schemas/NoProjetoAtividade"
+            },
+            "title": "Projetos Atividades",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fonte",
+          "competencia",
+          "disponivel",
+          "motivo",
+          "projetos_atividades"
+        ],
+        "title": "RespostaArvoreDotacoes",
+        "type": "object"
+      },
+      "RespostaFiltrosDashboard": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.",
+        "properties": {
+          "anos": {
+            "items": {
+              "$ref": "#/components/schemas/AnoDashboard"
+            },
+            "title": "Anos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "anos"
+        ],
+        "title": "RespostaFiltrosDashboard",
+        "type": "object"
+      },
+      "RespostaKpisDashboard": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/kpis``.",
+        "properties": {
+          "cartoes": {
+            "items": {
+              "$ref": "#/components/schemas/CartaoKpi"
+            },
+            "title": "Cartoes",
+            "type": "array"
+          },
+          "competencia": {
+            "$ref": "#/components/schemas/CompetenciaDashboard"
+          },
+          "fonte": {
+            "$ref": "#/components/schemas/FonteDashboard"
+          },
+          "motivo_sem_quebra": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Por que não há quebra; null na fonte dotacao.",
+            "title": "Motivo Sem Quebra"
+          },
+          "por_orgao": {
+            "items": {
+              "$ref": "#/components/schemas/MetricasOrgao"
+            },
+            "title": "Por Orgao",
+            "type": "array"
+          },
+          "quantidade_registros": {
+            "description": "Dotações (fonte dotacao) ou linhas da API-SOF (fonte despesa_sof) somadas.",
+            "title": "Quantidade Registros",
+            "type": "integer"
+          },
+          "regra_classificacao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Regra da quebra Atividades, Folha e Emendas; null na fonte despesa_sof.",
+            "title": "Regra Classificacao"
+          }
+        },
+        "required": [
+          "fonte",
+          "competencia",
+          "regra_classificacao",
+          "motivo_sem_quebra",
+          "quantidade_registros",
+          "cartoes",
+          "por_orgao"
+        ],
+        "title": "RespostaKpisDashboard",
         "type": "object"
       },
       "StatusSaude": {
@@ -11411,6 +12240,322 @@
         "summary": "Consulta a view vw_contrato_mensal",
         "tags": [
           "views"
+        ]
+      }
+    },
+    "/v1/dashboard/dotacoes-arvore": {
+      "get": {
+        "description": "PA → natureza (``cod_cta_desp_sof``) com orçado atualizado, empenhado, liquidado, pago,\nsaldo e % de execução. Na fonte despesa_sof, ``disponivel=false`` e o motivo.",
+        "operationId": "obter_arvore_dotacoes_v1_dashboard_dotacoes_arvore_get",
+        "parameters": [
+          {
+            "description": "Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof).",
+            "in": "query",
+            "name": "ano_execucao",
+            "required": true,
+            "schema": {
+              "description": "Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof).",
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Ano Execucao",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao.",
+            "in": "query",
+            "name": "mes_referencia",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao.",
+              "title": "Mes Referencia"
+            }
+          },
+          {
+            "description": "Órgão (cod_orgao). Repita o parâmetro para vários (IN).",
+            "in": "query",
+            "name": "cod_orgao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[0-9A-Za-z]{1,20}$",
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Órgão (cod_orgao). Repita o parâmetro para vários (IN).",
+              "title": "Cod Orgao"
+            }
+          },
+          {
+            "description": "Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN).",
+            "in": "query",
+            "name": "cod_projeto_atividade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[0-9A-Za-z]{1,20}$",
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN).",
+              "title": "Cod Projeto Atividade"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaArvoreDotacoes"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Linhas da API-SOF do mesmo órgão e mês que podem se sobrepor."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível ou sem credencial de leitura."
+          }
+        },
+        "summary": "Árvore de dotações por projeto/atividade e natureza de despesa",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/v1/dashboard/filtros": {
+      "get": {
+        "description": "Para cada ano: a fonte, os meses (despesa_sof) ou a competência (dotacao), os órgãos e,\nna fonte dotacao, os projetos/atividades.",
+        "operationId": "obter_filtros_v1_dashboard_filtros_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaFiltrosDashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível ou sem credencial de leitura."
+          }
+        },
+        "summary": "Anos, fonte de cada ano e opções de filtro da Visão Executiva",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/v1/dashboard/kpis": {
+      "get": {
+        "description": "Os oito cartões (com a quebra Atividades, Folha e Emendas na fonte dotacao) e\n``por_orgao``, com as mesmas métricas por órgão.",
+        "operationId": "obter_kpis_v1_dashboard_kpis_get",
+        "parameters": [
+          {
+            "description": "Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof).",
+            "in": "query",
+            "name": "ano_execucao",
+            "required": true,
+            "schema": {
+              "description": "Ano de execução. Define a fonte: dotacao se o ano tem dotação em vw_dotacao_atual, senão despesa_sof (vw_despesa_sof).",
+              "maximum": 2100,
+              "minimum": 2000,
+              "title": "Ano Execucao",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao.",
+            "in": "query",
+            "name": "mes_referencia",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Mês (1 a 12). Obrigatório na fonte despesa_sof; recusado na fonte dotacao.",
+              "title": "Mes Referencia"
+            }
+          },
+          {
+            "description": "Órgão (cod_orgao). Repita o parâmetro para vários (IN).",
+            "in": "query",
+            "name": "cod_orgao",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[0-9A-Za-z]{1,20}$",
+                    "type": "string"
+                  },
+                  "maxItems": 100,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Órgão (cod_orgao). Repita o parâmetro para vários (IN).",
+              "title": "Cod Orgao"
+            }
+          },
+          {
+            "description": "Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN).",
+            "in": "query",
+            "name": "cod_projeto_atividade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "pattern": "^[0-9A-Za-z]{1,20}$",
+                    "type": "string"
+                  },
+                  "maxItems": 500,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Projeto/atividade (cod_projeto_atividade), só na fonte dotacao. Repita o parâmetro para vários (IN).",
+              "title": "Cod Projeto Atividade"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaKpisDashboard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Parâmetro desconhecido ou repetido, ano sem dados, ou filtro que não vale para a fonte do ano (mês na fonte dotacao; mês ausente ou PA na fonte despesa_sof)."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Linhas da API-SOF do mesmo órgão e mês que podem se sobrepor."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível ou sem credencial de leitura."
+          }
+        },
+        "summary": "Cartões da Visão Executiva e métricas por órgão",
+        "tags": [
+          "dashboard"
         ]
       }
     },

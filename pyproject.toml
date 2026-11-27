@@ -98,6 +98,11 @@ allow_indirect_imports = true
 [[tool.importlinter.contracts]]
 name = "caminho de leitura sem schema_dw"
 type = "forbidden"
-source_modules = ["smdhc_etl.services.leitura", "smdhc_etl.db.repositorios.leitura"]
+source_modules = [
+  "smdhc_etl.services.leitura",
+  "smdhc_etl.db.repositorios.leitura",
+  "smdhc_etl.services.dashboard",
+  "smdhc_etl.db.repositorios.dashboard",
+]
 forbidden_modules = ["smdhc_etl.db.schema_dw"]
 allow_indirect_imports = true

@@ -1,5 +1,15 @@
-// Import removed
-import type { Dotacao } from '../data/mock'
+import type {
+  CartaoKpi,
+  NoNaturezaDespesa,
+  NoProjetoAtividade,
+  ProjetoAtividadeDashboard,
+  RespostaKpisDashboard,
+} from '@/lib/api'
+import { formatBRL, formatPercent, paraNumero } from '@/lib/decimal'
+
+/* Temática dos PAs: classificação provisória ------------------------------- */
+/* Não existe temática no banco. A temática sai do nome do PA (pautaPorNome) e, em três
+   PAs que mudam de tema conforme o fundo, do órgão (pautaDe). */
 
 function pautaPorNome(paNome?: string): string {
   const t = (paNome || "").toLowerCase();
@@ -24,91 +34,190 @@ function pautaPorNome(paNome?: string): string {
   return "";
 }
 
-function pautaDe(l: any): string {
-  if (l.pa === "2803") return l.orgao === "FMID" ? "Pessoa Idosa" : "Criança e Adolescente";
-  if (l.pa === "3002") return l.orgao === "FAASP" ? "Segurança Alimentar e Nutricional" : "Gestão e Suporte Administrativo";
-  if (l.pa === "1220") return l.orgao === "FUMCAD" ? "Criança e Adolescente" : "Gestão e Suporte Administrativo";
-  return pautaPorNome(l.paNome) || "Outras";
+/* A regra antiga citava as siglas FMID, FAASP e FUMCAD. As views não têm sigla_orgao, então
+   vale o cod_orgao de cada fundo. */
+const ORGAO_FMID = '08' // Fundo Municipal do Idoso
+const ORGAO_FAASP = '78' // Fundo de Abastecimento Alimentar de São Paulo
+const ORGAO_FUMCAD = '90' // Fundo Municipal dos Direitos da Criança e do Adolescente
+
+type PaParaTema = Pick<ProjetoAtividadeDashboard, 'cod_projeto_atividade' | 'desc_projeto_atividade'>
+
+function pautaDe(pa: PaParaTema, codOrgao: string | null): string {
+  if (pa.cod_projeto_atividade === "2803") return codOrgao === ORGAO_FMID ? "Pessoa Idosa" : "Criança e Adolescente";
+  if (pa.cod_projeto_atividade === "3002") return codOrgao === ORGAO_FAASP ? "Segurança Alimentar e Nutricional" : "Gestão e Suporte Administrativo";
+  if (pa.cod_projeto_atividade === "1220") return codOrgao === ORGAO_FUMCAD ? "Criança e Adolescente" : "Gestão e Suporte Administrativo";
+  return pautaPorNome(pa.desc_projeto_atividade ?? undefined) || "Outras";
+}
+
+/**
+ * Temáticas de um PA nos órgãos considerados: os da seleção ou, sem seleção, todos em que o PA
+ * tem dotação. Um PA presente em dois fundos pode ter duas temáticas. Sem órgão em comum com a
+ * seleção, o PA fica sem temática (e fora das opções).
+ */
+export function temasDoProjeto(pa: ProjetoAtividadeDashboard, orgaosSelecionados: readonly string[]): string[] {
+  const orgaos = orgaosSelecionados.length
+    ? pa.cod_orgaos.filter((orgao) => orgaosSelecionados.includes(orgao))
+    : pa.cod_orgaos
+  if (orgaos.length === 0) return orgaosSelecionados.length ? [] : [pautaDe(pa, null)]
+  return Array.from(new Set(orgaos.map((orgao) => pautaDe(pa, orgao)))).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
+/* Árvore de dotações -------------------------------------------------------- */
+
+export type StatusExecucao = 'danger' | 'warn' | 'ok' | 'neutro'
+
+/** Linha da tabela de dotações: um PA (com as naturezas em `filhos`) ou uma natureza. */
+export type LinhaDotacao = {
+  chave: string
+  descricao: string
+  codigo: string
+  temas: string[]
+  orcado: string
+  empenhado: string
+  liquidado: string
+  pago: string
+  saldo: string
+  /** % de execução (empenhado / orçado atualizado), ou null quando o orçado é zero. */
+  pct: number | null
+  status: StatusExecucao
+  filhos: LinhaDotacao[]
+}
+
+/** Acima de 90% é crítico, acima de 70% é atenção; sem percentual, neutro. */
+export function statusDaExecucao(pct: number | null): StatusExecucao {
+  if (pct === null) return 'neutro'
+  if (pct > 90) return 'danger'
+  if (pct > 70) return 'warn'
+  return 'ok'
+}
+
+function linhaDoNo(
+  no: NoProjetoAtividade | NoNaturezaDespesa,
+  chave: string,
+  descricao: string,
+  codigo: string,
+  temas: string[],
+  filhos: LinhaDotacao[],
+): LinhaDotacao {
+  const pct = paraNumero(no.percentual_execucao)
+  return {
+    chave,
+    descricao,
+    codigo,
+    temas,
+    orcado: formatBRL(no.orcado_atualizado),
+    empenhado: formatBRL(no.empenhado),
+    liquidado: formatBRL(no.liquidado),
+    pago: formatBRL(no.pago),
+    saldo: formatBRL(no.saldo),
+    pct,
+    status: statusDaExecucao(pct),
+    filhos,
+  }
+}
+
+/** Converte a árvore da API em linhas de exibição. Só formata: os valores vêm somados da API. */
+export function mapearArvore(projetos: NoProjetoAtividade[], temasPorPa: ReadonlyMap<string, string[]>): LinhaDotacao[] {
+  return projetos.map((pa) => {
+    const codigoPa = pa.cod_projeto_atividade ?? '—'
+    const filhos = pa.naturezas.map((natureza) =>
+      linhaDoNo(
+        natureza,
+        `${codigoPa}:${natureza.cod_cta_desp_sof ?? '—'}`,
+        natureza.desc_natureza ?? 'Natureza não informada',
+        natureza.cod_cta_desp_sof ?? '—',
+        [],
+        [],
+      ),
+    )
+    return linhaDoNo(
+      pa,
+      codigoPa,
+      pa.desc_projeto_atividade ?? 'Projeto/atividade não informado',
+      codigoPa,
+      temasPorPa.get(codigoPa) ?? [],
+      filhos,
+    )
+  })
+}
+
+/* Cartões ------------------------------------------------------------------- */
+
+export const TEXTO_INDISPONIVEL_ANOS_ANTERIORES = 'Indisponível para anos anteriores'
+
+export type CartaoVisual = {
+  chave: CartaoKpi['chave']
+  titulo: string
+  disponivel: boolean
+  total: string
+  /** Por que o total não existe (vem da API), para o title do cartão. */
+  motivo: string | null
+  quebra: { atividades: string; folha: string; emendas: string } | null
+  extras: { rotulo: string; valor: string }[]
+  destaque: boolean
+}
+
+/** Percentual só para exibição: parte / base x 100, ou "—" sem base. */
+function proporcao(parte: string | null | undefined, base: string | null | undefined): string {
+  const numerador = paraNumero(parte)
+  const denominador = paraNumero(base)
+  if (numerador === null || denominador === null || denominador === 0) return '—'
+  return formatPercent((numerador / denominador) * 100)
+}
+
+/** Os oito cartões, na ordem da API, com os valores formatados e as proporções de apoio. */
+export function mapearCartoes(resposta: RespostaKpisDashboard): CartaoVisual[] {
+  const total = (chave: CartaoKpi['chave']) => resposta.cartoes.find((cartao) => cartao.chave === chave)?.total ?? null
+  const inicial = total('orcamento_inicial')
+  const atualizado = total('atualizado')
+  const empenhado = total('empenhado')
+
+  const extrasDe = (cartao: CartaoKpi): { rotulo: string; valor: string }[] => {
+    switch (cartao.chave) {
+      case 'orcamento_inicial':
+        return [{ rotulo: 'Proporção base', valor: proporcao(cartao.total, inicial) }]
+      case 'congelado':
+        return [{ rotulo: 'Proporção vs Atualizado', valor: proporcao(cartao.total, atualizado) }]
+      case 'disponivel':
+      case 'atualizado':
+        return [{ rotulo: 'Proporção em relação ao Inicial', valor: proporcao(cartao.total, inicial) }]
+      case 'empenhado':
+        return [{ rotulo: 'Executado vs Atualizado', valor: proporcao(cartao.total, atualizado) }]
+      case 'liquidado':
+        return [{ rotulo: 'Proporção vs Empenhado', valor: proporcao(cartao.total, empenhado) }]
+      case 'pago':
+        return [{ rotulo: 'Proporção vs Atualizado', valor: proporcao(cartao.total, atualizado) }]
+      case 'saldo':
+        return [
+          { rotulo: 'vs Inicial', valor: proporcao(cartao.total, inicial) },
+          { rotulo: 'vs Atualizado', valor: proporcao(cartao.total, atualizado) },
+        ]
+    }
+  }
+
+  return resposta.cartoes.map((cartao) => {
+    const disponivel = cartao.total !== null
+    return {
+      chave: cartao.chave,
+      titulo: cartao.titulo,
+      disponivel,
+      total: disponivel ? formatBRL(cartao.total) : TEXTO_INDISPONIVEL_ANOS_ANTERIORES,
+      motivo: cartao.motivo_indisponivel,
+      quebra: cartao.quebra
+        ? {
+            atividades: formatBRL(cartao.quebra.atividades),
+            folha: formatBRL(cartao.quebra.folha),
+            emendas: formatBRL(cartao.quebra.emendas),
+          }
+        : null,
+      extras: disponivel ? extrasDe(cartao) : [],
+      destaque: cartao.chave === 'orcamento_inicial',
+    }
+  })
 }
 
 const brl = (v: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v)
 
-export function buildDotacoesTree(linhas: any[]): Dotacao[] {
-  const pas = new Map<string, any>();
-
-  for (const l of linhas) {
-    if (!pas.has(l.pa)) {
-      pas.set(l.pa, {
-        descricao: l.paNome || 'Projeto/Atividade',
-        tema: pautaDe(l).toLowerCase().replace(/ /g, '-'),
-        temaLabel: pautaDe(l),
-        codigo: l.pa,
-        orcado: 0,
-        empenhado: 0,
-        saldo: 0,
-        children: new Map<string, any>()
-      });
-    }
-    const p = pas.get(l.pa);
-    p.orcado += l.atualizado || 0;
-    p.empenhado += l.empenhado || 0;
-    p.saldo += (l.atualizado || 0) - (l.empenhado || 0);
-
-    if (!p.children.has(l.rubrica)) {
-      p.children.set(l.rubrica, {
-        descricao: l.rubricaNome || 'Rubrica',
-        codigo: l.rubrica,
-        orcado: 0,
-        empenhado: 0,
-        saldo: 0
-      });
-    }
-    const r = p.children.get(l.rubrica);
-    r.orcado += l.atualizado || 0;
-    r.empenhado += l.empenhado || 0;
-    r.saldo += (l.atualizado || 0) - (l.empenhado || 0);
-  }
-
-  const formatNode = (n: any): Dotacao => {
-    const pct = n.orcado ? Math.round((n.empenhado / n.orcado) * 100) : 0;
-    return {
-      descricao: n.descricao,
-      tema: n.tema,
-      temaLabel: n.temaLabel,
-      codigo: n.codigo,
-      orcado: brl(n.orcado),
-      empenhado: brl(n.empenhado),
-      saldo: brl(n.saldo),
-      pct,
-      status: pct > 90 ? 'danger' : pct > 70 ? 'warn' : 'ok',
-      children: n.children ? (Array.from(n.children.values()).map(formatNode) as Dotacao['children']) : undefined
-    };
-  };
-
-  return Array.from(pas.values()).map(formatNode);
-}
-
-export function buildKpis(linhas: any[]) {
-  let inicial = 0, atualizado = 0, liquidado = 0, pago = 0, empenhado = 0, congelado = 0;
-  for (const l of linhas) {
-    inicial += l.inicial || 0;
-    atualizado += l.atualizado || 0;
-    liquidado += l.liquidado || 0;
-    pago += l.pago || 0;
-    empenhado += l.empenhado || 0;
-    congelado += l.congelado || 0;
-  }
-  const saldo = atualizado - empenhado;
-  return [
-    { label: 'Orçamento Inicial', value: brl(inicial) },
-    { label: 'Orçamento Atualizado', value: brl(atualizado) },
-    { label: 'Pago', value: brl(pago) },
-    { label: 'Liquidado', value: brl(liquidado) },
-    { label: 'Saldo de Dotação', value: brl(saldo) },
-    { label: 'Empenhado', value: brl(empenhado) },
-    { label: 'Congelado / Descongelado', value: brl(congelado) },
-  ]
-}
 export function buildEmendas(linhas: any[]) {
   const pas = new Map<string, any>();
 

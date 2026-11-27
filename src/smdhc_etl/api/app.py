@@ -13,10 +13,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from smdhc_etl import __version__
 from smdhc_etl.api.esquemas import ErroParametroConsulta, resposta_problema
-from smdhc_etl.api.rotas import painel, saude, views
+from smdhc_etl.api.rotas import dashboard, painel, saude, views
 from smdhc_etl.bootstrap import ContextoApi, criar_contexto_api
 from smdhc_etl.config import Configuracao
 from smdhc_etl.errors import ErroConfiguracao
+from smdhc_etl.services.dashboard import ErroDadosDashboard
 
 __all__ = ["create_app"]
 
@@ -28,8 +29,8 @@ def create_app(
     """Cria e configura a aplicação FastAPI de leitura do dashboard.
 
     - Abre o pool de leitura no ``lifespan`` com ``wait=False`` e o fecha no encerramento.
-    - Registra as rotas ``/saude``, ``/saude/banco``, ``/v1/views`` e as 22 rotas tipadas
-      ``/v1/{recurso}`` (somente ``GET``).
+    - Registra as rotas ``/saude``, ``/saude/banco``, ``/v1/views``, as 22 rotas tipadas
+      ``/v1/{recurso}`` e as três rotas ``/v1/dashboard/*`` (somente ``GET``).
     - Padroniza todas as respostas de erro em ``application/problem+json`` (RFC 9457).
     """
     ctx = contexto if contexto is not None else criar_contexto_api(cfg)
@@ -99,6 +100,17 @@ def create_app(
             instance=str(request.url.path),
         )
 
+    @app.exception_handler(ErroDadosDashboard)
+    async def _tratar_erro_dados_dashboard(
+        request: Request, exc: ErroDadosDashboard
+    ) -> JSONResponse:
+        return resposta_problema(
+            status=500,
+            title="Dados inconsistentes na fonte",
+            detail=str(exc),
+            instance=str(request.url.path),
+        )
+
     @app.exception_handler(Exception)
     async def _tratar_erro_interno(request: Request, exc: Exception) -> JSONResponse:
         return resposta_problema(
@@ -122,4 +134,5 @@ def create_app(
     app.include_router(saude.router)
     app.include_router(painel.router)
     app.include_router(views.router)
+    app.include_router(dashboard.router)
     return app
