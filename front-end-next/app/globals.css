@@ -1,0 +1,72 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-archivo: 'var(--font-archivo)', sans-serif;
+  --font-plex: 'var(--font-plex)', sans-serif;
+  --font-inter: 'var(--font-inter)', sans-serif;
+
+  --color-ink: #0f172a;
+  --color-ink-soft: #475569;
+  --color-muted: #64748b;
+  --color-line: #e2e8f0;
+  --color-canvas: #f8fafc;
+
+  --color-brand: #1e3a8a;
+  --color-brand-bright: #0042ff;
+  --color-brand-ghost: rgba(0, 66, 255, 0.5);
+
+  --color-ok: #16a34a;
+  --color-warn: #f59e0b;
+  --color-danger: #dc2626;
+
+  --color-emenda: #059669;
+  --color-emenda-soft: #d1fae5;
+}
+
+@layer base {
+  html, body, #root {
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+  html {
+    font-family: var(--font-plex);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    background: var(--color-canvas);
+    overflow-x: hidden;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+@keyframes shimmer {
+  0%   { background-position: -200% center; }
+  100% { background-position:  200% center; }
+}
+
+@utility skeleton {
+  background: linear-gradient(
+    90deg,
+    #f1f5f9 0%,
+    #e2e8f0 40%,
+    #f1f5f9 60%,
+    #f1f5f9 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+  border-radius: 0.375rem;
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

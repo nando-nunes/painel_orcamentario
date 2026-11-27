@@ -1,0 +1,54 @@
+# Ambiente virtual
+.venv/
+venv/
+
+git_key
+git_key.pub
+
+# Configurações locais
+.env
+.env.local
+.env.*.local
+
+# Arquivos de amostra com CPF e nome real
+gestao_orcamentaria_*.json
+# front-end-next: dumps antigos do Supabase (nomes de MEI com CPF) e captura de tela
+# com nome de pessoa física. Nenhum código usa esses arquivos; ficam só na máquina local.
+front-end-next/data/contratos-2026.json
+front-end-next/data/empenhos-2026.json
+front-end-next/docs/figma-make/referencias/image-6.png
+
+# Plano de trabalho local do assistente (a equipe não precisa dele no repositório)
+.agents/tasks/plano-integracao-front-end/
+
+# Logs
+*.log
+
+# Python: bytecode, metadados de build e caches das ferramentas
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ruff_cache/
+.hypothesis/
+.import_linter_cache/
+.coverage
+
+# Arquivos gerados
+dist/
+build/
+.sv/
+.pytest_cache/
+htmlcov/
+.mypy_cache/
+.mypy_errors/
+
+# Arquivos de IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Arquivos de sistema
+.DS_Store
+Thumbs.db

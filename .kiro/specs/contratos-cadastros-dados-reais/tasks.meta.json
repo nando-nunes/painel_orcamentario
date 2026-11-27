@@ -1,0 +1,346 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Criar `lib/paginacao.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716448027
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716504072
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717195617
+      }
+    ],
+    "1.2 Criar `lib/buscaLocal.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716450389
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716507379
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717198204
+      }
+    ],
+    "1.3 Criar `lib/filtrosView.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716451652
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716508984
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717199845
+      }
+    ],
+    "1.4 Criar `lib/opcoesFiltro.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716453090
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716513154
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717201208
+      }
+    ],
+    "1.5 Implementar as funções puras de opções de ano": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716454486
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716514849
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717202748
+      }
+    ],
+    "2. Verificação intermediária das funções puras": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716455541
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717210323
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717298495
+      }
+    ],
+    "3.1 Criar `hooks/useContratos.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716458085
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717302830
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718103706
+      }
+    ],
+    "3.2 Criar `hooks/useContratoEventos.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716458969
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717304658
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718105714
+      }
+    ],
+    "3.3 Criar `hooks/useCatalogo.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716460050
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717305945
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718107092
+      }
+    ],
+    "3.4 Criar `hooks/useAnoExercicioDisponivel.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716462071
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717307276
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718108595
+      }
+    ],
+    "3.5 Criar `hooks/useOrgaosContrato.ts`": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716463095
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717308325
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718109963
+      }
+    ],
+    "4. Verificação intermediária dos hooks": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716466981
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718115333
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718323651
+      }
+    ],
+    "5.1 Implementar listagem, paginação, filtros e busca local": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716473880
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718329944
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718565333
+      }
+    ],
+    "5.2 Implementar campos do contrato, eventos e modo somente leitura": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716482440
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718570852
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718736166
+      }
+    ],
+    "6.1 Implementar abas, paginação e filtro de exercício": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716484002
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718331033
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718567017
+      }
+    ],
+    "6.2 Aplicar modo somente leitura e regra de credor": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716485047
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718572185
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718739933
+      }
+    ],
+    "7.1 Executar tipagem, lint e build": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716486566
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718752311
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795719287535
+      }
+    ],
+    "7.2 Conferência manual com API e Next no ar": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795716490007
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795719294672
+      },
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795719656539
+      }
+    ],
+    "1. Implementar funções puras (sem dependência de React, `fetch` ou DOM)": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795717204362
+      }
+    ],
+    "3. Implementar hooks de dados": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718111105
+      }
+    ],
+    "5. Reescrever `features/Contratos.tsx` com dados reais": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718738562
+      }
+    ],
+    "6. Reescrever `features/Cadastros.tsx` com dados reais": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795718741353
+      }
+    ],
+    "7. Verificação final": [
+      {
+        "executionId": "4fe9dcd9-92fb-48f4-b556-43d15b195b65",
+        "chatSessionId": "sess_24372bd8-d175-4bef-adb9-119389f5f97b",
+        "timestamp": 1795719658605
+      }
+    ]
+  }
+}
