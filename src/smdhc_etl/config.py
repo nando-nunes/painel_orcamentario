@@ -89,6 +89,8 @@ class Configuracao(BaseSettings):
     api_porta: int = Field(default=8000, ge=1, le=65535)
     api_cors_origens: list[str] = Field(default_factory=list)
     operador_local: str = Field(default="operador-local@prefeitura.sp.gov.br", min_length=1)
+    # Validade, em segundos, do cache em memória do catálogo de processos (tela Processo SEI).
+    dashboard_cache_ttl_s: float = Field(default=1800, ge=1)
 
     @field_validator("db_escrita_senha", "db_leitura_senha", "sof_api_token", mode="before")
     @classmethod

@@ -250,24 +250,6 @@ export function buildEmendas(linhas: any[]) {
 }
 // Import removed
 
-export function buildProcessos(empenhosRows: any[]) {
-  const processos = new Map<string, any>();
-  for (const e of (empenhosRows || [])) {
-    if (!e.processo || e.processo.trim() === '') continue;
-    if (!processos.has(e.processo)) {
-      processos.set(e.processo, {
-        numero: e.processo,
-        orgao: e.orgao || 'SMDHC',
-        unidade: e.coordenacao || '',
-        fornecedor: e.fornecedor || '',
-        objeto: e.objeto || '',
-        politica: e.politica || ''
-      });
-    }
-  }
-  return Array.from(processos.values());
-}
-
 export function buildFornecedores(empenhosRows: any[]) {
   const f = new Map<string, any>();
   for (const e of (empenhosRows || [])) {

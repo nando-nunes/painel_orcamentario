@@ -73,6 +73,7 @@ def test_defaults_batem_com_o_plano() -> None:
     assert (cfg.api_host, cfg.api_porta) == ("127.0.0.1", 8000)
     assert cfg.api_cors_origens == []
     assert cfg.operador_local == "operador-local@prefeitura.sp.gov.br"
+    assert cfg.dashboard_cache_ttl_s == 1800
 
 
 def test_segredos_sao_none_por_default() -> None:
@@ -298,6 +299,7 @@ def test_env_example_carregado_reproduz_os_defaults() -> None:
         {"db_sslmode": "talvez"},
         {"db_porta": 0},
         {"api_porta": 0},
+        {"dashboard_cache_ttl_s": 0.5},
         {"escopo_orgaos": ("8",)},
         {"escopo_orgaos": ("08", "08")},
         {"escopo_empresa": "1"},

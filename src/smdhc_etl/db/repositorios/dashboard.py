@@ -1,8 +1,11 @@
 """``RepositorioDashboard``: consultas agregadas da Visão Executiva sobre ``api_smdhc``.
 
-Lê só três views, pelo pool de leitura: ``vw_dotacao_atual`` (dotação do PAINEL, uma competência
-por ano), ``vw_despesa_sof`` (totais da API-SOF por órgão e mês) e ``vw_catalogo_orgao_unidade``
-(nome do órgão, que ``vw_despesa_sof`` não tem).
+``RepositorioDashboard`` lê só três views, pelo pool de leitura: ``vw_dotacao_atual`` (dotação do
+PAINEL, uma competência por ano), ``vw_despesa_sof`` (totais da API-SOF por órgão e mês) e
+``vw_catalogo_orgao_unidade`` (nome do órgão, que ``vw_despesa_sof`` não tem).
+
+``RepositorioProcessos`` (tela Processo SEI) lê ``vw_empenho_atual``, ``vw_reserva_atual``,
+``vw_contrato_atual``, ``vw_liquidacao`` e ``vw_compromisso_pagar_atual``, uma view por consulta.
 
 Não importa ``db.schema_dw`` (contrato "caminho de leitura sem schema_dw" do import-linter): as
 tabelas vêm de ``db.schema_api``. As somas ficam no banco (``SUM`` sobre ``NUMERIC``, exato), e os
@@ -13,33 +16,48 @@ Folha e Emendas, sobreposição de linhas) fica em ``services.dashboard``.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from decimal import Decimal
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, func, select
-from sqlalchemy.sql import Select
+from sqlalchemy import and_, desc, func, select
+from sqlalchemy.sql import ColumnElement, Select
 
 from smdhc_etl.db.pools import PoolConexoes
 from smdhc_etl.db.schema_api import (
     VW_CATALOGO_ORGAO_UNIDADE,
+    VW_COMPROMISSO_PAGAR_ATUAL,
+    VW_CONTRATO_ATUAL,
     VW_DESPESA_SOF,
     VW_DOTACAO_ATUAL,
+    VW_EMPENHO_ATUAL,
+    VW_LIQUIDACAO,
+    VW_RESERVA_ATUAL,
 )
 from smdhc_etl.db.sql import compilar
 
 __all__ = [
+    "COLUNAS_CATALOGO_EMPENHO",
     "COLUNAS_CHAVE_DESPESA_SOF",
     "COLUNAS_VALOR_ARVORE",
     "COLUNAS_VALOR_DESPESA_SOF",
     "COLUNAS_VALOR_DOTACAO",
+    "LIMITE_VALOR_CONTRATO_PLAUSIVEL",
     "RepositorioDashboard",
     "RepositorioDashboardPsycopg",
+    "RepositorioProcessos",
+    "RepositorioProcessosPsycopg",
     "consulta_arvore_dotacao",
     "consulta_competencias_dotacao",
+    "consulta_compromissos_processo",
+    "consulta_contratos_processo",
+    "consulta_empenhos_catalogo",
     "consulta_linhas_despesa_sof",
+    "consulta_liquidacoes_processo",
     "consulta_meses_despesa_sof",
     "consulta_orgaos_despesa_sof",
     "consulta_orgaos_dotacao",
     "consulta_projetos_atividades_dotacao",
+    "consulta_reservas_processo",
     "consulta_totais_dotacao",
 ]
 
@@ -90,6 +108,44 @@ COLUNAS_CHAVE_DESPESA_SOF: Final = (
 )
 """Colunas de classificação de ``vw_despesa_sof``. Hoje vêm todas nulas (uma linha por órgão e
 mês); o serviço as usa para confirmar que linhas do mesmo órgão e mês não se sobrepõem."""
+
+COLUNAS_CATALOGO_EMPENHO: Final = (
+    "ano_empenho",
+    "cod_empenho",
+    "data_emissao",
+    "num_reserva",
+    "cod_processo",
+    "cod_origem_dado",
+    "cod_orgao",
+    "desc_orgao",
+    "desc_unidade",
+    "cod_projeto_atividade",
+    "desc_projeto_atividade",
+    "cod_elemento",
+    "desc_elemento",
+    "desc_politica",
+    "is_emenda_parlamentar",
+    "cnpj_credor",
+    "credor_exibicao",
+    "objeto",
+    "val_total_empenhado",
+    "val_anulado_empenho",
+    "val_empenhado_liquido",
+    "val_liquidado",
+    "val_liquidado_restos",
+    "val_pago_exercicio",
+    "val_pago_restos",
+)
+"""As 25 colunas de ``vw_empenho_atual`` que o catálogo de processos guarda em memória.
+
+Ficam de fora ``num_contrato``, ``val_a_liquidar`` e ``val_a_pagar``: nada da tela Processo SEI as
+lê (o contrato do processo vem de ``vw_contrato_atual``; o saldo a pagar é calculado no serviço)."""
+
+LIMITE_VALOR_CONTRATO_PLAUSIVEL: Final = Decimal("1E10")
+"""Teto de plausibilidade do valor atual de um contrato (R$ 10 bi). Acima dele, o valor é tratado
+como dado inválido da fonte e fica fora de ``soma_valor`` (conta em ``qtd_suspeitos``). Espelha
+``LIMITE_VALOR_CONTRATO_PLAUSIVEL`` de ``services.dashboard_processos``, que a camada ``db`` não
+pode importar."""
 
 
 class RepositorioDashboard(Protocol):
@@ -353,6 +409,197 @@ def consulta_linhas_despesa_sof(*, ano: int, mes: int, cod_orgao: Sequence[str])
     return stmt
 
 
+def consulta_empenhos_catalogo() -> Select[Any]:
+    """Carga única do catálogo de processos: as 25 colunas de ``COLUNAS_CATALOGO_EMPENHO``, sem
+    filtro, ordem nem limite (o serviço guarda o resultado inteiro em memória)."""
+    em = VW_EMPENHO_ATUAL
+    return select(*(em.c[coluna] for coluna in COLUNAS_CATALOGO_EMPENHO))
+
+
+def consulta_reservas_processo(codigos: Sequence[str]) -> Select[Any]:
+    """Reservas do processo. ``codigos`` traz as duas formas do número (dígitos e formatado)."""
+    rs = VW_RESERVA_ATUAL
+    return (
+        select(
+            rs.c.ano_reserva,
+            rs.c.cod_reserva_sof,
+            rs.c.data_efetivacao,
+            rs.c.desc_projeto_atividade,
+            rs.c.vl_reservado,
+            rs.c.vl_cancelado_reserva,
+            rs.c.vl_empenhado,
+            rs.c.vl_saldo_reserva,
+            rs.c.historico_reserva,
+        )
+        .where(rs.c.cod_processo.in_(list(codigos)))
+        .order_by(desc(rs.c.ano_reserva), desc(rs.c.cod_reserva_sof))
+    )
+
+
+def _valor_atual_contrato() -> ColumnElement[Any]:
+    """``principal + aditamentos + reajustes - anulação``, com nulo contado como zero."""
+    ct = VW_CONTRATO_ATUAL
+    return (
+        func.coalesce(ct.c.valor_principal, 0)
+        + func.coalesce(ct.c.valor_aditamentos, 0)
+        + func.coalesce(ct.c.valor_reajustes, 0)
+        - func.coalesce(ct.c.valor_anulacao, 0)
+    )
+
+
+def consulta_contratos_processo(codigos: Sequence[str], limite: int) -> Select[Any]:
+    """Contratos do processo, uma linha por ``nk_contrato``, até ``limite`` linhas.
+
+    As colunas de janela cobrem todos os contratos do processo, não só a página: ``total``,
+    ``soma_valor`` (soma do valor atual dos contratos até ``LIMITE_VALOR_CONTRATO_PLAUSIVEL``) e
+    ``qtd_suspeitos`` (contratos acima do teto).
+    """
+    ct = VW_CONTRATO_ATUAL
+    valor_atual = _valor_atual_contrato()
+    suspeito = valor_atual > LIMITE_VALOR_CONTRATO_PLAUSIVEL
+    return (
+        select(
+            ct.c.nk_contrato,
+            ct.c.numero_original_contrato,
+            ct.c.ano_contrato,
+            ct.c.desc_orgao,
+            ct.c.objeto,
+            ct.c.data_assinatura,
+            ct.c.data_inicio_vigencia,
+            ct.c.data_fim_vigencia,
+            ct.c.valor_principal,
+            ct.c.valor_aditamentos,
+            ct.c.valor_reajustes,
+            ct.c.valor_anulacao,
+            func.count().over().label("total"),
+            func.sum(valor_atual).filter(~suspeito).over().label("soma_valor"),
+            func.count().filter(suspeito).over().label("qtd_suspeitos"),
+        )
+        .where(ct.c.cod_processo.in_(list(codigos)))
+        .order_by(desc(ct.c.ano_contrato), ct.c.nk_contrato)
+        .limit(limite)
+    )
+
+
+def consulta_liquidacoes_processo(
+    codigos: Sequence[str], *, ano_empenho: int, limite: int
+) -> Select[Any]:
+    """Liquidações dos empenhos do processo em ``ano_empenho``, até ``limite`` linhas.
+
+    ``total`` (janela) conta todas as liquidações do processo e ano. Não há soma: ``val_transacao``
+    não tem o mesmo significado nas duas origens (ver design, D7).
+    """
+    lq = VW_LIQUIDACAO
+    return (
+        select(
+            lq.c.ano_empenho,
+            lq.c.cod_empenho,
+            lq.c.cod_liquidacao,
+            lq.c.data_movimento,
+            lq.c.data_pagamento,
+            lq.c.val_transacao,
+            lq.c.val_estorno_movimento,
+            lq.c.vl_liquido,
+            lq.c.credor_exibicao,
+            lq.c.cnpj_credor,
+            lq.c.cod_origem_dado,
+            func.count().over().label("total"),
+        )
+        .where(lq.c.cod_processo.in_(list(codigos)), lq.c.ano_empenho == ano_empenho)
+        .order_by(desc(lq.c.data_movimento), desc(lq.c.cod_liquidacao))
+        .limit(limite)
+    )
+
+
+def consulta_compromissos_processo(
+    codigos: Sequence[str], *, ano_empenho: int, limite: int
+) -> Select[Any]:
+    """Compromissos a pagar do processo em ``ano_empenho``, até ``limite`` linhas.
+
+    Filtra por ``processo_empenho`` (a view não tem ``cod_processo``). ``total`` e
+    ``soma_val_em_aberto`` (janela) cobrem todos os compromissos do processo e ano.
+    """
+    cp = VW_COMPROMISSO_PAGAR_ATUAL
+    return (
+        select(
+            cp.c.ano_empenho,
+            cp.c.cod_empenho,
+            cp.c.numero_documento,
+            cp.c.numero_sei,
+            cp.c.tipo_documento,
+            cp.c.data_emissao,
+            cp.c.data_vencimento,
+            cp.c.val_documento,
+            cp.c.val_cancelado,
+            cp.c.val_pago,
+            cp.c.val_em_aberto,
+            cp.c.credor_exibicao,
+            cp.c.cnpj_credor,
+            func.count().over().label("total"),
+            func.sum(cp.c.val_em_aberto).over().label("soma_val_em_aberto"),
+        )
+        .where(cp.c.processo_empenho.in_(list(codigos)), cp.c.ano_empenho == ano_empenho)
+        .order_by(cp.c.data_vencimento.desc().nulls_last(), cp.c.nk_compromisso)
+        .limit(limite)
+    )
+
+
+def _ler_do_pool(pool: PoolConexoes, stmt: Select[Any]) -> list[dict[str, Any]]:
+    """Executa um ``SELECT`` no pool de leitura e devolve uma lista de dicionários.
+
+    Pega uma conexão, executa o SQL compilado por ``db.sql.compilar`` (valores sempre como
+    parâmetro), faz ``rollback`` e devolve a conexão ao pool. As chaves vêm dos rótulos do
+    ``SELECT``.
+    """
+    nomes = list(stmt.selected_columns.keys())
+    sql_txt, params = compilar(stmt)
+    conexao = pool.getconn()
+    try:
+        with conexao.cursor() as cur:
+            cur.execute(sql_txt, params)
+            linhas = cur.fetchall()
+    finally:
+        try:
+            conexao.rollback()
+        finally:
+            pool.putconn(conexao)
+    return [dict(zip(nomes, linha, strict=True)) for linha in linhas]
+
+
+class RepositorioProcessos(Protocol):
+    """Consultas somente leitura da tela Processo SEI (``/v1/dashboard/processos*``).
+
+    Fica separado de ``RepositorioDashboard`` para que os fakes da etapa 5 continuem válidos.
+    ``codigos`` traz as duas formas do número do processo (16 dígitos e ``NNNN.NNNN/NNNNNNN-N``).
+    Cada método lê uma única view, sem join. Devolve uma lista de dicionários com as chaves dos
+    rótulos do ``SELECT``.
+    """
+
+    def empenhos_para_catalogo(self) -> list[dict[str, Any]]:
+        """Todas as linhas de ``vw_empenho_atual`` (colunas de ``COLUNAS_CATALOGO_EMPENHO``)."""
+        ...
+
+    def reservas_do_processo(self, codigos: Sequence[str]) -> list[dict[str, Any]]:
+        """Reservas do processo, de ``vw_reserva_atual``."""
+        ...
+
+    def contratos_do_processo(self, codigos: Sequence[str], *, limite: int) -> list[dict[str, Any]]:
+        """Contratos do processo, com ``total``, ``soma_valor`` e ``qtd_suspeitos`` de janela."""
+        ...
+
+    def liquidacoes_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]:
+        """Liquidações do processo no ano do empenho, com ``total`` de janela."""
+        ...
+
+    def compromissos_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]:
+        """Compromissos a pagar do processo no ano, com ``total`` e ``soma_val_em_aberto``."""
+        ...
+
+
 class RepositorioDashboardPsycopg:
     """Implementação psycopg de ``RepositorioDashboard`` sobre o pool de **leitura**.
 
@@ -369,19 +616,7 @@ class RepositorioDashboardPsycopg:
         return f"{type(self).__name__}(pool={self._pool.name!r})"
 
     def _ler(self, stmt: Select[Any]) -> list[dict[str, Any]]:
-        nomes = list(stmt.selected_columns.keys())
-        sql_txt, params = compilar(stmt)
-        conexao = self._pool.getconn()
-        try:
-            with conexao.cursor() as cur:
-                cur.execute(sql_txt, params)
-                linhas = cur.fetchall()
-        finally:
-            try:
-                conexao.rollback()
-            finally:
-                self._pool.putconn(conexao)
-        return [dict(zip(nomes, linha, strict=True)) for linha in linhas]
+        return _ler_do_pool(self._pool, stmt)
 
     def competencias_dotacao(self, ano_execucao: int | None = None) -> list[dict[str, Any]]:
         return self._ler(consulta_competencias_dotacao(ano_execucao))
@@ -436,3 +671,45 @@ class RepositorioDashboardPsycopg:
         self, *, ano: int, mes: int, cod_orgao: Sequence[str]
     ) -> list[dict[str, Any]]:
         return self._ler(consulta_linhas_despesa_sof(ano=ano, mes=mes, cod_orgao=cod_orgao))
+
+
+class RepositorioProcessosPsycopg:
+    """Implementação psycopg de ``RepositorioProcessos`` sobre o pool de **leitura**.
+
+    Mesmo funcionamento de ``RepositorioDashboardPsycopg``: uma conexão por chamada, um ``SELECT``
+    de SQLAlchemy Core compilado por ``db.sql.compilar``, ``rollback`` e devolução da conexão.
+    Nunca abre transação de escrita.
+    """
+
+    def __init__(self, pool: PoolConexoes) -> None:
+        """Guarda o pool de leitura, sem abrir o pool nem conectar."""
+        self._pool = pool
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(pool={self._pool.name!r})"
+
+    def _ler(self, stmt: Select[Any]) -> list[dict[str, Any]]:
+        return _ler_do_pool(self._pool, stmt)
+
+    def empenhos_para_catalogo(self) -> list[dict[str, Any]]:
+        return self._ler(consulta_empenhos_catalogo())
+
+    def reservas_do_processo(self, codigos: Sequence[str]) -> list[dict[str, Any]]:
+        return self._ler(consulta_reservas_processo(codigos))
+
+    def contratos_do_processo(self, codigos: Sequence[str], *, limite: int) -> list[dict[str, Any]]:
+        return self._ler(consulta_contratos_processo(codigos, limite))
+
+    def liquidacoes_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]:
+        return self._ler(
+            consulta_liquidacoes_processo(codigos, ano_empenho=ano_empenho, limite=limite)
+        )
+
+    def compromissos_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]:
+        return self._ler(
+            consulta_compromissos_processo(codigos, ano_empenho=ano_empenho, limite=limite)
+        )

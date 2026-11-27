@@ -429,6 +429,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/processos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Busca de processos SEI por número, credor ou objeto
+         * @description Busca no catálogo em memória (uma carga de ``vw_empenho_atual`` por TTL). ``total`` conta
+         *     todos os processos que casam, não só os ``limite`` devolvidos.
+         */
+        get: operations["buscar_processos_v1_dashboard_processos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboard/processos/{cod_processo}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Resumo financeiro, empenhos e seções de um processo SEI
+         * @description O resumo cobre o processo inteiro; a tabela de empenhos, as liquidações e os compromissos
+         *     são do ``ano_selecionado``. Uma seção sob demanda que falha sai com ``disponivel=false``.
+         */
+        get: operations["obter_processo_v1_dashboard_processos__cod_processo__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/despesa_credor": {
         parameters: {
             query?: never;
@@ -719,6 +761,60 @@ export interface components {
             projetos_atividades: components["schemas"]["ProjetoAtividadeDashboard"][] | null;
         };
         /**
+         * CabecalhoProcesso
+         * @description Identificação do processo. Listas limitadas, com a contagem total ao lado.
+         */
+        CabecalhoProcesso: {
+            /**
+             * Anos Empenho
+             * @description Um item por ano, decrescente.
+             */
+            anos_empenho: components["schemas"]["ResumoAno"][];
+            /** Cod Processo */
+            cod_processo: string;
+            /**
+             * Credores
+             * @description Até 20.
+             */
+            credores: components["schemas"]["CredorProcesso"][];
+            /**
+             * Elementos
+             * @description Até 20.
+             */
+            elementos: components["schemas"]["RotuloCodigo"][];
+            /** Numero Sei */
+            numero_sei: string;
+            /**
+             * Objetos
+             * @description Até 5; vazio antes de 2026 (a fonte não preenche).
+             */
+            objetos: string[];
+            /**
+             * Orgaos
+             * @description Até 5, por empenhado decrescente.
+             */
+            orgaos: components["schemas"]["OrgaoProcesso"][];
+            /**
+             * Politicas
+             * @description Até 20.
+             */
+            politicas: string[];
+            /**
+             * Projetos Atividades
+             * @description Até 20.
+             */
+            projetos_atividades: components["schemas"]["RotuloCodigo"][];
+            /** Total Credores */
+            total_credores: number;
+            /** Total Orgaos */
+            total_orgaos: number;
+            /**
+             * Unidades
+             * @description Até 5.
+             */
+            unidades: string[];
+        };
+        /**
          * CartaoKpi
          * @description Um cartão da Visão Executiva.
          */
@@ -741,6 +837,34 @@ export interface components {
             /** Total */
             total: string | null;
         };
+        /**
+         * CatalogoInfo
+         * @description Estado do snapshot em memória que serve a busca e o resumo.
+         */
+        CatalogoInfo: {
+            /**
+             * Carregado Em
+             * Format: date-time
+             */
+            carregado_em: string;
+            /**
+             * Empenhos Sem Processo
+             * @description Empenhos com cod_processo sem 16 dígitos (000000000000); fora das contas.
+             */
+            empenhos_sem_processo: number;
+            /**
+             * Total Empenhos
+             * @description Empenhos dos processos, sem os 'sem processo'.
+             */
+            total_empenhos: number;
+            /**
+             * Total Processos
+             * @description Processos de 16 dígitos (3.154 hoje).
+             */
+            total_processos: number;
+            /** Ttl S */
+            ttl_s: number;
+        };
         /** @enum {string} */
         ChaveCartaoKpi: "orcamento_inicial" | "congelado" | "disponivel" | "atualizado" | "empenhado" | "liquidado" | "pago" | "saldo";
         /**
@@ -757,6 +881,102 @@ export interface components {
             data_extracao_fonte: string | null;
             /** Mes Referencia */
             mes_referencia: number;
+        };
+        /**
+         * CompromissoProcesso
+         * @description Compromisso a pagar do ano selecionado (``vw_compromisso_pagar_atual``).
+         */
+        CompromissoProcesso: {
+            /** Ano Empenho */
+            ano_empenho: number | null;
+            /** Cnpj Credor */
+            cnpj_credor: string | null;
+            /** Cod Empenho */
+            cod_empenho: number | null;
+            /** Credor Exibicao */
+            credor_exibicao: string | null;
+            /** Data Emissao */
+            data_emissao: string | null;
+            /** Data Vencimento */
+            data_vencimento: string | null;
+            /** Numero Documento */
+            numero_documento: string | null;
+            /**
+             * Numero Sei
+             * @description Documento SEI do compromisso (5 a 10 dígitos); não é o número do processo.
+             */
+            numero_sei: string | null;
+            /** Tipo Documento */
+            tipo_documento: string | null;
+            /** Val Cancelado */
+            val_cancelado: string | null;
+            /** Val Documento */
+            val_documento: string | null;
+            /** Val Em Aberto */
+            val_em_aberto: string | null;
+            /** Val Pago */
+            val_pago: string | null;
+        };
+        /**
+         * ContratoProcesso
+         * @description Contrato do processo (``vw_contrato_atual``).
+         */
+        ContratoProcesso: {
+            /** Ano Contrato */
+            ano_contrato: number | null;
+            /** Data Assinatura */
+            data_assinatura: string | null;
+            /** Data Fim Vigencia */
+            data_fim_vigencia: string | null;
+            /** Data Inicio Vigencia */
+            data_inicio_vigencia: string | null;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+            /** Nk Contrato */
+            nk_contrato: string;
+            /** Numero Original Contrato */
+            numero_original_contrato: string | null;
+            /**
+             * Objeto
+             * @description Texto da view, sem máscara de CPF (falso positivo com Renavam).
+             */
+            objeto: string | null;
+            /** Valor Aditamentos */
+            valor_aditamentos: string | null;
+            /** Valor Anulacao */
+            valor_anulacao: string | null;
+            /**
+             * Valor Atual
+             * @description principal + aditamentos + reajustes - anulação.
+             */
+            valor_atual: string | null;
+            /** Valor Principal */
+            valor_principal: string | null;
+            /** Valor Reajustes */
+            valor_reajustes: string | null;
+            /**
+             * Valor Suspeito
+             * @description Verdadeiro quando valor_atual passa do teto de plausibilidade.
+             */
+            valor_suspeito: boolean;
+        };
+        /** @enum {string} */
+        Correspondencia: "numero_exato" | "numero_parcial" | "credor" | "objeto" | "recentes";
+        /**
+         * CredorProcesso
+         * @description Credor de um processo, com o empenhado líquido dele.
+         */
+        CredorProcesso: {
+            /** Cnpj Credor */
+            cnpj_credor: string | null;
+            /** Credor Exibicao */
+            credor_exibicao: string | null;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
         };
         /**
          * DescricaoView
@@ -781,6 +1001,69 @@ export interface components {
             /** Recurso */
             recurso: string;
         };
+        /**
+         * EmpenhoProcesso
+         * @description Uma nota de empenho do processo.
+         */
+        EmpenhoProcesso: {
+            /** Ano Empenho */
+            ano_empenho: number;
+            /**
+             * Anulado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            anulado: string;
+            /** Cnpj Credor */
+            cnpj_credor: string | null;
+            /** Cod Elemento */
+            cod_elemento: string | null;
+            /** Cod Empenho */
+            cod_empenho: number;
+            /** Cod Projeto Atividade */
+            cod_projeto_atividade: string | null;
+            /** Credor Exibicao */
+            credor_exibicao: string | null;
+            /** Data Emissao */
+            data_emissao: string | null;
+            /** Desc Elemento */
+            desc_elemento: string | null;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /** Liquidado Restos */
+            liquidado_restos: string | null;
+            /** Num Reserva */
+            num_reserva: number | null;
+            /** Origem */
+            origem: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Pago Restos */
+            pago_restos: string | null;
+            situacao: components["schemas"]["SituacaoEmpenho"];
+            /**
+             * Total Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            total_empenhado: string;
+        };
         /** @enum {string} */
         FonteDashboard: "dotacao" | "despesa_sof";
         /** @enum {string} */
@@ -789,6 +1072,57 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
+         * ItemBuscaProcesso
+         * @description Um processo na lista da busca.
+         */
+        ItemBuscaProcesso: {
+            /**
+             * Anos Empenho
+             * @description Decrescente.
+             */
+            anos_empenho: number[];
+            /** Cnpj Credor */
+            cnpj_credor: string | null;
+            /**
+             * Cod Processo
+             * @description 16 dígitos.
+             */
+            cod_processo: string;
+            correspondencia: components["schemas"]["Correspondencia"];
+            /**
+             * Credor Exibicao
+             * @description Credor com maior empenhado.
+             */
+            credor_exibicao: string | null;
+            /**
+             * Desc Orgao
+             * @description Órgão com maior empenhado.
+             */
+            desc_orgao: string | null;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
+            /**
+             * Numero Sei
+             * @description NNNN.NNNN/NNNNNNN-N.
+             */
+            numero_sei: string;
+            /**
+             * Objeto
+             * @description Objeto do empenho mais recente que tem objeto.
+             */
+            objeto: string | null;
+            /** Quantidade Credores */
+            quantidade_credores: number;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+            /** Quantidade Orgaos */
+            quantidade_orgaos: number;
         };
         /** LinhaCatalogoContaReceita */
         LinhaCatalogoContaReceita: {
@@ -2273,6 +2607,40 @@ export interface components {
             vl_transferido_reserva?: string | null;
         };
         /**
+         * LiquidacaoProcesso
+         * @description Liquidação do ano selecionado (``vw_liquidacao``). Não é totalizada (decisão D7).
+         */
+        LiquidacaoProcesso: {
+            /** Ano Empenho */
+            ano_empenho: number | null;
+            /** Cnpj Credor */
+            cnpj_credor: string | null;
+            /** Cod Empenho */
+            cod_empenho: number | null;
+            /** Cod Liquidacao */
+            cod_liquidacao: number | null;
+            /** Credor Exibicao */
+            credor_exibicao: string | null;
+            /** Data Movimento */
+            data_movimento: string | null;
+            /** Data Pagamento */
+            data_pagamento: string | null;
+            /** Origem */
+            origem: string | null;
+            /** Val Estorno Movimento */
+            val_estorno_movimento: string | null;
+            /**
+             * Valor Movimento
+             * @description val_transacao da fonte.
+             */
+            valor_movimento: string | null;
+            /**
+             * Vl Liquido
+             * @description Só a origem PAINEL preenche.
+             */
+            vl_liquido: string | null;
+        };
+        /**
          * MetricasOrgao
          * @description As métricas dos cartões para um órgão ("Ver por órgão").
          */
@@ -2408,6 +2776,22 @@ export interface components {
             cod_orgao: string;
             /** Desc Orgao */
             desc_orgao: string | null;
+        };
+        /**
+         * OrgaoProcesso
+         * @description Órgão de um processo, com o empenhado líquido dele.
+         */
+        OrgaoProcesso: {
+            /** Cod Orgao */
+            cod_orgao: string | null;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
         };
         /** PaginaCatalogoContaReceita */
         PaginaCatalogoContaReceita: {
@@ -2873,6 +3257,22 @@ export interface components {
              */
             total?: number | null;
         };
+        /**
+         * PaginaEmpenhos
+         * @description Página de empenhos de um ano.
+         */
+        PaginaEmpenhos: {
+            /** Ano Empenho */
+            ano_empenho: number;
+            /** Deslocamento */
+            deslocamento: number;
+            /** Itens */
+            itens: components["schemas"]["EmpenhoProcesso"][];
+            /** Limite */
+            limite: number;
+            /** Total */
+            total: number;
+        };
         /** PaginaExecucaoAnual */
         PaginaExecucaoAnual: {
             /**
@@ -3126,6 +3526,33 @@ export interface components {
             folha: string;
         };
         /**
+         * ReservaProcesso
+         * @description Reserva de dotação ligada ao processo (``vw_reserva_atual``).
+         */
+        ReservaProcesso: {
+            /** Ano Reserva */
+            ano_reserva: number | null;
+            /** Cod Reserva Sof */
+            cod_reserva_sof: number | null;
+            /** Data Efetivacao */
+            data_efetivacao: string | null;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+            /**
+             * Historico Reserva
+             * @description Texto da fonte, com CPF mascarado.
+             */
+            historico_reserva: string | null;
+            /** Vl Cancelado Reserva */
+            vl_cancelado_reserva: string | null;
+            /** Vl Empenhado */
+            vl_empenhado: string | null;
+            /** Vl Reservado */
+            vl_reservado: string | null;
+            /** Vl Saldo Reserva */
+            vl_saldo_reserva: string | null;
+        };
+        /**
          * RespostaArvoreDotacoes
          * @description Resposta de ``GET /v1/dashboard/dotacoes-arvore``.
          */
@@ -3144,6 +3571,24 @@ export interface components {
             motivo: string | null;
             /** Projetos Atividades */
             projetos_atividades: components["schemas"]["NoProjetoAtividade"][];
+        };
+        /**
+         * RespostaBuscaProcessos
+         * @description Resposta de ``GET /v1/dashboard/processos``.
+         */
+        RespostaBuscaProcessos: {
+            catalogo: components["schemas"]["CatalogoInfo"];
+            /** Consulta */
+            consulta: string | null;
+            /** Itens */
+            itens: components["schemas"]["ItemBuscaProcesso"][];
+            /** Limite */
+            limite: number;
+            /**
+             * Total
+             * @description Processos que casam, não só os devolvidos.
+             */
+            total: number;
         };
         /**
          * RespostaFiltrosDashboard
@@ -3180,6 +3625,211 @@ export interface components {
              */
             regra_classificacao: string | null;
         };
+        /**
+         * RespostaProcessoSei
+         * @description Resposta de ``GET /v1/dashboard/processos/{cod_processo}``.
+         */
+        RespostaProcessoSei: {
+            /** Ano Selecionado */
+            ano_selecionado: number;
+            /** Avisos */
+            avisos: string[];
+            catalogo: components["schemas"]["CatalogoInfo"];
+            compromissos_a_pagar: components["schemas"]["SecaoCompromissos"];
+            contratos: components["schemas"]["SecaoContratos"];
+            empenhos: components["schemas"]["PaginaEmpenhos"];
+            liquidacoes: components["schemas"]["SecaoLiquidacoes"];
+            processo: components["schemas"]["CabecalhoProcesso"];
+            reservas: components["schemas"]["SecaoReservas"];
+            resumo: components["schemas"]["ResumoFinanceiro"];
+        };
+        /**
+         * ResumoAno
+         * @description Totais de um ano de empenho do processo.
+         */
+        ResumoAno: {
+            /** Ano Empenho */
+            ano_empenho: number;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+            /**
+             * Total Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            total_empenhado: string;
+        };
+        /**
+         * ResumoFinanceiro
+         * @description Financeiro do processo inteiro (todos os anos).
+         */
+        ResumoFinanceiro: {
+            /**
+             * Anulado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            anulado: string;
+            /**
+             * Empenhado Liquido
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado_liquido: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /**
+             * Percentual Anulado
+             * @description anulado / total_empenhado.
+             */
+            percentual_anulado: string | null;
+            /** Percentual Empenhado Contrato */
+            percentual_empenhado_contrato: string | null;
+            /** Percentual Liquidado Empenhado */
+            percentual_liquidado_empenhado: string | null;
+            /**
+             * Percentual Pago
+             * @description pago / empenhado_liquido.
+             */
+            percentual_pago: string | null;
+            /**
+             * Pressao
+             * @description valor_contrato - empenhado_liquido.
+             */
+            pressao: string | null;
+            /**
+             * Regras
+             * @description Texto da fórmula de cada campo.
+             */
+            regras: {
+                [key: string]: string;
+            };
+            /**
+             * Saldo A Pagar
+             * @description empenhado_liquido - pago; pode ser negativo.
+             * @example 1234.50
+             */
+            saldo_a_pagar: string;
+            /**
+             * Total Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            total_empenhado: string;
+            /**
+             * Valor Contrato
+             * @description Null sem contrato plausível.
+             */
+            valor_contrato: string | null;
+        };
+        /**
+         * RotuloCodigo
+         * @description Código e descrição (projeto/atividade, elemento de despesa).
+         */
+        RotuloCodigo: {
+            /** Codigo */
+            codigo: string | null;
+            /** Descricao */
+            descricao: string | null;
+        };
+        /** SecaoCompromissos */
+        SecaoCompromissos: {
+            /** Disponivel */
+            disponivel: boolean;
+            /** Itens */
+            itens: components["schemas"]["CompromissoProcesso"][];
+            /** Motivo Indisponivel */
+            motivo_indisponivel: string | null;
+            /** Soma Val Em Aberto */
+            soma_val_em_aberto: string | null;
+            /** Total */
+            total: number;
+            /**
+             * Truncado
+             * @description Verdadeiro quando total > len(itens).
+             */
+            truncado: boolean;
+        };
+        /** SecaoContratos */
+        SecaoContratos: {
+            /** Disponivel */
+            disponivel: boolean;
+            /** Itens */
+            itens: components["schemas"]["ContratoProcesso"][];
+            /** Motivo Indisponivel */
+            motivo_indisponivel: string | null;
+            /** Quantidade Suspeitos */
+            quantidade_suspeitos: number;
+            /** Total */
+            total: number;
+            /**
+             * Truncado
+             * @description Verdadeiro quando total > len(itens).
+             */
+            truncado: boolean;
+        };
+        /** SecaoLiquidacoes */
+        SecaoLiquidacoes: {
+            /** Disponivel */
+            disponivel: boolean;
+            /** Itens */
+            itens: components["schemas"]["LiquidacaoProcesso"][];
+            /** Motivo Indisponivel */
+            motivo_indisponivel: string | null;
+            /** Total */
+            total: number;
+            /**
+             * Truncado
+             * @description Verdadeiro quando total > len(itens).
+             */
+            truncado: boolean;
+        };
+        /** SecaoReservas */
+        SecaoReservas: {
+            /** Disponivel */
+            disponivel: boolean;
+            /** Itens */
+            itens: components["schemas"]["ReservaProcesso"][];
+            /** Motivo Indisponivel */
+            motivo_indisponivel: string | null;
+            /** Total */
+            total: number;
+            /**
+             * Truncado
+             * @description Verdadeiro quando total > len(itens).
+             */
+            truncado: boolean;
+        };
+        /** @enum {string} */
+        SituacaoEmpenho: "anulado" | "pago" | "pago_parcial" | "liquidado" | "empenhado";
         /**
          * StatusSaude
          * @description Resposta de ``GET /saude`` indicando que o processo HTTP está ativo.
@@ -4104,6 +4754,111 @@ export interface operations {
                 };
             };
             /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    buscar_processos_v1_dashboard_processos_get: {
+        parameters: {
+            query?: {
+                /** @description Número SEI (formatado ou só dígitos, 3 ou mais dígitos) ou texto de credor ou objeto (3 ou mais caracteres). Vazio devolve os processos mais recentes. O objeto só existe nos empenhos de 2026. */
+                q?: string | null;
+                /** @description Máximo de processos devolvidos. */
+                limite?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaBuscaProcessos"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido, ou ``q`` com menos de 3 dígitos (busca por número) ou menos de 3 caracteres (busca por texto). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_processo_v1_dashboard_processos__cod_processo__get: {
+        parameters: {
+            query?: {
+                /** @description Ano dos empenhos, liquidações e compromissos. Sem o parâmetro, vale o ano mais recente do processo. */
+                ano_empenho?: number | null;
+                /** @description Empenhos por página. */
+                limite_empenhos?: number;
+                /** @description Empenhos a pular (paginação). */
+                deslocamento_empenhos?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Número do processo com 16 dígitos, sem pontuação. */
+                cod_processo: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaProcessoSei"];
+                };
+            };
+            /** @description Processo ausente do catálogo (inclui o valor-sentinela 000000000000). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description ``cod_processo`` fora de 16 dígitos, parâmetro desconhecido ou repetido, ou ``ano_empenho`` que o processo não tem (a resposta lista os anos válidos). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado. */
             503: {
                 headers: {
                     [name: string]: unknown;

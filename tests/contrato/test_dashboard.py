@@ -312,7 +312,13 @@ def _cartao(corpo: Mapping[str, Any], chave: str) -> dict[str, Any]:
 
 # --- Rotas e OpenAPI ------------------------------------------------------------------------
 
-_ROTAS = {"/v1/dashboard/filtros", "/v1/dashboard/kpis", "/v1/dashboard/dotacoes-arvore"}
+_ROTAS = {
+    "/v1/dashboard/filtros",
+    "/v1/dashboard/kpis",
+    "/v1/dashboard/dotacoes-arvore",
+    "/v1/dashboard/processos",
+    "/v1/dashboard/processos/{cod_processo}",
+}
 
 
 def test_rotas_do_dashboard_sao_so_get_e_dependem_de_obter_operador() -> None:

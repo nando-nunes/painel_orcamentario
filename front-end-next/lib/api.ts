@@ -3,11 +3,10 @@ import type {
   DetalheCarga,
   EmendaComDimensoes,
   FatoDotacaoSnapshot,
-  FatoEmpenho,
   ResumoPainel,
 } from '@/data/schema'
 import type { ContratoCadastrado } from '@/data/mock'
-import { buildEmendas, buildProcessos, buildFornecedores } from '@/lib/mappers'
+import { buildEmendas, buildFornecedores } from '@/lib/mappers'
 
 import type { components } from '@/lib/api-types'
 
@@ -159,6 +158,50 @@ export async function getArvoreDotacoes(filtros: FiltrosDashboard): Promise<Resp
   return request<RespostaArvoreDotacoes>(`/v1/dashboard/dotacoes-arvore?${consultaDashboard(filtros)}`)
 }
 
+/* Processo SEI (/v1/dashboard/processos), somente leitura ------------------- */
+
+export type RespostaBuscaProcessos = Schemas['RespostaBuscaProcessos']
+export type ItemBuscaProcesso = Schemas['ItemBuscaProcesso']
+export type RespostaProcessoSei = Schemas['RespostaProcessoSei']
+
+export type OpcoesProcessoSei = {
+  /** Ano dos empenhos listados; sem ele, o servidor escolhe o mais recente do processo. */
+  ano_empenho?: number | null
+  limite_empenhos?: number
+  deslocamento_empenhos?: number
+}
+
+/**
+ * Busca processos por número SEI (formatado ou só dígitos), credor ou objeto.
+ * A API exige 3 ou mais caracteres; `q` vazio devolve os mais recentes e o total do catálogo.
+ */
+export async function getBuscaProcessos(q: string, limite = 8): Promise<RespostaBuscaProcessos> {
+  const query = new URLSearchParams()
+  const termo = q.trim()
+  if (termo) query.set('q', termo)
+  query.set('limite', String(limite))
+  return request<RespostaBuscaProcessos>(`/v1/dashboard/processos?${query.toString()}`)
+}
+
+/**
+ * Detalhe de um processo. O caminho aceita só os 16 dígitos: o formato com "/" quebra a rota
+ * no proxy do Next, então qualquer pontuação do número SEI é removida aqui.
+ */
+export async function getProcessoSei(
+  codProcesso: string,
+  opcoes: OpcoesProcessoSei = {},
+): Promise<RespostaProcessoSei> {
+  const query = new URLSearchParams()
+  if (opcoes.ano_empenho != null) query.set('ano_empenho', String(opcoes.ano_empenho))
+  if (opcoes.limite_empenhos !== undefined) query.set('limite_empenhos', String(opcoes.limite_empenhos))
+  if (opcoes.deslocamento_empenhos !== undefined) {
+    query.set('deslocamento_empenhos', String(opcoes.deslocamento_empenhos))
+  }
+  const digitos = codProcesso.replace(/\D/g, '')
+  const qs = query.toString()
+  return request<RespostaProcessoSei>(`/v1/dashboard/processos/${digitos}${qs ? `?${qs}` : ''}`)
+}
+
 /* Views /v1 ---------------------------------------------------------------- */
 
 /** Recurso de cada view em /v1/<recurso>, com a linha que ele devolve. */
@@ -232,11 +275,6 @@ export async function listarView<R extends RecursoView>(
 }
 
 
-export const getEmpenhosPorAno = async (_ano: number, _filtros: FiltrosOrcamentarios = {}): Promise<FatoEmpenho[]> => {
-  console.warn('getEmpenhosPorAno aguardando integração com a API Python (/v1/empenho_atual).')
-  return []
-}
-
 export const getCredores = async (_query = ''): Promise<DCredor[]> => {
   console.warn('getCredores aguardando integração com a API Python (/v1/catalogo_credor).')
   return []
@@ -255,11 +293,6 @@ export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
 
 
 
-
-export const getProcessos = async () => {
-  console.warn('getProcessos aguardando integração com a API Python (/v1/dashboard/processos).')
-  return buildProcessos([])
-}
 
 export const getFornecedoresDashboard = async () => {
   console.warn('getFornecedoresDashboard aguardando integração com a API Python (/v1/dashboard/fornecedores).')

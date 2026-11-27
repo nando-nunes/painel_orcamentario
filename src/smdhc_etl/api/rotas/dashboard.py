@@ -3,6 +3,8 @@
 - ``/filtros``: anos, a fonte de cada um e as opções de filtro.
 - ``/kpis``: os oito cartões e as métricas por órgão.
 - ``/dotacoes-arvore``: a árvore PA → natureza (só na fonte ``dotacao``).
+- ``/processos``: busca de processos SEI por número, credor ou objeto.
+- ``/processos/{cod_processo}``: resumo financeiro, empenhos e seções de um processo.
 
 Parâmetro desconhecido, valor repetido em parâmetro de valor único e filtro que não vale para a
 fonte do ano respondem 422 ``application/problem+json``. Não importa ``smdhc_etl.db``,
@@ -12,13 +14,15 @@ fonte do ano respondem 422 ``application/problem+json``. Não importa ``smdhc_et
 from collections import Counter
 from typing import Annotated, Any, Final
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Path, Query, Request
 from pydantic import Field
 
 from smdhc_etl.api.dependencias import obter_operador, obter_servico_dashboard
 from smdhc_etl.api.esquemas import ErroParametroConsulta, ProblemaDetalhe
 from smdhc_etl.services.cadastro_contratos import Operador
 from smdhc_etl.services.dashboard import (
+    ConsultaDetalheProcesso,
+    ConsultaProcessos,
     ErroConsultaDashboard,
     FiltrosDashboard,
     RespostaArvoreDotacoes,
@@ -26,6 +30,7 @@ from smdhc_etl.services.dashboard import (
     RespostaKpisDashboard,
     ServicoDashboard,
 )
+from smdhc_etl.services.dashboard_processos import RespostaBuscaProcessos, RespostaProcessoSei
 
 __all__ = ["router"]
 
@@ -42,6 +47,10 @@ _PARAMETROS_CONSULTA: Final = frozenset(
     {"ano_execucao", "mes_referencia", "cod_orgao", "cod_projeto_atividade"}
 )
 _PARAMETROS_REPETIVEIS: Final = frozenset({"cod_orgao", "cod_projeto_atividade"})
+_PARAMETROS_BUSCA_PROCESSOS: Final = frozenset({"q", "limite"})
+_PARAMETROS_DETALHE_PROCESSO: Final = frozenset(
+    {"ano_empenho", "limite_empenhos", "deslocamento_empenhos"}
+)
 
 _PROBLEMA: Final[dict[str, Any]] = {
     "model": ProblemaDetalhe,
@@ -63,6 +72,37 @@ _RESPOSTAS_CONSULTA: Final[dict[int | str, dict[str, Any]]] = {
         **_PROBLEMA,
         "description": "Banco de dados indisponível ou sem credencial de leitura.",
     },
+}
+
+_RESPOSTAS_BUSCA_PROCESSOS: Final[dict[int | str, dict[str, Any]]] = {
+    422: {
+        **_PROBLEMA,
+        "description": (
+            "Parâmetro desconhecido ou repetido, ou ``q`` com menos de 3 dígitos (busca por "
+            "número) ou menos de 3 caracteres (busca por texto)."
+        ),
+    },
+    503: {
+        **_PROBLEMA,
+        "description": (
+            "Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos "
+            "que não pôde ser carregado."
+        ),
+    },
+}
+_RESPOSTAS_DETALHE_PROCESSO: Final[dict[int | str, dict[str, Any]]] = {
+    404: {
+        **_PROBLEMA,
+        "description": "Processo ausente do catálogo (inclui o valor-sentinela 000000000000).",
+    },
+    422: {
+        **_PROBLEMA,
+        "description": (
+            "``cod_processo`` fora de 16 dígitos, parâmetro desconhecido ou repetido, ou "
+            "``ano_empenho`` que o processo não tem (a resposta lista os anos válidos)."
+        ),
+    },
+    503: _RESPOSTAS_BUSCA_PROCESSOS[503],
 }
 
 AnoExecucao = Annotated[
@@ -206,5 +246,86 @@ def obter_arvore_dotacoes(
     filtros = _filtros(ano_execucao, mes_referencia, cod_orgao, cod_projeto_atividade)
     try:
         return servico.obter_arvore_dotacoes(filtros)
+    except ErroConsultaDashboard as exc:
+        raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
+
+
+@router.get(
+    "/processos",
+    response_model=RespostaBuscaProcessos,
+    responses=_RESPOSTAS_BUSCA_PROCESSOS,
+    summary="Busca de processos SEI por número, credor ou objeto",
+)
+def buscar_processos(
+    request: Request,
+    _operador: Annotated[Operador, Depends(obter_operador)],
+    servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
+    q: Annotated[
+        str | None,
+        Query(
+            max_length=100,
+            description=(
+                "Número SEI (formatado ou só dígitos, 3 ou mais dígitos) ou texto de credor ou "
+                "objeto (3 ou mais caracteres). Vazio devolve os processos mais recentes. O "
+                "objeto só existe nos empenhos de 2026."
+            ),
+        ),
+    ] = None,
+    limite: Annotated[int, Query(ge=1, le=50, description="Máximo de processos devolvidos.")] = 8,
+) -> RespostaBuscaProcessos:
+    """Busca no catálogo em memória (uma carga de ``vw_empenho_atual`` por TTL). ``total`` conta
+    todos os processos que casam, não só os ``limite`` devolvidos."""
+    _conferir_parametros(request, _PARAMETROS_BUSCA_PROCESSOS, frozenset())
+    try:
+        return servico.buscar_processos(ConsultaProcessos(q=q, limite=limite))
+    except ErroConsultaDashboard as exc:
+        raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
+
+
+@router.get(
+    "/processos/{cod_processo}",
+    response_model=RespostaProcessoSei,
+    responses=_RESPOSTAS_DETALHE_PROCESSO,
+    summary="Resumo financeiro, empenhos e seções de um processo SEI",
+)
+def obter_processo(
+    request: Request,
+    _operador: Annotated[Operador, Depends(obter_operador)],
+    servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
+    cod_processo: Annotated[
+        str,
+        Path(
+            pattern=r"^[0-9]{16}$",
+            description="Número do processo com 16 dígitos, sem pontuação.",
+        ),
+    ],
+    ano_empenho: Annotated[
+        int | None,
+        Query(
+            ge=2000,
+            le=2100,
+            description=(
+                "Ano dos empenhos, liquidações e compromissos. Sem o parâmetro, vale o ano mais "
+                "recente do processo."
+            ),
+        ),
+    ] = None,
+    limite_empenhos: Annotated[int, Query(ge=1, le=500, description="Empenhos por página.")] = 200,
+    deslocamento_empenhos: Annotated[
+        int, Query(ge=0, description="Empenhos a pular (paginação).")
+    ] = 0,
+) -> RespostaProcessoSei:
+    """O resumo cobre o processo inteiro; a tabela de empenhos, as liquidações e os compromissos
+    são do ``ano_selecionado``. Uma seção sob demanda que falha sai com ``disponivel=false``."""
+    _conferir_parametros(request, _PARAMETROS_DETALHE_PROCESSO, frozenset())
+    try:
+        return servico.obter_processo(
+            ConsultaDetalheProcesso(
+                cod_processo=cod_processo,
+                ano_empenho=ano_empenho,
+                limite_empenhos=limite_empenhos,
+                deslocamento_empenhos=deslocamento_empenhos,
+            )
+        )
     except ErroConsultaDashboard as exc:
         raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc

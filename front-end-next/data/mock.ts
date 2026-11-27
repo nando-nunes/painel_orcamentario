@@ -20,16 +20,6 @@ export const barData = Array.from({ length: 12 }, (_, i) => ({
   b: 25 + Math.round(Math.abs(Math.cos(i)) * 45),
 }))
 
-/* Processo SEI ------------------------------------------------------------ */
-export type ProcessoSei = {
-  numero: string
-  orgao: string
-  unidade: string
-  fornecedor: string
-  objeto: string
-  politica: string
-}
-
 /* Catálogo usado para busca preditiva (autocomplete) no consulta de processos */
 
 export const notasEmpenho = [

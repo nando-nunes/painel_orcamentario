@@ -358,6 +358,22 @@ Notação das fontes:
   - **Erros (RFC 9457):** todas as respostas de erro (`422`, `500`, `503`) usam `Content-Type: application/problem+json` com `type`, `title`, `status`, `detail` e `instance`. Sem credencial de leitura, `GET /v1/{recurso}` responde `503`.
   - **CPF (LGPD):** as colunas `credor_exibicao`, `credores_pessoa_juridica` e `nome_fantasia_publico` saem sem o CPF do titular de MEI (seção 4.3). `cnpj_credor` e `cnpjs_credores` continuam públicos.
   - **Somente Leitura:** não existem rotas `POST`, `PUT`, `PATCH` ou `DELETE`.
+- **Rotas do Painel (`/v1/dashboard`, `GET`, protegidas por `Depends(obter_operador)`):** leem só `api_smdhc` e servem a Visão Executiva (`/filtros`, `/kpis`, `/dotacoes-arvore`) e a tela Processo SEI (`/processos` e `/processos/{cod_processo}`). Parâmetro desconhecido ou repetido (fora dos que aceitam repetição) retorna `422`. Dinheiro sai como `str` com 2 casas ou `null`, e percentual como `str` ou `null`, nunca como `float` JSON.
+
+  | Rota | Parâmetros | Respostas |
+  | --- | --- | --- |
+  | `GET /v1/dashboard/processos` | `q` (até 100 caracteres), `limite` (`1..50`, padrão `8`) | `200` `RespostaBuscaProcessos`; `422` (`q` com menos de 3 dígitos ou 3 caracteres, parâmetro desconhecido); `503` (sem credencial de leitura, ou carga inicial do catálogo falhou) |
+  | `GET /v1/dashboard/processos/{cod_processo}` | caminho: 16 dígitos, sem pontuação; `ano_empenho` (`2000..2100`), `limite_empenhos` (`1..500`, padrão `200`), `deslocamento_empenhos` (`>= 0`, padrão `0`) | `200` `RespostaProcessoSei`; `404` (`Processo não encontrado`: 16 dígitos fora do catálogo, por exemplo 16 zeros); `422` (`cod_processo` fora de `^[0-9]{16}$`, o que inclui `000000000000`, que tem 12 dígitos; `ano_empenho` que o processo não tem, com os anos válidos no erro, parâmetro desconhecido); `503` (sem credencial de leitura, ou `Catálogo de processos indisponível`) |
+
+  - **Busca (`/processos`):** `q` com só dígitos e separadores (`. - / espaço`) busca por número SEI (formatado ou não, 3 dígitos ou mais, correspondência `numero_exato` ou `numero_parcial`); qualquer outro texto busca por credor e objeto (3 caracteres ou mais, `credor` ou `objeto`). `q` vazio devolve os processos mais recentes (`recentes`) e serve para ler `catalogo.total_processos` sem criar outro endpoint. `total` conta todos os processos que casam, não só os `limite` devolvidos. A busca por objeto só alcança empenhos de 2026, porque `objeto` é nulo de 2021 a 2025 na fonte.
+  - **Detalhe (`/processos/{cod_processo}`):** o caminho aceita só 16 dígitos, porque o formato `NNNN.NNNN/NNNNNNN-N` traz `/`, que o Starlette decodifica. `resumo` e `processo` cobrem o processo inteiro; `empenhos` (paginados), `liquidacoes` e `compromissos_a_pagar` são do `ano_selecionado` (sem `ano_empenho`, o maior ano do processo). `reservas`, `liquidacoes`, `compromissos_a_pagar` e `contratos` têm `disponivel`, `total` e `truncado`; se a consulta de uma seção falha, a resposta continua `200` com `disponivel=false` e um `motivo_indisponivel` fixo, sem a mensagem da exceção.
+  - **Regras que afetam quem lê a resposta:**
+    - `000000000000` é o valor-sentinela "sem processo" (514 empenhos de "Pessoa Fisica"): o catálogo a exclui (D1), então fica fora de `catalogo.total_processos` e aparece só em `catalogo.empenhos_sem_processo`. A busca por ela devolve 0 itens. O detalhe pela rota responde `422` por formato (12 dígitos, fora de `^[0-9]{16}$`); só uma chamada direta ao serviço chega ao `404` para a sentinela.
+    - `situacao` da nota é calculada pelo serviço (`anulado`, `pago`, `pago_parcial`, `liquidado`, `empenhado`), porque a coluna `situacao` da view é sempre nula.
+    - `empenhado_liquido` usa `val_empenhado_liquido` quando existe e `total − anulado` quando é nulo; `saldo_a_pagar` pode ser negativo e vem com aviso em `avisos`. `resumo.regras` traz o texto de cada fórmula.
+    - A lista de liquidações não é somada e não entra no resumo: a soma de `valor_movimento` na origem SOF_API é cerca do dobro do liquidado nos empenhos.
+    - `valor_contrato` soma `valor_atual` (principal + aditamentos + reajustes − anulação) dos contratos até R$ 10 bi; acima disso o contrato sai com `valor_suspeito=true` e fica fora da soma.
+    - O `objeto` de contrato sai como a view o entrega; os demais textos de credor, empenho, projeto/atividade e reserva saem sem CPF (seção 4.3).
 
 ### 7.2 CLI (`smdhc-etl`)
 

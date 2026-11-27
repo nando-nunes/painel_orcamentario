@@ -18,12 +18,23 @@ Este módulo faz parte do caminho de leitura e não importa ``smdhc_etl.db.schem
 
 from __future__ import annotations
 
+import logging
+import time
 from collections import defaultdict
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Annotated, Any, Final, Literal, Protocol, runtime_checkable
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    Final,
+    Literal,
+    Protocol,
+    runtime_checkable,
+)
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,9 +44,27 @@ from smdhc_etl.db.repositorios.dashboard import (
     COLUNAS_VALOR_DESPESA_SOF,
     COLUNAS_VALOR_DOTACAO,
     RepositorioDashboard,
+    RepositorioProcessos,
 )
-from smdhc_etl.errors import ErroIntegridadeInterna, ErroSmdhc
+from smdhc_etl.errors import ErroConfiguracao, ErroIntegridadeInterna, ErroSmdhc
+from smdhc_etl.utils.cache_ttl import CacheLruTtl, CacheTtl
 from smdhc_etl.utils.lgpd import mascarar_json
+
+if TYPE_CHECKING:
+    # Ciclo de importação: ``dashboard_processos`` importa ``Dinheiro``, ``Percentual``,
+    # ``ErroConsultaDashboard``, ``ErroDadosDashboard`` e ``_dinheiro`` deste módulo no nível do
+    # módulo. Por isso este módulo só importa ``dashboard_processos`` para tipos (aqui, com
+    # ``from __future__ import annotations``) e, em execução, dentro dos métodos que o usam.
+    # Assim os dois módulos podem ser importados em qualquer ordem.
+    from smdhc_etl.services.dashboard_processos import (
+        CatalogoProcessos,
+        RespostaBuscaProcessos,
+        RespostaProcessoSei,
+        SecaoCompromissos,
+        SecaoContratos,
+        SecaoLiquidacoes,
+        SecaoReservas,
+    )
 
 __all__ = [
     "COD_GRUPO_FOLHA",
@@ -49,8 +78,12 @@ __all__ = [
     "CartaoKpi",
     "ChaveCartaoKpi",
     "CompetenciaDashboard",
+    "ConsultaDetalheProcesso",
+    "ConsultaProcessos",
+    "ErroCatalogoProcessosIndisponivel",
     "ErroConsultaDashboard",
     "ErroDadosDashboard",
+    "ErroProcessoNaoEncontrado",
     "FiltrosDashboard",
     "FonteDashboard",
     "GrupoClassificacao",
@@ -81,6 +114,8 @@ type ChaveCartaoKpi = Literal[
     "pago",
     "saldo",
 ]
+
+_LOG: Final = logging.getLogger(__name__)
 
 _PADRAO_DUAS_CASAS: Final = r"^-?\d+\.\d{2}$"
 
@@ -182,6 +217,21 @@ class ErroDadosDashboard(ErroSmdhc):
     """Os dados da fonte não permitem somar sem risco de contar duas vezes (a API responde 500)."""
 
 
+class ErroProcessoNaoEncontrado(ErroSmdhc):
+    """O ``cod_processo`` não está no catálogo, inclusive ``000000000000`` (a API responde 404)."""
+
+    def __init__(self, cod_processo: str) -> None:
+        super().__init__(f"Processo {cod_processo} não encontrado.")
+        self.cod_processo = cod_processo
+
+
+class ErroCatalogoProcessosIndisponivel(ErroSmdhc):
+    """A carga do catálogo falhou e não há snapshot anterior (a API responde 503).
+
+    A mensagem é fixa: a exceção original (que pode trazer SQL) fica só no encadeamento.
+    """
+
+
 # --- DTOs -----------------------------------------------------------------------------------
 
 
@@ -197,6 +247,29 @@ class FiltrosDashboard(BaseModel):
     mes_referencia: int | None = Field(default=None, ge=1, le=12)
     cod_orgao: tuple[str, ...] = ()
     cod_projeto_atividade: tuple[str, ...] = ()
+
+
+class ConsultaProcessos(BaseModel):
+    """Parâmetros já validados de ``GET /v1/dashboard/processos``.
+
+    ``q`` é classificada (e pode virar 422) pelo serviço, não aqui.
+    """
+
+    model_config = _DTO
+
+    q: str | None = Field(default=None, max_length=100)
+    limite: int = Field(default=8, ge=1, le=50)
+
+
+class ConsultaDetalheProcesso(BaseModel):
+    """Parâmetros já validados de ``GET /v1/dashboard/processos/{cod_processo}``."""
+
+    model_config = _DTO
+
+    cod_processo: str = Field(pattern=r"^[0-9]{16}$")
+    ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
+    limite_empenhos: int = Field(default=200, ge=1, le=500)
+    deslocamento_empenhos: int = Field(default=0, ge=0)
 
 
 class CompetenciaDashboard(BaseModel):
@@ -535,13 +608,76 @@ class ServicoDashboard(Protocol):
         """A árvore PA → natureza (só na fonte ``dotacao``)."""
         ...
 
+    def buscar_processos(self, consulta: ConsultaProcessos) -> RespostaBuscaProcessos:
+        """Busca processos por número SEI, credor ou objeto, no catálogo em memória."""
+        ...
+
+    def obter_processo(self, consulta: ConsultaDetalheProcesso) -> RespostaProcessoSei:
+        """Resumo financeiro, empenhos e seções de um processo."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class _SecoesExternas:
+    """Seções lidas sob demanda para um processo e ano (valor do cache LRU do detalhe).
+
+    ``soma_valor_contratos`` é a soma de ``valor_atual`` de TODOS os contratos plausíveis do
+    processo (coluna de janela da consulta), não só dos que couberam na página de contratos.
+    """
+
+    reservas: SecaoReservas
+    contratos: SecaoContratos
+    soma_valor_contratos: Decimal | None
+    liquidacoes: SecaoLiquidacoes
+    compromissos: SecaoCompromissos
+
+
+def _resolver[T](futuro: Future[T], indisponivel: T) -> T:
+    """Resultado da consulta de uma seção; qualquer falha vira ``indisponivel`` (texto fixo)."""
+    try:
+        return futuro.result()
+    except Exception as exc:
+        # Só o tipo vai para o log: a mensagem pode trazer SQL e parâmetros.
+        _LOG.warning("consulta de seção do detalhe do processo falhou: %s", type(exc).__name__)
+        return indisponivel
+
+
+_MAXIMO_DETALHES_EM_CACHE: Final = 64
+"""Entradas do cache LRU do detalhe (liquidações e compromissos por processo e ano)."""
+
+_THREADS_CONSULTAS_DETALHE: Final = 4
+"""Consultas simultâneas ao banco para o detalhe, somando todas as requisições."""
+
 
 class ServicoDashboardPadrao:
-    """Implementação de ``ServicoDashboard`` sobre ``RepositorioDashboard``."""
+    """Implementação de ``ServicoDashboard`` sobre ``RepositorioDashboard``.
 
-    def __init__(self, repositorio: RepositorioDashboard) -> None:
-        """Guarda o repositório, sem realizar I/O."""
+    ``repositorio_processos`` é opcional: sem ele, os métodos de ``/processos`` levantam
+    ``ErroConfiguracao`` (a API responde 503). O estado do cache vive no serviço, um por contexto.
+    """
+
+    def __init__(
+        self,
+        repositorio: RepositorioDashboard,
+        repositorio_processos: RepositorioProcessos | None = None,
+        *,
+        ttl_cache_s: float = 1800.0,
+        relogio: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Guarda os repositórios e cria os caches e o executor, sem realizar I/O."""
         self._repositorio = repositorio
+        self._repositorio_processos = repositorio_processos
+        self._ttl_cache_s = ttl_cache_s
+        self._cache_catalogo: CacheTtl[CatalogoProcessos] = CacheTtl(
+            self._carregar_catalogo, ttl_s=ttl_cache_s, relogio=relogio
+        )
+        # Detalhe por (cod_processo, ano_empenho): só respostas com as quatro seções disponíveis.
+        self._cache_detalhe: CacheLruTtl[tuple[str, int], _SecoesExternas] = CacheLruTtl(
+            maximo=_MAXIMO_DETALHES_EM_CACHE, ttl_s=ttl_cache_s, relogio=relogio
+        )
+        self._executor = ThreadPoolExecutor(
+            max_workers=_THREADS_CONSULTAS_DETALHE, thread_name_prefix="dashboard-processos"
+        )
 
     def __repr__(self) -> str:
         return f"{type(self).__name__}(repositorio={self._repositorio!r})"
@@ -894,6 +1030,232 @@ class ServicoDashboardPadrao:
             motivo=None,
             projetos_atividades=projetos,
         )
+
+    # --- /processos ------------------------------------------------------------------------
+
+    def _exigir_repositorio_processos(self) -> RepositorioProcessos:
+        if self._repositorio_processos is None:
+            raise ErroConfiguracao(
+                "O repositório de processos não está configurado; "
+                "configure as credenciais de leitura (SMDHC_DB_LEITURA_*)."
+            )
+        return self._repositorio_processos
+
+    def _carregar_catalogo(self) -> CatalogoProcessos:
+        """Carga única de ``vw_empenho_atual`` (cerca de 7 s) e montagem do snapshot."""
+        from smdhc_etl.services.dashboard_processos import construir_catalogo
+
+        linhas = self._exigir_repositorio_processos().empenhos_para_catalogo()
+        return construir_catalogo(linhas, carregado_em=datetime.now(UTC))
+
+    def _obter_catalogo(self) -> CatalogoProcessos:
+        """Snapshot vigente. Falha da carga sem snapshot anterior vira 503.
+
+        Erros do próprio pacote (configuração, dados inconsistentes) seguem como estão, para a
+        API responder o status deles. Qualquer outra falha (banco fora, ``statement_timeout``)
+        vira ``ErroCatalogoProcessosIndisponivel``, sem a mensagem original.
+        """
+        self._exigir_repositorio_processos()
+        try:
+            return self._cache_catalogo.obter()
+        except ErroSmdhc:
+            raise
+        except Exception as exc:
+            raise ErroCatalogoProcessosIndisponivel(
+                "Catálogo de processos indisponível: a carga de vw_empenho_atual falhou."
+            ) from exc
+
+    def buscar_processos(self, consulta: ConsultaProcessos) -> RespostaBuscaProcessos:
+        """Busca no snapshot em memória, sem SQL depois da primeira carga.
+
+        Raises:
+            ErroConsultaDashboard: ``q`` curta demais (422).
+            ErroConfiguracao: serviço sem repositório de processos (503).
+            ErroCatalogoProcessosIndisponivel: carga inicial falhou (503).
+        """
+        from smdhc_etl.services.dashboard_processos import (
+            CatalogoInfo,
+            RespostaBuscaProcessos,
+            buscar,
+            classificar_consulta,
+        )
+
+        self._exigir_repositorio_processos()
+        classificada = classificar_consulta(consulta.q)  # 422 antes de pagar a carga
+        catalogo = self._obter_catalogo()
+        itens, total = buscar(catalogo, classificada, consulta.limite)
+        return RespostaBuscaProcessos(
+            consulta=consulta.q,
+            itens=itens,
+            total=total,
+            limite=consulta.limite,
+            catalogo=CatalogoInfo(
+                total_processos=catalogo.total_processos,
+                total_empenhos=catalogo.total_empenhos,
+                empenhos_sem_processo=catalogo.empenhos_sem_processo,
+                carregado_em=catalogo.carregado_em,
+                ttl_s=self._ttl_cache_s,
+            ),
+        )
+
+    def obter_processo(self, consulta: ConsultaDetalheProcesso) -> RespostaProcessoSei:
+        """Detalhe do processo: resumo do processo inteiro e seções do ano selecionado.
+
+        O resumo e a tabela de empenhos saem do snapshot em memória. Reservas, contratos,
+        liquidações e compromissos a pagar são lidos sob demanda (e guardados por processo e ano).
+
+        Raises:
+            ErroProcessoNaoEncontrado: ``cod_processo`` fora do catálogo, inclusive
+                ``000000000000`` (404).
+            ErroConsultaDashboard: ``ano_empenho`` que o processo não tem (422, com os anos).
+            ErroConfiguracao: serviço sem repositório de processos (503).
+            ErroCatalogoProcessosIndisponivel: carga inicial do catálogo falhou (503).
+        """
+        from smdhc_etl.services.dashboard_processos import (
+            CatalogoInfo,
+            RespostaProcessoSei,
+            montar_avisos,
+            montar_cabecalho,
+            paginar_empenhos,
+            resumir_financeiro,
+        )
+
+        catalogo = self._obter_catalogo()
+        linhas = catalogo.linhas_por_processo.get(consulta.cod_processo)
+        if linhas is None:
+            raise ErroProcessoNaoEncontrado(consulta.cod_processo)
+
+        anos = sorted({linha.ano_empenho for linha in linhas}, reverse=True)
+        ano = consulta.ano_empenho if consulta.ano_empenho is not None else anos[0]
+        if ano not in anos:
+            validos = ", ".join(str(a) for a in anos)
+            raise ErroConsultaDashboard(
+                f"O processo {consulta.cod_processo} não tem empenhos em {ano}.",
+                [
+                    {
+                        "loc": ["query", "ano_empenho"],
+                        "msg": (
+                            f"O processo não tem empenhos em {ano}. Anos disponíveis: {validos}."
+                        ),
+                        "type": "value_error.ano_sem_empenhos",
+                    }
+                ],
+            )
+
+        externos = self._ler_externos(consulta.cod_processo, ano)
+        resumo = resumir_financeiro(
+            linhas,
+            externos.contratos,
+            soma_valor_contratos=externos.soma_valor_contratos,
+        )
+        pagina = paginar_empenhos(
+            linhas,
+            ano_empenho=ano,
+            limite=consulta.limite_empenhos,
+            deslocamento=consulta.deslocamento_empenhos,
+        )
+        return RespostaProcessoSei(
+            processo=montar_cabecalho(consulta.cod_processo, linhas),
+            ano_selecionado=ano,
+            resumo=resumo,
+            empenhos=pagina,
+            reservas=externos.reservas,
+            liquidacoes=externos.liquidacoes,
+            compromissos_a_pagar=externos.compromissos,
+            contratos=externos.contratos,
+            avisos=montar_avisos(
+                linhas=linhas,
+                ano_selecionado=ano,
+                resumo=resumo,
+                empenhos=pagina,
+                liquidacoes=externos.liquidacoes,
+                compromissos=externos.compromissos,
+                contratos=externos.contratos,
+            ),
+            catalogo=CatalogoInfo(
+                total_processos=catalogo.total_processos,
+                total_empenhos=catalogo.total_empenhos,
+                empenhos_sem_processo=catalogo.empenhos_sem_processo,
+                carregado_em=catalogo.carregado_em,
+                ttl_s=self._ttl_cache_s,
+            ),
+        )
+
+    def _ler_externos(self, cod_processo: str, ano_empenho: int) -> _SecoesExternas:
+        """Reservas, contratos, liquidações e compromissos do processo e ano.
+
+        Devolve o que está no LRU. No miss, roda as quatro consultas em paralelo no executor
+        compartilhado. A falha de uma vira seção indisponível (texto fixo) e não cancela as outras.
+        Só a resposta com as quatro seções disponíveis vai para o LRU.
+        """
+        from smdhc_etl.services.dashboard_processos import (
+            LIMITE_CONTRATOS,
+            LIMITE_SECAO,
+            mapear_compromissos,
+            mapear_contratos,
+            mapear_liquidacoes,
+            mapear_reservas,
+            secao_compromissos_indisponivel,
+            secao_contratos_indisponivel,
+            secao_liquidacoes_indisponivel,
+            secao_reservas_indisponivel,
+            somar_valor_contratos,
+            variantes_processo,
+        )
+
+        chave = (cod_processo, ano_empenho)
+        guardado = self._cache_detalhe.obter(chave)
+        if guardado is not None:
+            return guardado
+
+        repositorio = self._exigir_repositorio_processos()
+        codigos = variantes_processo(cod_processo)
+
+        def _reservas() -> SecaoReservas:
+            return mapear_reservas(repositorio.reservas_do_processo(codigos))
+
+        def _contratos() -> tuple[SecaoContratos, Decimal | None]:
+            linhas = repositorio.contratos_do_processo(codigos, limite=LIMITE_CONTRATOS)
+            return mapear_contratos(linhas), somar_valor_contratos(linhas)
+
+        def _liquidacoes() -> SecaoLiquidacoes:
+            linhas = repositorio.liquidacoes_do_processo(
+                codigos, ano_empenho=ano_empenho, limite=LIMITE_SECAO
+            )
+            return mapear_liquidacoes(linhas)
+
+        def _compromissos() -> SecaoCompromissos:
+            linhas = repositorio.compromissos_do_processo(
+                codigos, ano_empenho=ano_empenho, limite=LIMITE_SECAO
+            )
+            return mapear_compromissos(linhas)
+
+        f_reservas = self._executor.submit(_reservas)
+        f_contratos = self._executor.submit(_contratos)
+        f_liquidacoes = self._executor.submit(_liquidacoes)
+        f_compromissos = self._executor.submit(_compromissos)
+
+        # Cada seção é resolvida uma vez. O erro nunca sobe: o texto da exceção pode trazer SQL.
+        reservas = _resolver(f_reservas, secao_reservas_indisponivel())
+        contratos, soma_contratos = _resolver(f_contratos, (secao_contratos_indisponivel(), None))
+        liquidacoes = _resolver(f_liquidacoes, secao_liquidacoes_indisponivel())
+        compromissos = _resolver(f_compromissos, secao_compromissos_indisponivel())
+
+        externos = _SecoesExternas(
+            reservas=reservas,
+            contratos=contratos,
+            soma_valor_contratos=soma_contratos,
+            liquidacoes=liquidacoes,
+            compromissos=compromissos,
+        )
+        if (
+            reservas.disponivel
+            and contratos.disponivel
+            and liquidacoes.disponivel
+            and compromissos.disponivel
+        ):
+            self._cache_detalhe.guardar(chave, externos)
+        return externos
 
 
 def _valores_arvore(soma: _Soma) -> dict[str, Any]:

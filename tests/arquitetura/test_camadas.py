@@ -50,6 +50,7 @@ PROIBICOES = {
             "smdhc_etl.services.leitura",
             "smdhc_etl.db.repositorios.leitura",
             "smdhc_etl.services.dashboard",
+            "smdhc_etl.services.dashboard_processos",
             "smdhc_etl.db.repositorios.dashboard",
         }
     ): (

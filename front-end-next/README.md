@@ -44,7 +44,7 @@ Para regenerar, escolha uma das duas fontes:
 ```bash
 # 1. Sem subir a API: exporta o schema direto do código.
 cd ../
-.venv/bin/python -c "import json; from smdhc_etl.api.app import create_app; print(json.dumps(create_app().openapi(), ensure_ascii=False, indent=2))" > front-end-next/schema.openapi.json
+.venv/bin/python -c "import json; from smdhc_etl.api.app import create_app; print(json.dumps(create_app().openapi(), ensure_ascii=False, indent=2, sort_keys=True))" > front-end-next/schema.openapi.json
 
 # 2. Com a API no ar (.venv/bin/smdhc-etl api servir, em 127.0.0.1:8000):
 curl -s http://127.0.0.1:8000/openapi.json -o schema.openapi.json

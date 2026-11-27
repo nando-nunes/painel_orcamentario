@@ -114,6 +114,7 @@ Todas as variáveis utilizam o prefixo `SMDHC_` e podem ser definidas no ambient
 | `SMDHC_API_PORTA` | `8000` | Porta TCP do servidor HTTP FastAPI. |
 | `SMDHC_API_CORS_ORIGENS` | `[]` | Lista JSON de origens permitidas no middleware CORS da API. |
 | `SMDHC_OPERADOR_LOCAL` | `operador-local@prefeitura.sp.gov.br` | Identificador do operador retornado por `obter_operador()` enquanto o login Entra ID não está ativo. |
+| `SMDHC_DASHBOARD_CACHE_TTL_S` | `1800` | Validade, em segundos (`>= 1`), do cache em memória do catálogo de processos usado por `/v1/dashboard/processos`. Depois desse prazo, uma requisição recarrega `vw_empenho_atual` (cerca de 8 s) enquanto as demais seguem com o snapshot anterior. |
 | `SMDHC_ENV_FILE` | *(nenhum — lê `.env` do diretório atual)* | Caminho completo do arquivo `.env` a ser lido. Não é um campo de `Configuracao`: é lida diretamente do ambiente por `carregar_configuracao()`. |
 
 ### 3. Comandos da CLI (`smdhc-etl`)
