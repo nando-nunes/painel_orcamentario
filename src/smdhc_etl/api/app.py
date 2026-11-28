@@ -20,6 +20,7 @@ from smdhc_etl.errors import ErroConfiguracao
 from smdhc_etl.services.dashboard import (
     ErroCatalogoProcessosIndisponivel,
     ErroDadosDashboard,
+    ErroFornecedorNaoEncontrado,
     ErroProcessoNaoEncontrado,
 )
 
@@ -35,7 +36,8 @@ def create_app(
     - Abre o pool de leitura no ``lifespan`` com ``wait=False`` e o fecha no encerramento.
     - Registra as rotas ``/saude``, ``/saude/banco``, ``/v1/views``, as 22 rotas tipadas
       ``/v1/{recurso}`` e as três rotas ``/v1/dashboard/*`` (somente ``GET``).
-    - Traduz ``ErroProcessoNaoEncontrado`` em 404 e ``ErroCatalogoProcessosIndisponivel`` em 503.
+    - Traduz ``ErroProcessoNaoEncontrado`` e ``ErroFornecedorNaoEncontrado`` em 404 e
+      ``ErroCatalogoProcessosIndisponivel`` em 503.
     - Padroniza todas as respostas de erro em ``application/problem+json`` (RFC 9457).
     """
     ctx = contexto if contexto is not None else criar_contexto_api(cfg)
@@ -124,6 +126,18 @@ def create_app(
             status=404,
             title="Processo não encontrado",
             detail=str(exc),
+            instance=str(request.url.path),
+        )
+
+    @app.exception_handler(ErroFornecedorNaoEncontrado)
+    async def _tratar_erro_fornecedor_nao_encontrado(
+        request: Request, exc: ErroFornecedorNaoEncontrado
+    ) -> JSONResponse:
+        # Texto fixo: o documento pedido não é ecoado em ``detail`` (``str(exc)`` o traria).
+        return resposta_problema(
+            status=404,
+            title="Fornecedor não encontrado",
+            detail="O fornecedor informado não consta nos empenhos.",
             instance=str(request.url.path),
         )
 

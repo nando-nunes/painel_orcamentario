@@ -35,6 +35,7 @@ from typing import (
     Protocol,
     runtime_checkable,
 )
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,6 +45,7 @@ from smdhc_etl.db.repositorios.dashboard import (
     COLUNAS_VALOR_DESPESA_SOF,
     COLUNAS_VALOR_DOTACAO,
     RepositorioDashboard,
+    RepositorioFornecedores,
     RepositorioProcessos,
 )
 from smdhc_etl.errors import ErroConfiguracao, ErroIntegridadeInterna, ErroSmdhc
@@ -56,6 +58,10 @@ if TYPE_CHECKING:
     # módulo. Por isso este módulo só importa ``dashboard_processos`` para tipos (aqui, com
     # ``from __future__ import annotations``) e, em execução, dentro dos métodos que o usam.
     # Assim os dois módulos podem ser importados em qualquer ordem.
+    from smdhc_etl.services.dashboard_fornecedores import (
+        RespostaDetalheFornecedor,
+        RespostaListaFornecedores,
+    )
     from smdhc_etl.services.dashboard_processos import (
         CatalogoProcessos,
         RespostaBuscaProcessos,
@@ -78,11 +84,14 @@ __all__ = [
     "CartaoKpi",
     "ChaveCartaoKpi",
     "CompetenciaDashboard",
+    "ConsultaDetalheFornecedor",
     "ConsultaDetalheProcesso",
+    "ConsultaFornecedores",
     "ConsultaProcessos",
     "ErroCatalogoProcessosIndisponivel",
     "ErroConsultaDashboard",
     "ErroDadosDashboard",
+    "ErroFornecedorNaoEncontrado",
     "ErroProcessoNaoEncontrado",
     "FiltrosDashboard",
     "FonteDashboard",
@@ -225,6 +234,14 @@ class ErroProcessoNaoEncontrado(ErroSmdhc):
         self.cod_processo = cod_processo
 
 
+class ErroFornecedorNaoEncontrado(ErroSmdhc):
+    """O CNPJ de 14 dígitos não consta em nenhuma linha do catálogo (a API responde 404)."""
+
+    def __init__(self, cnpj: str) -> None:
+        super().__init__(f"Fornecedor {cnpj} não encontrado.")
+        self.cnpj = cnpj
+
+
 class ErroCatalogoProcessosIndisponivel(ErroSmdhc):
     """A carga do catálogo falhou e não há snapshot anterior (a API responde 503).
 
@@ -269,6 +286,34 @@ class ConsultaDetalheProcesso(BaseModel):
     cod_processo: str = Field(pattern=r"^[0-9]{16}$")
     ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
     limite_empenhos: int = Field(default=200, ge=1, le=500)
+    deslocamento_empenhos: int = Field(default=0, ge=0)
+
+
+class ConsultaFornecedores(BaseModel):
+    """Parâmetros já validados de ``GET /v1/dashboard/fornecedores``.
+
+    ``q`` é classificada (e pode virar 422) pelo serviço, não aqui. ``cod_elemento`` vazio
+    significa "sem filtro"; valores repetidos valem como um conjunto.
+    """
+
+    model_config = _DTO
+
+    q: str | None = Field(default=None, max_length=100)
+    cod_elemento: tuple[str, ...] = ()
+    apenas_pagos: bool = False
+    ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
+    limite: int = Field(default=20, ge=1, le=100)
+    deslocamento: int = Field(default=0, ge=0)
+
+
+class ConsultaDetalheFornecedor(BaseModel):
+    """Parâmetros já validados de ``GET /v1/dashboard/fornecedores/{cnpj}``."""
+
+    model_config = _DTO
+
+    cnpj: str = Field(pattern=r"^[0-9]{14}$")
+    ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
+    limite_empenhos: int = Field(default=50, ge=1, le=500)
     deslocamento_empenhos: int = Field(default=0, ge=0)
 
 
@@ -616,6 +661,14 @@ class ServicoDashboard(Protocol):
         """Resumo financeiro, empenhos e seções de um processo."""
         ...
 
+    def listar_fornecedores(self, consulta: ConsultaFornecedores) -> RespostaListaFornecedores:
+        """Credores agregados, tags, totais e anos disponíveis, no catálogo em memória."""
+        ...
+
+    def obter_fornecedor(self, consulta: ConsultaDetalheFornecedor) -> RespostaDetalheFornecedor:
+        """Resumo, distribuição por órgão, contratos e empenhos de um CNPJ."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class _SecoesExternas:
@@ -642,6 +695,15 @@ def _resolver[T](futuro: Future[T], indisponivel: T) -> T:
         return indisponivel
 
 
+def _data_corrente_no_fuso(fuso: str) -> Callable[[], date]:
+    """Relógio de datas: a data de hoje no fuso IANA ``fuso``, lida a cada chamada."""
+    try:
+        zona = ZoneInfo(fuso)
+    except (KeyError, ValueError, OSError) as exc:  # KeyError: ZoneInfoNotFoundError
+        raise ErroConfiguracao(f"Fuso IANA desconhecido: {fuso!r}.") from exc
+    return lambda: datetime.now(zona).date()
+
+
 _MAXIMO_DETALHES_EM_CACHE: Final = 64
 """Entradas do cache LRU do detalhe (liquidações e compromissos por processo e ano)."""
 
@@ -653,20 +715,36 @@ class ServicoDashboardPadrao:
     """Implementação de ``ServicoDashboard`` sobre ``RepositorioDashboard``.
 
     ``repositorio_processos`` é opcional: sem ele, os métodos de ``/processos`` levantam
-    ``ErroConfiguracao`` (a API responde 503). O estado do cache vive no serviço, um por contexto.
+    ``ErroConfiguracao`` (a API responde 503). ``repositorio_fornecedores`` (contratos de um CNPJ)
+    também é opcional. O estado do cache vive no serviço, um por contexto.
     """
 
     def __init__(
         self,
         repositorio: RepositorioDashboard,
         repositorio_processos: RepositorioProcessos | None = None,
+        repositorio_fornecedores: RepositorioFornecedores | None = None,
         *,
         ttl_cache_s: float = 1800.0,
+        fuso: str = "America/Sao_Paulo",
         relogio: Callable[[], float] = time.monotonic,
+        relogio_data: Callable[[], date] | None = None,
     ) -> None:
-        """Guarda os repositórios e cria os caches e o executor, sem realizar I/O."""
+        """Guarda os repositórios e cria os caches e o executor, sem realizar I/O.
+
+        ``fuso`` (IANA) define a data corrente usada como ``data_referencia`` dos contratos do
+        fornecedor. ``relogio_data`` substitui essa data (testes com data fixa); com ele, ``fuso``
+        não é consultado.
+
+        Raises:
+            ErroConfiguracao: se ``relogio_data`` não foi informado e ``fuso`` é desconhecido.
+        """
         self._repositorio = repositorio
         self._repositorio_processos = repositorio_processos
+        self._repositorio_fornecedores = repositorio_fornecedores
+        self._relogio_data: Callable[[], date] = (
+            relogio_data if relogio_data is not None else _data_corrente_no_fuso(fuso)
+        )
         self._ttl_cache_s = ttl_cache_s
         self._cache_catalogo: CacheTtl[CatalogoProcessos] = CacheTtl(
             self._carregar_catalogo, ttl_s=ttl_cache_s, relogio=relogio
@@ -1256,6 +1334,128 @@ class ServicoDashboardPadrao:
         ):
             self._cache_detalhe.guardar(chave, externos)
         return externos
+
+    # --- /fornecedores ---------------------------------------------------------------------
+
+    def listar_fornecedores(self, consulta: ConsultaFornecedores) -> RespostaListaFornecedores:
+        """Agrega o snapshot em memória por credor, sem SQL depois da primeira carga.
+
+        Usa o mesmo ``CacheTtl`` de ``buscar_processos`` (``_obter_catalogo``), então a carga de
+        ``vw_empenho_atual`` acontece uma vez só, qualquer que seja a primeira tela a chegar.
+
+        Raises:
+            ErroConsultaDashboard: ``q`` curta demais (422), sem carregar o catálogo.
+            ErroConfiguracao: serviço sem repositório de processos (503).
+            ErroCatalogoProcessosIndisponivel: carga inicial falhou (503).
+        """
+        # Import local: ``dashboard_fornecedores`` importa este módulo no nível do módulo.
+        from smdhc_etl.services.dashboard_fornecedores import (
+            classificar_busca_fornecedor,
+            montar_lista_fornecedores,
+        )
+
+        self._exigir_repositorio_processos()
+        classificar_busca_fornecedor(consulta.q)  # 422 antes de pagar a carga
+        catalogo = self._obter_catalogo()
+        return montar_lista_fornecedores(
+            catalogo,
+            q=consulta.q,
+            cod_elemento=consulta.cod_elemento,
+            apenas_pagos=consulta.apenas_pagos,
+            ano_empenho=consulta.ano_empenho,
+            limite=consulta.limite,
+            deslocamento=consulta.deslocamento,
+            ttl_s=self._ttl_cache_s,
+        )
+
+    def _exigir_repositorio_fornecedores(self) -> RepositorioFornecedores:
+        if self._repositorio_fornecedores is None:
+            raise ErroConfiguracao(
+                "O repositório de fornecedores não está configurado; "
+                "configure as credenciais de leitura (SMDHC_DB_LEITURA_*)."
+            )
+        return self._repositorio_fornecedores
+
+    def obter_fornecedor(self, consulta: ConsultaDetalheFornecedor) -> RespostaDetalheFornecedor:
+        """Detalhe de um CNPJ: cabeçalho, resumo, órgãos e empenhos do Recorte_Ano e contratos.
+
+        Cabeçalho, resumo, ``por_orgao`` e ``empenhos`` saem do snapshot em memória (o mesmo
+        ``CacheTtl`` de ``buscar_processos``). Os contratos vêm de uma única consulta a
+        ``vw_contrato_atual``, sem cache LRU e sem depender de ``ano_empenho``.
+
+        Ordem das verificações: primeiro a configuração (os dois repositórios), depois o catálogo
+        e só então a existência do CNPJ. Assim, um serviço sem credencial de leitura responde 503
+        para qualquer CNPJ (inclusive um ausente do cache) e sem pagar a carga de
+        ``vw_empenho_atual``, e o 404 só aparece com o serviço configurado e o catálogo carregado.
+
+        A falha da consulta de contratos (ou do mapeamento das linhas) não derruba a resposta:
+        ``contratos`` sai indisponível, com texto fixo, e o restante segue 200. Só o tipo da
+        exceção vai ao log, porque a mensagem pode trazer SQL e parâmetros.
+
+        Raises:
+            ErroConfiguracao: serviço sem repositório de processos ou de fornecedores (503).
+            ErroCatalogoProcessosIndisponivel: carga inicial do catálogo falhou (503).
+            ErroFornecedorNaoEncontrado: CNPJ sem linha em todo o catálogo (404). Um CNPJ que
+                existe mas não tem empenho em ``ano_empenho`` não é erro: o resumo sai zerado.
+        """
+        # Import local: ``dashboard_fornecedores`` importa este módulo no nível do módulo.
+        from smdhc_etl.services.dashboard_fornecedores import (
+            LIMITE_CONTRATOS_FORNECEDOR,
+            RespostaDetalheFornecedor,
+            filtrar_por_ano,
+            linhas_do_cnpj,
+            mapear_contratos_fornecedor,
+            montar_cabecalho_fornecedor,
+            montar_por_orgao,
+            montar_resumo_fornecedor,
+            paginar_empenhos_fornecedor,
+            secao_contratos_fornecedor_indisponivel,
+            todas_as_linhas,
+        )
+        from smdhc_etl.services.dashboard_processos import CatalogoInfo
+
+        self._exigir_repositorio_processos()
+        repositorio_fornecedores = self._exigir_repositorio_fornecedores()
+        catalogo = self._obter_catalogo()
+
+        linhas_cnpj = linhas_do_cnpj(todas_as_linhas(catalogo), consulta.cnpj)
+        if not linhas_cnpj:
+            raise ErroFornecedorNaoEncontrado(consulta.cnpj)
+        recorte_ano = filtrar_por_ano(linhas_cnpj, consulta.ano_empenho)
+
+        data_referencia = self._relogio_data()
+        try:
+            contratos = mapear_contratos_fornecedor(
+                repositorio_fornecedores.contratos_do_cnpj(
+                    consulta.cnpj, limite=LIMITE_CONTRATOS_FORNECEDOR
+                ),
+                data_referencia=data_referencia,
+            )
+        except Exception as exc:
+            # Só o tipo vai para o log: a mensagem pode trazer SQL e parâmetros.
+            _LOG.warning("consulta de contratos do fornecedor falhou: %s", type(exc).__name__)
+            contratos = secao_contratos_fornecedor_indisponivel(data_referencia)
+
+        return RespostaDetalheFornecedor(
+            cabecalho=montar_cabecalho_fornecedor(
+                consulta.cnpj, linhas_cnpj, ano_empenho=consulta.ano_empenho
+            ),
+            resumo=montar_resumo_fornecedor(consulta.cnpj, recorte_ano),
+            por_orgao=montar_por_orgao(recorte_ano),
+            contratos=contratos,
+            empenhos=paginar_empenhos_fornecedor(
+                recorte_ano,
+                limite=consulta.limite_empenhos,
+                deslocamento=consulta.deslocamento_empenhos,
+            ),
+            catalogo=CatalogoInfo(
+                total_processos=catalogo.total_processos,
+                total_empenhos=catalogo.total_empenhos,
+                empenhos_sem_processo=catalogo.empenhos_sem_processo,
+                carregado_em=catalogo.carregado_em,
+                ttl_s=self._ttl_cache_s,
+            ),
+        )
 
 
 def _valores_arvore(soma: _Soma) -> dict[str, Any]:

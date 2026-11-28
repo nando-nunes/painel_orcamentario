@@ -5,6 +5,8 @@
 - ``/dotacoes-arvore``: a árvore PA → natureza (só na fonte ``dotacao``).
 - ``/processos``: busca de processos SEI por número, credor ou objeto.
 - ``/processos/{cod_processo}``: resumo financeiro, empenhos e seções de um processo.
+- ``/fornecedores``: credores agregados, tags por elemento de despesa, totais e anos disponíveis.
+- ``/fornecedores/{cnpj}``: distribuição por órgão, contratos e empenhos de um CNPJ de 14 dígitos.
 
 Parâmetro desconhecido, valor repetido em parâmetro de valor único e filtro que não vale para a
 fonte do ano respondem 422 ``application/problem+json``. Não importa ``smdhc_etl.db``,
@@ -21,7 +23,9 @@ from smdhc_etl.api.dependencias import obter_operador, obter_servico_dashboard
 from smdhc_etl.api.esquemas import ErroParametroConsulta, ProblemaDetalhe
 from smdhc_etl.services.cadastro_contratos import Operador
 from smdhc_etl.services.dashboard import (
+    ConsultaDetalheFornecedor,
     ConsultaDetalheProcesso,
+    ConsultaFornecedores,
     ConsultaProcessos,
     ErroConsultaDashboard,
     FiltrosDashboard,
@@ -29,6 +33,10 @@ from smdhc_etl.services.dashboard import (
     RespostaFiltrosDashboard,
     RespostaKpisDashboard,
     ServicoDashboard,
+)
+from smdhc_etl.services.dashboard_fornecedores import (
+    RespostaDetalheFornecedor,
+    RespostaListaFornecedores,
 )
 from smdhc_etl.services.dashboard_processos import RespostaBuscaProcessos, RespostaProcessoSei
 
@@ -49,6 +57,13 @@ _PARAMETROS_CONSULTA: Final = frozenset(
 _PARAMETROS_REPETIVEIS: Final = frozenset({"cod_orgao", "cod_projeto_atividade"})
 _PARAMETROS_BUSCA_PROCESSOS: Final = frozenset({"q", "limite"})
 _PARAMETROS_DETALHE_PROCESSO: Final = frozenset(
+    {"ano_empenho", "limite_empenhos", "deslocamento_empenhos"}
+)
+_PARAMETROS_LISTA_FORNECEDORES: Final = frozenset(
+    {"q", "cod_elemento", "apenas_pagos", "ano_empenho", "limite", "deslocamento"}
+)
+_PARAMETROS_REPETIVEIS_FORNECEDORES: Final = frozenset({"cod_elemento"})
+_PARAMETROS_DETALHE_FORNECEDOR: Final = frozenset(
     {"ano_empenho", "limite_empenhos", "deslocamento_empenhos"}
 )
 
@@ -100,6 +115,36 @@ _RESPOSTAS_DETALHE_PROCESSO: Final[dict[int | str, dict[str, Any]]] = {
         "description": (
             "``cod_processo`` fora de 16 dígitos, parâmetro desconhecido ou repetido, ou "
             "``ano_empenho`` que o processo não tem (a resposta lista os anos válidos)."
+        ),
+    },
+    503: _RESPOSTAS_BUSCA_PROCESSOS[503],
+}
+
+_RESPOSTAS_LISTA_FORNECEDORES: Final[dict[int | str, dict[str, Any]]] = {
+    422: {
+        **_PROBLEMA,
+        "description": (
+            "Parâmetro desconhecido ou repetido (só ``cod_elemento`` repete), valor fora do "
+            "intervalo, ``apenas_pagos`` não booleano, ou ``q`` com mais de 100 caracteres, com "
+            "menos de 3 dígitos (busca por CNPJ) ou menos de 3 caracteres (busca por nome)."
+        ),
+    },
+    503: _RESPOSTAS_BUSCA_PROCESSOS[503],
+}
+_RESPOSTAS_DETALHE_FORNECEDOR: Final[dict[int | str, dict[str, Any]]] = {
+    404: {
+        **_PROBLEMA,
+        "description": (
+            "CNPJ de 14 dígitos ausente dos empenhos. Também responde 404 um CNPJ pontuado com "
+            "barra, que vira dois segmentos de caminho e não casa com esta rota."
+        ),
+    },
+    422: {
+        **_PROBLEMA,
+        "description": (
+            "``cnpj`` fora de 14 dígitos num único segmento (inclusive CPF, com ou sem pontuação, "
+            "pontuação sem barra ou letras), parâmetro desconhecido ou repetido, ou valor fora "
+            "do intervalo. O documento recebido não é ecoado na resposta."
         ),
     },
     503: _RESPOSTAS_BUSCA_PROCESSOS[503],
@@ -322,6 +367,122 @@ def obter_processo(
         return servico.obter_processo(
             ConsultaDetalheProcesso(
                 cod_processo=cod_processo,
+                ano_empenho=ano_empenho,
+                limite_empenhos=limite_empenhos,
+                deslocamento_empenhos=deslocamento_empenhos,
+            )
+        )
+    except ErroConsultaDashboard as exc:
+        raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
+
+
+@router.get(
+    "/fornecedores",
+    response_model=RespostaListaFornecedores,
+    responses=_RESPOSTAS_LISTA_FORNECEDORES,
+    summary="Fornecedores agregados por CNPJ, com tags de elemento de despesa e totais",
+)
+def listar_fornecedores(
+    request: Request,
+    _operador: Annotated[Operador, Depends(obter_operador)],
+    servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
+    q: Annotated[
+        str | None,
+        Query(
+            max_length=100,
+            description=(
+                "Nome do credor (3 ou mais caracteres) ou CNPJ, com ou sem pontuação (3 ou mais "
+                "dígitos). Um documento de 11 dígitos ou de mais de 14 dígitos devolve a lista "
+                "vazia."
+            ),
+        ),
+    ] = None,
+    cod_elemento: Annotated[
+        list[str] | None,
+        Query(
+            description=(
+                "Elemento de despesa (cod_elemento); ``-1`` para empenhos sem elemento. Repita o "
+                "parâmetro para vários."
+            ),
+        ),
+    ] = None,
+    apenas_pagos: Annotated[
+        bool, Query(description="Mantém só os fornecedores com valor pago no recorte.")
+    ] = False,
+    ano_empenho: Annotated[
+        int | None,
+        Query(
+            ge=2000, le=2100, description="Ano dos empenhos. Sem o parâmetro, vale todo o cache."
+        ),
+    ] = None,
+    limite: Annotated[int, Query(ge=1, le=100, description="Fornecedores por página.")] = 20,
+    deslocamento: Annotated[int, Query(ge=0, description="Fornecedores a pular (paginação).")] = 0,
+) -> RespostaListaFornecedores:
+    """Agrupa os empenhos do catálogo em memória por CNPJ (o mesmo snapshot de ``/processos``).
+    Empenhos sem CNPJ de 14 dígitos formam um único grupo de pessoa física. ``tags`` e
+    ``anos_disponiveis`` não dependem de ``q``, ``cod_elemento`` nem ``apenas_pagos``; ``total`` e
+    ``totais`` cobrem a lista inteira, não só a página."""
+    _conferir_parametros(
+        request, _PARAMETROS_LISTA_FORNECEDORES, _PARAMETROS_REPETIVEIS_FORNECEDORES
+    )
+    try:
+        return servico.listar_fornecedores(
+            ConsultaFornecedores(
+                q=q,
+                cod_elemento=tuple(cod_elemento or ()),
+                apenas_pagos=apenas_pagos,
+                ano_empenho=ano_empenho,
+                limite=limite,
+                deslocamento=deslocamento,
+            )
+        )
+    except ErroConsultaDashboard as exc:
+        raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
+
+
+@router.get(
+    "/fornecedores/{cnpj}",
+    response_model=RespostaDetalheFornecedor,
+    responses=_RESPOSTAS_DETALHE_FORNECEDOR,
+    summary="Distribuição por órgão, contratos e empenhos de um fornecedor",
+)
+def obter_fornecedor(
+    request: Request,
+    _operador: Annotated[Operador, Depends(obter_operador)],
+    servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
+    cnpj: Annotated[
+        str,
+        Path(
+            pattern=r"^[0-9]{14}$",
+            description="CNPJ com 14 dígitos, sem pontuação.",
+        ),
+    ],
+    ano_empenho: Annotated[
+        int | None,
+        Query(
+            ge=2000,
+            le=2100,
+            description=(
+                "Ano dos empenhos do resumo, da distribuição por órgão e da tabela de empenhos. "
+                "Sem o parâmetro, vale todo o cache. Um ano sem empenho do fornecedor devolve o "
+                "resumo zerado."
+            ),
+        ),
+    ] = None,
+    limite_empenhos: Annotated[int, Query(ge=1, le=500, description="Empenhos por página.")] = 50,
+    deslocamento_empenhos: Annotated[
+        int, Query(ge=0, description="Empenhos a pular (paginação).")
+    ] = 0,
+) -> RespostaDetalheFornecedor:
+    """O ``cnpj`` é validado antes do corpo da rota, então o catálogo não é carregado para um
+    documento inválido. Os contratos vêm de ``vw_contrato_atual`` e não dependem de
+    ``ano_empenho``; se a consulta falha, ``contratos`` sai com ``disponivel=false`` e o restante
+    segue 200."""
+    _conferir_parametros(request, _PARAMETROS_DETALHE_FORNECEDOR, frozenset())
+    try:
+        return servico.obter_fornecedor(
+            ConsultaDetalheFornecedor(
+                cnpj=cnpj,
                 ano_empenho=ano_empenho,
                 limite_empenhos=limite_empenhos,
                 deslocamento_empenhos=deslocamento_empenhos,

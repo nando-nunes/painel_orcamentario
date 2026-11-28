@@ -1,0 +1,755 @@
+{
+  "pbtResults": {
+    "5.10 Escrever teste de propriedade da conservação por página": {
+      "status": "passed",
+      "lastRunTimestamp": 1795883231717
+    }
+  },
+  "executionHistory": {
+    "1.1 Implementar `mascarar_caminho` e aplicá-la em `resposta_problema`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879201302
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879262535
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879676381
+      }
+    ],
+    "1.2 Escrever teste de contrato do 422 com CPF contíguo e pontuado no caminho": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879202710
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879703969
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880261467
+      }
+    ],
+    "2.1 Criar o módulo com constantes, tipos e DTOs": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879203835
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879263476
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879677671
+      }
+    ],
+    "2.2 Registrar o módulo nos contratos de arquitetura": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879204820
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879702985
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880259050
+      }
+    ],
+    "3.1 Criar a consulta e o repositório em `db/repositorios/dashboard.py`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879207005
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879264516
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879679311
+      }
+    ],
+    "3.2 Escrever teste de SQL da consulta de contratos": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879208135
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880273405
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880375390
+      }
+    ],
+    "4.1 Chaves de agrupamento, selo da folha e classificação da busca": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879209232
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879699525
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880257885
+      }
+    ],
+    "4.2 Agregação por credor e montagem do `ItemFornecedor`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879211455
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880386383
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880854565
+      }
+    ],
+    "4.3 Recorte, filtros, tags, anos, totais e paginação da lista": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879212626
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880862430
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881217862
+      }
+    ],
+    "4.4 Criar o apoio de testes de fornecedores": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879214048
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879700510
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880263493
+      }
+    ],
+    "4.5 Escrever testes de contrato da lista (núcleo puro)": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879215107
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881227464
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881730115
+      }
+    ],
+    "5.1 Resumo, distribuição por órgão e empenhos do fornecedor": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879216264
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881228775
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881732378
+      }
+    ],
+    "5.2 Contratos do fornecedor: vigência, valor e seção": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879217334
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881736272
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881997551
+      }
+    ],
+    "5.3 Escrever testes de contrato do detalhe e dos contratos (núcleo puro)": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879218369
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882002831
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882506059
+      }
+    ],
+    "5.10 Escrever teste de propriedade da conservação por página": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879219514
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882510920
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883247706
+      }
+    ],
+    "6.1 Criar consultas, exceção e novos parâmetros do construtor": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879220604
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879701641
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880256742
+      }
+    ],
+    "6.2 Implementar `listar_fornecedores`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879221768
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881229671
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881728544
+      }
+    ],
+    "6.3 Implementar `obter_fornecedor`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879222831
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882003758
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882504240
+      }
+    ],
+    "6.4 Escrever testes de contrato do serviço": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879224009
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882512249
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883253187
+      }
+    ],
+    "7.1 Criar o handler 404 em `api/app.py`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879225083
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880387746
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880853411
+      }
+    ],
+    "7.2 Criar as rotas em `api/rotas/dashboard.py`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879226133
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795882512995
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883255151
+      }
+    ],
+    "7.3 Ligar o repositório e o fuso em `bootstrap.criar_contexto_api`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879227260
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880388781
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880855883
+      }
+    ],
+    "7.4 Escrever testes de contrato das rotas": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879228418
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883259665
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883760191
+      }
+    ],
+    "7.5 Escrever teste de recusa de CPF contíguo e pontuado no caminho do detalhe": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879229605
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883260872
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883763338
+      }
+    ],
+    "7.6 Escrever teste de ligação do bootstrap": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879230716
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880863524
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881216636
+      }
+    ],
+    "8. Checkpoint - Verificações Python": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879231804
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883776182
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884179343
+      }
+    ],
+    "9.1 Regenerar `schema.openapi.json` e `lib/api-types.ts`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879233027
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884183658
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884418477
+      }
+    ],
+    "9.2 Escrever teste que compara o schema do front com o OpenAPI da aplicação": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879234341
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884427577
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885139157
+      }
+    ],
+    "10.1 Acrescentar `getFornecedores` e `getFornecedor` em `lib/api.ts`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879235394
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884428662
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885141177
+      }
+    ],
+    "10.2 Acrescentar funções de apresentação em `lib/mappers.ts`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879236415
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795884429618
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885142121
+      }
+    ],
+    "10.3 Reescrever `hooks/useCredores.ts`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879237507
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885145608
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885402814
+      }
+    ],
+    "11.1 Lista, ano, paginação e estados em `features/Fornecedores.tsx`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879238745
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885423443
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795886137115
+      }
+    ],
+    "11.2 Tags, filtros e panorama": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879239876
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795886141194
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795886678565
+      }
+    ],
+    "11.3 Cartões de fornecedor, folha de pagamento, pessoa física e seleção": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879241101
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795886683241
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795887060906
+      }
+    ],
+    "11.4 Detalhe: cabeçalho, distribuição por órgão e empenhos": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879242133
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795887069792
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889031714
+      }
+    ],
+    "11.5 Detalhe: contratos com vigência e urgência": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879243140
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889036192
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889432794
+      }
+    ],
+    "11.6 Cartão \"Histórico de versões indisponível\"": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879244292
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889437874
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889740099
+      }
+    ],
+    "11.7 Remover stubs e código morto e conferir os literais proibidos": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879245322
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795889744153
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795890352632
+      }
+    ],
+    "12. Checkpoint - Verificações do front": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879246468
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795890357697
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795891126111
+      }
+    ],
+    "13. Checkpoint final - Verificações e teste manual com API e Next no ar": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795879247612
+      },
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795891141109
+      }
+    ],
+    "2. Módulo `services/dashboard_fornecedores.py`: constantes, DTOs e registro de arquitetura": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880260333
+      }
+    ],
+    "1. Correção de LGPD no `instance` dos erros HTTP": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880262469
+      }
+    ],
+    "3. Repositório de contratos por `cnpjs_credores`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795880376359
+      }
+    ],
+    "4. Núcleo puro da lista de fornecedores": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795881731180
+      }
+    ],
+    "5. Núcleo puro do detalhe do fornecedor": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883251843
+      }
+    ],
+    "6. Serviço: `services/dashboard.py`": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883254127
+      }
+    ],
+    "7. API: rotas, handler 404 e ligação no contexto": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795883764126
+      }
+    ],
+    "9. Contrato OpenAPI do front": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885140245
+      }
+    ],
+    "10. Front: cliente HTTP, mappers e hook": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795885417448
+      }
+    ],
+    "11. Front: tela Fornecedores com dados reais": [
+      {
+        "executionId": "2d73c045-cdae-4d95-b0b5-0fe4919c3ff7",
+        "chatSessionId": "sess_d4b0cbcb-7e67-47fd-b47a-5b1d86bb3bfe",
+        "timestamp": 1795890353732
+      }
+    ]
+  }
+}

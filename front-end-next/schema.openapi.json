@@ -72,6 +72,44 @@
         "title": "AnoDashboard",
         "type": "object"
       },
+      "CabecalhoFornecedor": {
+        "additionalProperties": false,
+        "description": "Identificação do fornecedor no detalhe.",
+        "properties": {
+          "ano_empenho": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulo quando o filtro não é informado.",
+            "title": "Ano Empenho"
+          },
+          "cnpj": {
+            "title": "Cnpj",
+            "type": "string"
+          },
+          "folha_pagamento": {
+            "title": "Folha Pagamento",
+            "type": "boolean"
+          },
+          "nome": {
+            "title": "Nome",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cnpj",
+          "nome",
+          "folha_pagamento",
+          "ano_empenho"
+        ],
+        "title": "CabecalhoFornecedor",
+        "type": "object"
+      },
       "CabecalhoProcesso": {
         "additionalProperties": false,
         "description": "Identificação do processo. Listas limitadas, com a contagem total ao lado.",
@@ -523,6 +561,163 @@
         "title": "CompromissoProcesso",
         "type": "object"
       },
+      "ContratoFornecedor": {
+        "additionalProperties": false,
+        "description": "Contrato em que o CNPJ aparece (``vw_contrato_atual``).\n\nSem ``cnpjs_credores`` nem ``credores_pessoa_juridica``: a coluna só filtra a consulta.",
+        "properties": {
+          "ano_contrato": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ano Contrato"
+          },
+          "cod_processo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Processo"
+          },
+          "data_assinatura": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Assinatura"
+          },
+          "data_fim_vigencia": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Fim Vigencia"
+          },
+          "data_inicio_vigencia": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Inicio Vigencia"
+          },
+          "desc_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mascarado por mascarar_texto.",
+            "title": "Desc Orgao"
+          },
+          "dias_restantes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Dias até data_fim_vigencia; negativo se encerrado; nulo sem data.",
+            "title": "Dias Restantes"
+          },
+          "nk_contrato": {
+            "title": "Nk Contrato",
+            "type": "string"
+          },
+          "numero_original_contrato": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Numero Original Contrato"
+          },
+          "objeto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Sem máscara, igual à etapa 6.",
+            "title": "Objeto"
+          },
+          "situacao_vigencia": {
+            "$ref": "#/components/schemas/SituacaoVigencia"
+          },
+          "valor_atual": {
+            "anyOf": [
+              {
+                "description": "Valor em reais como texto decimal com 2 casas.",
+                "examples": [
+                  "1234.50"
+                ],
+                "pattern": "^-?\\d+\\.\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "principal + aditamentos + reajustes - anulação.",
+            "title": "Valor Atual"
+          },
+          "valor_suspeito": {
+            "description": "Verdadeiro quando valor_atual passa do teto de plausibilidade.",
+            "title": "Valor Suspeito",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nk_contrato",
+          "numero_original_contrato",
+          "ano_contrato",
+          "cod_processo",
+          "desc_orgao",
+          "objeto",
+          "data_assinatura",
+          "data_inicio_vigencia",
+          "data_fim_vigencia",
+          "valor_atual",
+          "valor_suspeito",
+          "situacao_vigencia",
+          "dias_restantes"
+        ],
+        "title": "ContratoFornecedor",
+        "type": "object"
+      },
       "ContratoProcesso": {
         "additionalProperties": false,
         "description": "Contrato do processo (``vw_contrato_atual``).",
@@ -816,6 +1011,146 @@
           "ordenacao_padrao"
         ],
         "title": "DescricaoView",
+        "type": "object"
+      },
+      "EmpenhoFornecedor": {
+        "additionalProperties": false,
+        "description": "Uma nota de empenho do fornecedor.",
+        "properties": {
+          "ano_empenho": {
+            "title": "Ano Empenho",
+            "type": "integer"
+          },
+          "cod_elemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Elemento"
+          },
+          "cod_empenho": {
+            "title": "Cod Empenho",
+            "type": "integer"
+          },
+          "cod_processo": {
+            "title": "Cod Processo",
+            "type": "string"
+          },
+          "cod_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Projeto Atividade"
+          },
+          "data_emissao": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Emissao"
+          },
+          "desc_elemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Elemento"
+          },
+          "desc_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Orgao"
+          },
+          "desc_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Projeto Atividade"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "objeto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objeto"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ano_empenho",
+          "cod_empenho",
+          "data_emissao",
+          "cod_processo",
+          "desc_orgao",
+          "cod_elemento",
+          "desc_elemento",
+          "cod_projeto_atividade",
+          "desc_projeto_atividade",
+          "objeto",
+          "empenhado",
+          "liquidado",
+          "pago"
+        ],
+        "title": "EmpenhoFornecedor",
         "type": "object"
       },
       "EmpenhoProcesso": {
@@ -1164,6 +1499,133 @@
           "empenhado_liquido"
         ],
         "title": "ItemBuscaProcesso",
+        "type": "object"
+      },
+      "ItemFornecedor": {
+        "additionalProperties": false,
+        "description": "Um credor agregado (ou o grupo de pessoa física) na lista.",
+        "properties": {
+          "cnpj": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulo só no grupo de pessoa física.",
+            "title": "Cnpj"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "folha_pagamento": {
+            "title": "Folha Pagamento",
+            "type": "boolean"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "nome": {
+            "title": "Nome",
+            "type": "string"
+          },
+          "objeto_principal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objeto Principal"
+          },
+          "orgao_principal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Órgão da linha de maior empenhado líquido.",
+            "title": "Orgao Principal"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "pessoa_fisica": {
+            "title": "Pessoa Fisica",
+            "type": "boolean"
+          },
+          "politica_principal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Politica Principal"
+          },
+          "projeto_atividade_principal": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Projeto Atividade Principal"
+          },
+          "quantidade_empenhos": {
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          },
+          "quantidade_orgaos": {
+            "title": "Quantidade Orgaos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cnpj",
+          "nome",
+          "pessoa_fisica",
+          "folha_pagamento",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "quantidade_empenhos",
+          "orgao_principal",
+          "quantidade_orgaos",
+          "politica_principal",
+          "projeto_atividade_principal",
+          "objeto_principal"
+        ],
+        "title": "ItemFornecedor",
         "type": "object"
       },
       "LinhaCatalogoContaReceita": {
@@ -10360,6 +10822,69 @@
         "title": "OrgaoDashboard",
         "type": "object"
       },
+      "OrgaoFornecedor": {
+        "additionalProperties": false,
+        "description": "Parte do financeiro do fornecedor empenhada por um órgão.",
+        "properties": {
+          "cod_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Orgao"
+          },
+          "desc_orgao": {
+            "description": "\"Órgão não informado\" quando cod_orgao é nulo.",
+            "title": "Desc Orgao",
+            "type": "string"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "quantidade_empenhos": {
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cod_orgao",
+          "desc_orgao",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "quantidade_empenhos"
+        ],
+        "title": "OrgaoFornecedor",
+        "type": "object"
+      },
       "OrgaoProcesso": {
         "additionalProperties": false,
         "description": "Órgão de um processo, com o empenhado líquido dele.",
@@ -11258,6 +11783,40 @@
         "title": "PaginaEmpenhos",
         "type": "object"
       },
+      "PaginaEmpenhosFornecedor": {
+        "additionalProperties": false,
+        "description": "Página de empenhos do fornecedor, com paginação independente da lista.",
+        "properties": {
+          "deslocamento": {
+            "title": "Deslocamento",
+            "type": "integer"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/EmpenhoFornecedor"
+            },
+            "title": "Itens",
+            "type": "array"
+          },
+          "limite": {
+            "title": "Limite",
+            "type": "integer"
+          },
+          "total": {
+            "description": "Igual a resumo.quantidade_empenhos.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itens",
+          "total",
+          "limite",
+          "deslocamento"
+        ],
+        "title": "PaginaEmpenhosFornecedor",
+        "type": "object"
+      },
       "PaginaExecucaoAnual": {
         "additionalProperties": false,
         "properties": {
@@ -11940,6 +12499,44 @@
         "title": "RespostaBuscaProcessos",
         "type": "object"
       },
+      "RespostaDetalheFornecedor": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/fornecedores/{cnpj}``.",
+        "properties": {
+          "cabecalho": {
+            "$ref": "#/components/schemas/CabecalhoFornecedor"
+          },
+          "catalogo": {
+            "$ref": "#/components/schemas/CatalogoInfo"
+          },
+          "contratos": {
+            "$ref": "#/components/schemas/SecaoContratosFornecedor"
+          },
+          "empenhos": {
+            "$ref": "#/components/schemas/PaginaEmpenhosFornecedor"
+          },
+          "por_orgao": {
+            "items": {
+              "$ref": "#/components/schemas/OrgaoFornecedor"
+            },
+            "title": "Por Orgao",
+            "type": "array"
+          },
+          "resumo": {
+            "$ref": "#/components/schemas/ResumoFornecedor"
+          }
+        },
+        "required": [
+          "cabecalho",
+          "resumo",
+          "por_orgao",
+          "contratos",
+          "empenhos",
+          "catalogo"
+        ],
+        "title": "RespostaDetalheFornecedor",
+        "type": "object"
+      },
       "RespostaFiltrosDashboard": {
         "additionalProperties": false,
         "description": "Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.",
@@ -12022,6 +12619,67 @@
           "por_orgao"
         ],
         "title": "RespostaKpisDashboard",
+        "type": "object"
+      },
+      "RespostaListaFornecedores": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/fornecedores``.",
+        "properties": {
+          "anos_disponiveis": {
+            "description": "Decrescente; independe dos filtros.",
+            "items": {
+              "type": "integer"
+            },
+            "title": "Anos Disponiveis",
+            "type": "array"
+          },
+          "catalogo": {
+            "$ref": "#/components/schemas/CatalogoInfo",
+            "description": "Idêntico ao de /v1/dashboard/processos."
+          },
+          "deslocamento": {
+            "title": "Deslocamento",
+            "type": "integer"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ItemFornecedor"
+            },
+            "title": "Itens",
+            "type": "array"
+          },
+          "limite": {
+            "title": "Limite",
+            "type": "integer"
+          },
+          "tags": {
+            "description": "Só do Recorte_Ano; ignora q, elemento e pagos.",
+            "items": {
+              "$ref": "#/components/schemas/TagElemento"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "totais": {
+            "$ref": "#/components/schemas/TotaisLista"
+          },
+          "total": {
+            "description": "Itens da Lista_Filtrada inteira, não só da página.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "itens",
+          "total",
+          "limite",
+          "deslocamento",
+          "tags",
+          "totais",
+          "anos_disponiveis",
+          "catalogo"
+        ],
+        "title": "RespostaListaFornecedores",
         "type": "object"
       },
       "RespostaProcessoSei": {
@@ -12324,6 +12982,51 @@
         "title": "ResumoFinanceiro",
         "type": "object"
       },
+      "ResumoFornecedor": {
+        "additionalProperties": false,
+        "description": "Financeiro do fornecedor no Recorte_Ano.",
+        "properties": {
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "quantidade_empenhos": {
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "empenhado",
+          "liquidado",
+          "pago",
+          "quantidade_empenhos"
+        ],
+        "title": "ResumoFornecedor",
+        "type": "object"
+      },
       "RotuloCodigo": {
         "additionalProperties": false,
         "description": "Código e descrição (projeto/atividade, elemento de despesa).",
@@ -12470,6 +13173,64 @@
         "title": "SecaoContratos",
         "type": "object"
       },
+      "SecaoContratosFornecedor": {
+        "additionalProperties": false,
+        "description": "Contratos do fornecedor, lidos sob demanda e independentes de ``ano_empenho``.",
+        "properties": {
+          "data_referencia": {
+            "description": "Data corrente em America/Sao_Paulo.",
+            "format": "date",
+            "title": "Data Referencia",
+            "type": "string"
+          },
+          "disponivel": {
+            "title": "Disponivel",
+            "type": "boolean"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ContratoFornecedor"
+            },
+            "title": "Itens",
+            "type": "array"
+          },
+          "motivo_indisponivel": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Motivo Indisponivel"
+          },
+          "quantidade_suspeitos": {
+            "title": "Quantidade Suspeitos",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          },
+          "truncado": {
+            "description": "Verdadeiro quando total > len(itens).",
+            "title": "Truncado",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "disponivel",
+          "motivo_indisponivel",
+          "total",
+          "truncado",
+          "data_referencia",
+          "quantidade_suspeitos",
+          "itens"
+        ],
+        "title": "SecaoContratosFornecedor",
+        "type": "object"
+      },
       "SecaoLiquidacoes": {
         "additionalProperties": false,
         "properties": {
@@ -12570,6 +13331,14 @@
         ],
         "type": "string"
       },
+      "SituacaoVigencia": {
+        "enum": [
+          "vigente",
+          "encerrado",
+          "sem_data"
+        ],
+        "type": "string"
+      },
       "StatusSaude": {
         "additionalProperties": false,
         "description": "Resposta de ``GET /saude`` indicando que o processo HTTP está ativo.",
@@ -12613,6 +13382,33 @@
         "title": "StatusSaudeBanco",
         "type": "object"
       },
+      "TagElemento": {
+        "additionalProperties": false,
+        "description": "Um elemento de despesa do Recorte_Ano, com a contagem de empenhos.",
+        "properties": {
+          "cod_elemento": {
+            "description": "\"-1\" quando a linha não tem cod_elemento.",
+            "title": "Cod Elemento",
+            "type": "string"
+          },
+          "desc_elemento": {
+            "title": "Desc Elemento",
+            "type": "string"
+          },
+          "quantidade_empenhos": {
+            "description": "Número de linhas do Recorte_Ano.",
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cod_elemento",
+          "desc_elemento",
+          "quantidade_empenhos"
+        ],
+        "title": "TagElemento",
+        "type": "object"
+      },
       "TipoExportacao": {
         "enum": [
           "cargas",
@@ -12620,6 +13416,57 @@
           "erros"
         ],
         "type": "string"
+      },
+      "TotaisLista": {
+        "additionalProperties": false,
+        "description": "Totais da Lista_Filtrada inteira, sem efeito de ``limite`` e ``deslocamento``.",
+        "properties": {
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "quantidade_credores": {
+            "description": "Igual ao total da resposta.",
+            "title": "Quantidade Credores",
+            "type": "integer"
+          },
+          "quantidade_empenhos": {
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "empenhado",
+          "liquidado",
+          "pago",
+          "quantidade_empenhos",
+          "quantidade_credores"
+        ],
+        "title": "TotaisLista",
+        "type": "object"
       },
       "ValidationError": {
         "properties": {
@@ -14292,6 +15139,267 @@
           }
         },
         "summary": "Anos, fonte de cada ano e opções de filtro da Visão Executiva",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/v1/dashboard/fornecedores": {
+      "get": {
+        "description": "Agrupa os empenhos do catálogo em memória por CNPJ (o mesmo snapshot de ``/processos``).\nEmpenhos sem CNPJ de 14 dígitos formam um único grupo de pessoa física. ``tags`` e\n``anos_disponiveis`` não dependem de ``q``, ``cod_elemento`` nem ``apenas_pagos``; ``total`` e\n``totais`` cobrem a lista inteira, não só a página.",
+        "operationId": "listar_fornecedores_v1_dashboard_fornecedores_get",
+        "parameters": [
+          {
+            "description": "Nome do credor (3 ou mais caracteres) ou CNPJ, com ou sem pontuação (3 ou mais dígitos). Um documento de 11 dígitos ou de mais de 14 dígitos devolve a lista vazia.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Nome do credor (3 ou mais caracteres) ou CNPJ, com ou sem pontuação (3 ou mais dígitos). Um documento de 11 dígitos ou de mais de 14 dígitos devolve a lista vazia.",
+              "title": "Q"
+            }
+          },
+          {
+            "description": "Elemento de despesa (cod_elemento); ``-1`` para empenhos sem elemento. Repita o parâmetro para vários.",
+            "in": "query",
+            "name": "cod_elemento",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Elemento de despesa (cod_elemento); ``-1`` para empenhos sem elemento. Repita o parâmetro para vários.",
+              "title": "Cod Elemento"
+            }
+          },
+          {
+            "description": "Mantém só os fornecedores com valor pago no recorte.",
+            "in": "query",
+            "name": "apenas_pagos",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Mantém só os fornecedores com valor pago no recorte.",
+              "title": "Apenas Pagos",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Ano dos empenhos. Sem o parâmetro, vale todo o cache.",
+            "in": "query",
+            "name": "ano_empenho",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ano dos empenhos. Sem o parâmetro, vale todo o cache.",
+              "title": "Ano Empenho"
+            }
+          },
+          {
+            "description": "Fornecedores por página.",
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "Fornecedores por página.",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Fornecedores a pular (paginação).",
+            "in": "query",
+            "name": "deslocamento",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Fornecedores a pular (paginação).",
+              "minimum": 0,
+              "title": "Deslocamento",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaListaFornecedores"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Parâmetro desconhecido ou repetido (só ``cod_elemento`` repete), valor fora do intervalo, ``apenas_pagos`` não booleano, ou ``q`` com mais de 100 caracteres, com menos de 3 dígitos (busca por CNPJ) ou menos de 3 caracteres (busca por nome)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado."
+          }
+        },
+        "summary": "Fornecedores agregados por CNPJ, com tags de elemento de despesa e totais",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/v1/dashboard/fornecedores/{cnpj}": {
+      "get": {
+        "description": "O ``cnpj`` é validado antes do corpo da rota, então o catálogo não é carregado para um\ndocumento inválido. Os contratos vêm de ``vw_contrato_atual`` e não dependem de\n``ano_empenho``; se a consulta falha, ``contratos`` sai com ``disponivel=false`` e o restante\nsegue 200.",
+        "operationId": "obter_fornecedor_v1_dashboard_fornecedores__cnpj__get",
+        "parameters": [
+          {
+            "description": "CNPJ com 14 dígitos, sem pontuação.",
+            "in": "path",
+            "name": "cnpj",
+            "required": true,
+            "schema": {
+              "description": "CNPJ com 14 dígitos, sem pontuação.",
+              "pattern": "^[0-9]{14}$",
+              "title": "Cnpj",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Ano dos empenhos do resumo, da distribuição por órgão e da tabela de empenhos. Sem o parâmetro, vale todo o cache. Um ano sem empenho do fornecedor devolve o resumo zerado.",
+            "in": "query",
+            "name": "ano_empenho",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ano dos empenhos do resumo, da distribuição por órgão e da tabela de empenhos. Sem o parâmetro, vale todo o cache. Um ano sem empenho do fornecedor devolve o resumo zerado.",
+              "title": "Ano Empenho"
+            }
+          },
+          {
+            "description": "Empenhos por página.",
+            "in": "query",
+            "name": "limite_empenhos",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "Empenhos por página.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limite Empenhos",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Empenhos a pular (paginação).",
+            "in": "query",
+            "name": "deslocamento_empenhos",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Empenhos a pular (paginação).",
+              "minimum": 0,
+              "title": "Deslocamento Empenhos",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaDetalheFornecedor"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "CNPJ de 14 dígitos ausente dos empenhos. Também responde 404 um CNPJ pontuado com barra, que vira dois segmentos de caminho e não casa com esta rota."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "``cnpj`` fora de 14 dígitos num único segmento (inclusive CPF, com ou sem pontuação, pontuação sem barra ou letras), parâmetro desconhecido ou repetido, ou valor fora do intervalo. O documento recebido não é ecoado na resposta."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado."
+          }
+        },
+        "summary": "Distribuição por órgão, contratos e empenhos de um fornecedor",
         "tags": [
           "dashboard"
         ]

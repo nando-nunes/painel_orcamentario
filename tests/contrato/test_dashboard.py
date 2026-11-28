@@ -318,6 +318,8 @@ _ROTAS = {
     "/v1/dashboard/dotacoes-arvore",
     "/v1/dashboard/processos",
     "/v1/dashboard/processos/{cod_processo}",
+    "/v1/dashboard/fornecedores",
+    "/v1/dashboard/fornecedores/{cnpj}",
 }
 
 

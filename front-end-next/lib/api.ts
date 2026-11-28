@@ -1,12 +1,11 @@
 import type {
-  DCredor,
   DetalheCarga,
   EmendaComDimensoes,
   FatoDotacaoSnapshot,
   ResumoPainel,
 } from '@/data/schema'
 import type { ContratoCadastrado } from '@/data/mock'
-import { buildEmendas, buildFornecedores } from '@/lib/mappers'
+import { buildEmendas } from '@/lib/mappers'
 
 import type { components } from '@/lib/api-types'
 
@@ -202,6 +201,73 @@ export async function getProcessoSei(
   return request<RespostaProcessoSei>(`/v1/dashboard/processos/${digitos}${qs ? `?${qs}` : ''}`)
 }
 
+/* Fornecedores (/v1/dashboard/fornecedores), somente leitura ---------------- */
+
+export type RespostaListaFornecedores = Schemas['RespostaListaFornecedores']
+export type ItemFornecedor = Schemas['ItemFornecedor']
+export type RespostaDetalheFornecedor = Schemas['RespostaDetalheFornecedor']
+
+export type FiltrosFornecedores = {
+  /** Ano dos empenhos. `null` ou ausente é "Todos os anos": o parâmetro não é enviado. */
+  ano_empenho?: number | null
+  /** Um `cod_elemento` por tag selecionada (`-1` é "não informado"). Vazio é "sem filtro". */
+  cod_elemento?: readonly string[]
+  /** Só `true` é enviado: mantém os fornecedores com valor pago no recorte. */
+  apenas_pagos?: boolean
+  /** Nome (3 ou mais caracteres) ou CNPJ (3 ou mais dígitos). Vazio não é enviado. */
+  q?: string
+  limite?: number
+  deslocamento?: number
+}
+
+export type OpcoesFornecedor = {
+  /** Ano dos empenhos do detalhe; sem ele, o servidor usa todo o cache. */
+  ano_empenho?: number | null
+  limite_empenhos?: number
+  deslocamento_empenhos?: number
+}
+
+/**
+ * Lista de fornecedores agregados por CNPJ, com tags, totais e anos disponíveis.
+ * Cada código de `cod_elemento` vira um parâmetro repetido, que a API trata como IN.
+ * O limite mínimo da busca (`q`) fica por conta de quem chama: a API devolve 422 abaixo dele.
+ */
+export async function getFornecedores(filtros: FiltrosFornecedores = {}): Promise<RespostaListaFornecedores> {
+  const query = new URLSearchParams()
+  const termo = filtros.q?.trim()
+  if (termo) query.set('q', termo)
+  for (const codigo of filtros.cod_elemento ?? []) query.append('cod_elemento', codigo)
+  if (filtros.apenas_pagos) query.set('apenas_pagos', 'true')
+  if (filtros.ano_empenho != null) query.set('ano_empenho', String(filtros.ano_empenho))
+  if (filtros.limite !== undefined) query.set('limite', String(filtros.limite))
+  if (filtros.deslocamento !== undefined) query.set('deslocamento', String(filtros.deslocamento))
+  const qs = query.toString()
+  return request<RespostaListaFornecedores>(`/v1/dashboard/fornecedores${qs ? `?${qs}` : ''}`)
+}
+
+/**
+ * Detalhe de um fornecedor. O caminho aceita só os 14 dígitos: o CNPJ pontuado (com "/") quebra a
+ * rota no proxy do Next, então toda pontuação é removida aqui. Sem 14 dígitos, a chamada é
+ * rejeitada sem enviar requisição, e a mensagem não repete o texto recebido (pode ser um CPF).
+ */
+export async function getFornecedor(
+  cnpj: string,
+  opcoes: OpcoesFornecedor = {},
+): Promise<RespostaDetalheFornecedor> {
+  const digitos = cnpj.replace(/\D/g, '')
+  if (!/^\d{14}$/.test(digitos)) {
+    throw new Error('CNPJ inválido: informe os 14 dígitos do CNPJ.')
+  }
+  const query = new URLSearchParams()
+  if (opcoes.ano_empenho != null) query.set('ano_empenho', String(opcoes.ano_empenho))
+  if (opcoes.limite_empenhos !== undefined) query.set('limite_empenhos', String(opcoes.limite_empenhos))
+  if (opcoes.deslocamento_empenhos !== undefined) {
+    query.set('deslocamento_empenhos', String(opcoes.deslocamento_empenhos))
+  }
+  const qs = query.toString()
+  return request<RespostaDetalheFornecedor>(`/v1/dashboard/fornecedores/${digitos}${qs ? `?${qs}` : ''}`)
+}
+
 /* Views /v1 ---------------------------------------------------------------- */
 
 /** Recurso de cada view em /v1/<recurso>, com a linha que ele devolve. */
@@ -275,28 +341,9 @@ export async function listarView<R extends RecursoView>(
 }
 
 
-export const getCredores = async (_query = ''): Promise<DCredor[]> => {
-  console.warn('getCredores aguardando integração com a API Python (/v1/catalogo_credor).')
-  return []
-}
-
-
-
-
-
-
-
 export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
   console.warn('getSnapshots aguardando integração com a API Python (/v1/dotacao_atual).')
   return []
-}
-
-
-
-
-export const getFornecedoresDashboard = async () => {
-  console.warn('getFornecedoresDashboard aguardando integração com a API Python (/v1/dashboard/fornecedores).')
-  return buildFornecedores([])
 }
 
 export const getEmendas = async (): Promise<EmendaComDimensoes[]> => {

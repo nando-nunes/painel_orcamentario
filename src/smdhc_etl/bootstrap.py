@@ -21,6 +21,7 @@ from smdhc_etl.db.pools import PoolConexoes, criar_pool_escrita, criar_pool_leit
 from smdhc_etl.db.repositorios.consultas import RepositorioConsultas, RepositorioConsultasPsycopg
 from smdhc_etl.db.repositorios.dashboard import (
     RepositorioDashboardPsycopg,
+    RepositorioFornecedoresPsycopg,
     RepositorioProcessosPsycopg,
 )
 from smdhc_etl.db.repositorios.leitura import RepositorioLeitura, RepositorioLeituraPsycopg
@@ -290,9 +291,10 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
     Se ``db_leitura_senha`` estiver configurada, cria o pool de leitura com ``open=False`` para que
     o ``lifespan`` do FastAPI o abra com ``open(wait=False)``. Se a senha não estiver definida,
     mantém ``pool_leitura=None`` e usa um repositório tardio para que ``/saude``, ``/v1/views`` e
-    ``/docs`` funcionem sem ``.env``. O ``ServicoDashboard`` usa o mesmo pool de leitura, nos dois
-    repositórios (Visão Executiva e Processo SEI), e a validade do cache do catálogo vem de
-    ``dashboard_cache_ttl_s``; sem a senha, fica ``None`` e ``/v1/dashboard/*`` responde 503.
+    ``/docs`` funcionem sem ``.env``. O ``ServicoDashboard`` usa o mesmo pool de leitura, nos três
+    repositórios (Visão Executiva, Processo SEI e Fornecedores). A validade do cache do catálogo
+    vem de ``dashboard_cache_ttl_s`` e a data de referência dos contratos do fornecedor, de
+    ``fuso``; sem a senha, o serviço fica ``None`` e ``/v1/dashboard/*`` responde 503.
     """
     config = cfg if cfg is not None else carregar_configuracao()
     pool_leitura: PoolConexoes | None = None
@@ -304,7 +306,9 @@ def criar_contexto_api(cfg: Configuracao | None = None) -> ContextoApi:
         servico_dashboard = ServicoDashboardPadrao(
             RepositorioDashboardPsycopg(pool_leitura),
             RepositorioProcessosPsycopg(pool_leitura),
+            RepositorioFornecedoresPsycopg(pool_leitura),
             ttl_cache_s=config.dashboard_cache_ttl_s,
+            fuso=config.fuso,
         )
     else:
         repositorio = _RepositorioLeituraTardio(config)

@@ -20,6 +20,7 @@ from sqlalchemy import BigInteger, Boolean, Column, Date, DateTime, Integer, Num
 
 from smdhc_etl.db.schema_api import VIEWS_API, EspecView
 from smdhc_etl.errors import ErroIntegridadeInterna
+from smdhc_etl.utils.lgpd import mascarar_caminho
 
 __all__ = [
     "ESQUEMAS_VIEWS",
@@ -96,13 +97,17 @@ def resposta_problema(
     type_uri: str = "about:blank",
     erros: list[dict[str, Any]] | None = None,
 ) -> JSONResponse:
-    """Cria uma ``JSONResponse`` serializada como ``application/problem+json`` (RFC 9457)."""
+    """Cria uma ``JSONResponse`` serializada como ``application/problem+json`` (RFC 9457).
+
+    ``instance`` passa por ``mascarar_caminho``: um CPF (pontuado ou de 11 dígitos) que chegou no
+    caminho da requisição não volta no corpo do erro.
+    """
     problema = ProblemaDetalhe(
         type=type_uri,
         title=title,
         status=status,
         detail=detail,
-        instance=instance,
+        instance=None if instance is None else mascarar_caminho(instance),
         erros=erros,
     )
     return JSONResponse(

@@ -47,6 +47,7 @@ from smdhc_etl.db.repositorios.dashboard import (
     consulta_arvore_dotacao,
     consulta_competencias_dotacao,
     consulta_compromissos_processo,
+    consulta_contratos_por_cnpj,
     consulta_contratos_processo,
     consulta_empenhos_catalogo,
     consulta_linhas_despesa_sof,
@@ -64,6 +65,7 @@ from smdhc_etl.services.dashboard import ConsultaProcessos, ServicoDashboardPadr
 from smdhc_etl.services.leitura import ConsultaView, DescricaoView, PaginaView
 
 COD_PROCESSO = "6074202600047317"
+CNPJ_FORNECEDOR = "12345678000195"
 COD_AUSENTE = "1111111111111111"
 SEM_PROCESSO = "000000000000"
 
@@ -414,6 +416,10 @@ def _consultas_de_processos(
     }
 
 
+def _consultas_de_fornecedores(cnpj: str, limite: int) -> dict[str, Select[Any]]:
+    return {"consulta_contratos_por_cnpj": consulta_contratos_por_cnpj(cnpj, limite=limite)}
+
+
 def _consultas_da_etapa_5() -> dict[str, Select[Any]]:
     filtros: dict[str, Any] = {
         "ano_execucao": 2030,
@@ -452,7 +458,11 @@ def test_todas_as_consultas_do_repositorio_estao_cobertas_pela_verificacao() -> 
         for nome, _ in inspect.getmembers(repositorio_dashboard, inspect.isfunction)
         if nome.startswith("consulta_")
     }
-    cobertas = set(_consultas_da_etapa_5()) | set(_consultas_de_processos([COD_PROCESSO], 2026, 10))
+    cobertas = (
+        set(_consultas_da_etapa_5())
+        | set(_consultas_de_processos([COD_PROCESSO], 2026, 10))
+        | set(_consultas_de_fornecedores(CNPJ_FORNECEDOR, 10))
+    )
     assert existentes == cobertas
 
 

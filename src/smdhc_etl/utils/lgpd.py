@@ -22,8 +22,10 @@ from typing import Final
 
 __all__ = [
     "CPF_PROTEGIDO",
+    "DOCUMENTO_PROTEGIDO",
     "PESSOA_FISICA",
     "cpf_valido",
+    "mascarar_caminho",
     "mascarar_json",
     "mascarar_nome_credor",
     "mascarar_texto",
@@ -34,6 +36,15 @@ PESSOA_FISICA: Final = "Pessoa Fisica"
 
 CPF_PROTEGIDO: Final = "[CPF protegido]"
 """Texto que substitui um CPF encontrado em dado cru."""
+
+DOCUMENTO_PROTEGIDO: Final = "[documento-protegido]"
+"""Texto que substitui, no caminho de uma requisição, um CPF contíguo ou um CPF pontuado.
+
+Nome diferente de ``CPF_PROTEGIDO`` porque ``mascarar_caminho`` não confere o dígito verificador
+(ao contrário de ``mascarar_texto``): o objetivo é nunca ecoar um documento de 11 dígitos que
+chegou num caminho inválido, mesmo quando essa sequência não é um CPF de fato (por exemplo,
+dígitos repetidos).
+"""
 
 _CPF_FORMATADO: Final = re.compile(r"(?<!\d)\d{3}\.\d{3}\.\d{3}-\d{2}(?!\d)")
 _ONZE_DIGITOS: Final = re.compile(r"(?<!\d)\d{11}(?!\d)")
@@ -85,6 +96,21 @@ def mascarar_texto(texto: str) -> str:
     - Número maior (como CNPJ, de 14 dígitos) e CNPJ formatado não são tocados.
     """
     return _ONZE_DIGITOS.sub(_mascarar_onze_digitos, _CPF_FORMATADO.sub(CPF_PROTEGIDO, texto))
+
+
+def mascarar_caminho(caminho: str) -> str:
+    """Troca por ``DOCUMENTO_PROTEGIDO`` todo CPF pontuado e toda sequência de 11 dígitos.
+
+    Vale para um caminho HTTP (``request.url.path``). Aplica o padrão pontuado antes do contíguo,
+    na mesma ordem de ``mascarar_texto``, e não confere o dígito verificador. Sequências de 10,
+    12, 14 (CNPJ) ou 16 (processo SEI) dígitos ficam como estão.
+
+    Nenhuma rota do projeto tem um segmento de 11 dígitos nem no formato ``123.456.789-01``, então
+    a troca é segura para toda a API. Ela evita ecoar um documento que chegou num caminho
+    inválido, como ``GET /v1/dashboard/fornecedores/{11 dígitos}``.
+    """
+    sem_pontuado = _CPF_FORMATADO.sub(DOCUMENTO_PROTEGIDO, caminho)
+    return _ONZE_DIGITOS.sub(DOCUMENTO_PROTEGIDO, sem_pontuado)
 
 
 def _mascarar_um_nome(nome: str) -> str:

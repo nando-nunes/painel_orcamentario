@@ -53,10 +53,13 @@ export function Donut({
   data,
   centerTop,
   centerBottom,
+  centerTopClassName = 'text-2xl',
 }: {
   data: { label: string; value: number; color: string }[]
   centerTop: string
   centerBottom: string
+  /** Classes de tamanho e quebra do valor central. O padrão cabe valores curtos; valores longos (R$ completo) pedem menos. */
+  centerTopClassName?: string
 }) {
   const total = data.reduce((s, d) => s + d.value, 0)
   const r = 60
@@ -85,7 +88,7 @@ export function Donut({
         })}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="text-2xl font-bold text-ink tabular-nums">{centerTop}</span>
+        <span className={cn('font-bold text-ink tabular-nums', centerTopClassName)}>{centerTop}</span>
         <span className="text-[10px] text-slate-400">{centerBottom}</span>
       </div>
     </div>

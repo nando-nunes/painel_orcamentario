@@ -7,6 +7,9 @@ PAINEL, uma competência por ano), ``vw_despesa_sof`` (totais da API-SOF por ór
 ``RepositorioProcessos`` (tela Processo SEI) lê ``vw_empenho_atual``, ``vw_reserva_atual``,
 ``vw_contrato_atual``, ``vw_liquidacao`` e ``vw_compromisso_pagar_atual``, uma view por consulta.
 
+``RepositorioFornecedores`` (tela Fornecedores) lê só ``vw_contrato_atual``, filtrada por
+``cnpjs_credores``, sem junção com outra view.
+
 Não importa ``db.schema_dw`` (contrato "caminho de leitura sem schema_dw" do import-linter): as
 tabelas vêm de ``db.schema_api``. As somas ficam no banco (``SUM`` sobre ``NUMERIC``, exato), e os
 valores voltam como ``Decimal``. A regra de negócio (fonte do ano, classificação Atividades,
@@ -19,7 +22,7 @@ from collections.abc import Sequence
 from decimal import Decimal
 from typing import Any, Final, Protocol
 
-from sqlalchemy import and_, desc, func, select
+from sqlalchemy import and_, any_, desc, func, literal, select
 from sqlalchemy.sql import ColumnElement, Select
 
 from smdhc_etl.db.pools import PoolConexoes
@@ -44,11 +47,14 @@ __all__ = [
     "LIMITE_VALOR_CONTRATO_PLAUSIVEL",
     "RepositorioDashboard",
     "RepositorioDashboardPsycopg",
+    "RepositorioFornecedores",
+    "RepositorioFornecedoresPsycopg",
     "RepositorioProcessos",
     "RepositorioProcessosPsycopg",
     "consulta_arvore_dotacao",
     "consulta_competencias_dotacao",
     "consulta_compromissos_processo",
+    "consulta_contratos_por_cnpj",
     "consulta_contratos_processo",
     "consulta_empenhos_catalogo",
     "consulta_linhas_despesa_sof",
@@ -544,6 +550,46 @@ def consulta_compromissos_processo(
     )
 
 
+def consulta_contratos_por_cnpj(cnpj: str, *, limite: int) -> Select[Any]:
+    """Contratos cujo ``cnpjs_credores`` contém ``cnpj``, até ``limite`` linhas.
+
+    ``cnpjs_credores`` é o ``string_agg(..., '; ')`` da origem. ``cnpj = ANY(string_to_array(...))``
+    compara o CNPJ inteiro com cada elemento do texto separado, em vez de um ``LIKE`` por
+    substring: um CNPJ nunca casa por acidente com outro texto que o contenha. ``cnpj`` e
+    ``limite`` entram como parâmetros, nunca no texto do SQL.
+
+    ``cnpjs_credores`` só aparece no ``WHERE``; a coluna e ``credores_pessoa_juridica`` ficam fora
+    do ``SELECT``, então não chegam a nenhuma linha devolvida. Lê só ``vw_contrato_atual``, sem
+    junção. As colunas de janela cobrem todos os contratos do CNPJ, não só a página: ``total`` e
+    ``qtd_suspeitos`` (contratos com valor atual acima de ``LIMITE_VALOR_CONTRATO_PLAUSIVEL``).
+    """
+    ct = VW_CONTRATO_ATUAL
+    valor_atual = _valor_atual_contrato()
+    suspeito = valor_atual > LIMITE_VALOR_CONTRATO_PLAUSIVEL
+    return (
+        select(
+            ct.c.nk_contrato,
+            ct.c.numero_original_contrato,
+            ct.c.ano_contrato,
+            ct.c.cod_processo,
+            ct.c.desc_orgao,
+            ct.c.objeto,
+            ct.c.data_assinatura,
+            ct.c.data_inicio_vigencia,
+            ct.c.data_fim_vigencia,
+            ct.c.valor_principal,
+            ct.c.valor_aditamentos,
+            ct.c.valor_reajustes,
+            ct.c.valor_anulacao,
+            func.count().over().label("total"),
+            func.count().filter(suspeito).over().label("qtd_suspeitos"),
+        )
+        .where(literal(cnpj) == any_(func.string_to_array(ct.c.cnpjs_credores, "; ")))
+        .order_by(ct.c.data_fim_vigencia.desc().nulls_last(), ct.c.nk_contrato)
+        .limit(limite)
+    )
+
+
 def _ler_do_pool(pool: PoolConexoes, stmt: Select[Any]) -> list[dict[str, Any]]:
     """Executa um ``SELECT`` no pool de leitura e devolve uma lista de dicionários.
 
@@ -597,6 +643,20 @@ class RepositorioProcessos(Protocol):
         self, codigos: Sequence[str], *, ano_empenho: int, limite: int
     ) -> list[dict[str, Any]]:
         """Compromissos a pagar do processo no ano, com ``total`` e ``soma_val_em_aberto``."""
+        ...
+
+
+class RepositorioFornecedores(Protocol):
+    """Consulta somente leitura da tela Fornecedores (``/v1/dashboard/fornecedores/{cnpj}``).
+
+    Fica separado de ``RepositorioProcessos`` para não misturar processo e fornecedor no mesmo
+    Protocol, e para os fakes dos outros repositórios continuarem válidos. Lê uma única view
+    (``vw_contrato_atual``), sem junção com outra view ou tabela.
+    """
+
+    def contratos_do_cnpj(self, cnpj: str, *, limite: int) -> list[dict[str, Any]]:
+        """Contratos em que ``cnpj`` consta em ``cnpjs_credores``, com ``total`` e
+        ``qtd_suspeitos`` de janela."""
         ...
 
 
@@ -713,3 +773,25 @@ class RepositorioProcessosPsycopg:
         return self._ler(
             consulta_compromissos_processo(codigos, ano_empenho=ano_empenho, limite=limite)
         )
+
+
+class RepositorioFornecedoresPsycopg:
+    """Implementação psycopg de ``RepositorioFornecedores`` sobre o pool de **leitura**.
+
+    Mesmo funcionamento de ``RepositorioProcessosPsycopg``: uma conexão por chamada, um ``SELECT``
+    de SQLAlchemy Core compilado por ``db.sql.compilar``, ``rollback`` e devolução da conexão.
+    Nunca abre transação de escrita.
+    """
+
+    def __init__(self, pool: PoolConexoes) -> None:
+        """Guarda o pool de leitura, sem abrir o pool nem conectar."""
+        self._pool = pool
+
+    def __repr__(self) -> str:
+        return f"{type(self).__name__}(pool={self._pool.name!r})"
+
+    def _ler(self, stmt: Select[Any]) -> list[dict[str, Any]]:
+        return _ler_do_pool(self._pool, stmt)
+
+    def contratos_do_cnpj(self, cnpj: str, *, limite: int) -> list[dict[str, Any]]:
+        return self._ler(consulta_contratos_por_cnpj(cnpj, limite=limite))

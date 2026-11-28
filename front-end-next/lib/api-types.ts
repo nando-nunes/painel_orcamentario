@@ -408,6 +408,52 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/fornecedores": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fornecedores agregados por CNPJ, com tags de elemento de despesa e totais
+         * @description Agrupa os empenhos do catálogo em memória por CNPJ (o mesmo snapshot de ``/processos``).
+         *     Empenhos sem CNPJ de 14 dígitos formam um único grupo de pessoa física. ``tags`` e
+         *     ``anos_disponiveis`` não dependem de ``q``, ``cod_elemento`` nem ``apenas_pagos``; ``total`` e
+         *     ``totais`` cobrem a lista inteira, não só a página.
+         */
+        get: operations["listar_fornecedores_v1_dashboard_fornecedores_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/dashboard/fornecedores/{cnpj}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Distribuição por órgão, contratos e empenhos de um fornecedor
+         * @description O ``cnpj`` é validado antes do corpo da rota, então o catálogo não é carregado para um
+         *     documento inválido. Os contratos vêm de ``vw_contrato_atual`` e não dependem de
+         *     ``ano_empenho``; se a consulta falha, ``contratos`` sai com ``disponivel=false`` e o restante
+         *     segue 200.
+         */
+        get: operations["obter_fornecedor_v1_dashboard_fornecedores__cnpj__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dashboard/kpis": {
         parameters: {
             query?: never;
@@ -761,6 +807,23 @@ export interface components {
             projetos_atividades: components["schemas"]["ProjetoAtividadeDashboard"][] | null;
         };
         /**
+         * CabecalhoFornecedor
+         * @description Identificação do fornecedor no detalhe.
+         */
+        CabecalhoFornecedor: {
+            /**
+             * Ano Empenho
+             * @description Nulo quando o filtro não é informado.
+             */
+            ano_empenho: number | null;
+            /** Cnpj */
+            cnpj: string;
+            /** Folha Pagamento */
+            folha_pagamento: boolean;
+            /** Nome */
+            nome: string;
+        };
+        /**
          * CabecalhoProcesso
          * @description Identificação do processo. Listas limitadas, com a contagem total ao lado.
          */
@@ -918,6 +981,54 @@ export interface components {
             val_pago: string | null;
         };
         /**
+         * ContratoFornecedor
+         * @description Contrato em que o CNPJ aparece (``vw_contrato_atual``).
+         *
+         *     Sem ``cnpjs_credores`` nem ``credores_pessoa_juridica``: a coluna só filtra a consulta.
+         */
+        ContratoFornecedor: {
+            /** Ano Contrato */
+            ano_contrato: number | null;
+            /** Cod Processo */
+            cod_processo: string | null;
+            /** Data Assinatura */
+            data_assinatura: string | null;
+            /** Data Fim Vigencia */
+            data_fim_vigencia: string | null;
+            /** Data Inicio Vigencia */
+            data_inicio_vigencia: string | null;
+            /**
+             * Desc Orgao
+             * @description Mascarado por mascarar_texto.
+             */
+            desc_orgao: string | null;
+            /**
+             * Dias Restantes
+             * @description Dias até data_fim_vigencia; negativo se encerrado; nulo sem data.
+             */
+            dias_restantes: number | null;
+            /** Nk Contrato */
+            nk_contrato: string;
+            /** Numero Original Contrato */
+            numero_original_contrato: string | null;
+            /**
+             * Objeto
+             * @description Sem máscara, igual à etapa 6.
+             */
+            objeto: string | null;
+            situacao_vigencia: components["schemas"]["SituacaoVigencia"];
+            /**
+             * Valor Atual
+             * @description principal + aditamentos + reajustes - anulação.
+             */
+            valor_atual: string | null;
+            /**
+             * Valor Suspeito
+             * @description Verdadeiro quando valor_atual passa do teto de plausibilidade.
+             */
+            valor_suspeito: boolean;
+        };
+        /**
          * ContratoProcesso
          * @description Contrato do processo (``vw_contrato_atual``).
          */
@@ -1000,6 +1111,50 @@ export interface components {
             ordenacao_padrao: string[];
             /** Recurso */
             recurso: string;
+        };
+        /**
+         * EmpenhoFornecedor
+         * @description Uma nota de empenho do fornecedor.
+         */
+        EmpenhoFornecedor: {
+            /** Ano Empenho */
+            ano_empenho: number;
+            /** Cod Elemento */
+            cod_elemento: string | null;
+            /** Cod Empenho */
+            cod_empenho: number;
+            /** Cod Processo */
+            cod_processo: string;
+            /** Cod Projeto Atividade */
+            cod_projeto_atividade: string | null;
+            /** Data Emissao */
+            data_emissao: string | null;
+            /** Desc Elemento */
+            desc_elemento: string | null;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /** Objeto */
+            objeto: string | null;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
         };
         /**
          * EmpenhoProcesso
@@ -1119,6 +1274,56 @@ export interface components {
             objeto: string | null;
             /** Quantidade Credores */
             quantidade_credores: number;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+            /** Quantidade Orgaos */
+            quantidade_orgaos: number;
+        };
+        /**
+         * ItemFornecedor
+         * @description Um credor agregado (ou o grupo de pessoa física) na lista.
+         */
+        ItemFornecedor: {
+            /**
+             * Cnpj
+             * @description Nulo só no grupo de pessoa física.
+             */
+            cnpj: string | null;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /** Folha Pagamento */
+            folha_pagamento: boolean;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /** Nome */
+            nome: string;
+            /** Objeto Principal */
+            objeto_principal: string | null;
+            /**
+             * Orgao Principal
+             * @description Órgão da linha de maior empenhado líquido.
+             */
+            orgao_principal: string | null;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Pessoa Fisica */
+            pessoa_fisica: boolean;
+            /** Politica Principal */
+            politica_principal: string | null;
+            /** Projeto Atividade Principal */
+            projeto_atividade_principal: string | null;
             /** Quantidade Empenhos */
             quantidade_empenhos: number;
             /** Quantidade Orgaos */
@@ -2778,6 +2983,39 @@ export interface components {
             desc_orgao: string | null;
         };
         /**
+         * OrgaoFornecedor
+         * @description Parte do financeiro do fornecedor empenhada por um órgão.
+         */
+        OrgaoFornecedor: {
+            /** Cod Orgao */
+            cod_orgao: string | null;
+            /**
+             * Desc Orgao
+             * @description "Órgão não informado" quando cod_orgao é nulo.
+             */
+            desc_orgao: string;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+        };
+        /**
          * OrgaoProcesso
          * @description Órgão de um processo, com o empenhado líquido dele.
          */
@@ -3273,6 +3511,23 @@ export interface components {
             /** Total */
             total: number;
         };
+        /**
+         * PaginaEmpenhosFornecedor
+         * @description Página de empenhos do fornecedor, com paginação independente da lista.
+         */
+        PaginaEmpenhosFornecedor: {
+            /** Deslocamento */
+            deslocamento: number;
+            /** Itens */
+            itens: components["schemas"]["EmpenhoFornecedor"][];
+            /** Limite */
+            limite: number;
+            /**
+             * Total
+             * @description Igual a resumo.quantidade_empenhos.
+             */
+            total: number;
+        };
         /** PaginaExecucaoAnual */
         PaginaExecucaoAnual: {
             /**
@@ -3591,6 +3846,19 @@ export interface components {
             total: number;
         };
         /**
+         * RespostaDetalheFornecedor
+         * @description Resposta de ``GET /v1/dashboard/fornecedores/{cnpj}``.
+         */
+        RespostaDetalheFornecedor: {
+            cabecalho: components["schemas"]["CabecalhoFornecedor"];
+            catalogo: components["schemas"]["CatalogoInfo"];
+            contratos: components["schemas"]["SecaoContratosFornecedor"];
+            empenhos: components["schemas"]["PaginaEmpenhosFornecedor"];
+            /** Por Orgao */
+            por_orgao: components["schemas"]["OrgaoFornecedor"][];
+            resumo: components["schemas"]["ResumoFornecedor"];
+        };
+        /**
          * RespostaFiltrosDashboard
          * @description Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.
          */
@@ -3624,6 +3892,36 @@ export interface components {
              * @description Regra da quebra Atividades, Folha e Emendas; null na fonte despesa_sof.
              */
             regra_classificacao: string | null;
+        };
+        /**
+         * RespostaListaFornecedores
+         * @description Resposta de ``GET /v1/dashboard/fornecedores``.
+         */
+        RespostaListaFornecedores: {
+            /**
+             * Anos Disponiveis
+             * @description Decrescente; independe dos filtros.
+             */
+            anos_disponiveis: number[];
+            /** @description Idêntico ao de /v1/dashboard/processos. */
+            catalogo: components["schemas"]["CatalogoInfo"];
+            /** Deslocamento */
+            deslocamento: number;
+            /** Itens */
+            itens: components["schemas"]["ItemFornecedor"][];
+            /** Limite */
+            limite: number;
+            /**
+             * Tags
+             * @description Só do Recorte_Ano; ignora q, elemento e pagos.
+             */
+            tags: components["schemas"]["TagElemento"][];
+            totais: components["schemas"]["TotaisLista"];
+            /**
+             * Total
+             * @description Itens da Lista_Filtrada inteira, não só da página.
+             */
+            total: number;
         };
         /**
          * RespostaProcessoSei
@@ -3751,6 +4049,32 @@ export interface components {
             valor_contrato: string | null;
         };
         /**
+         * ResumoFornecedor
+         * @description Financeiro do fornecedor no Recorte_Ano.
+         */
+        ResumoFornecedor: {
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+        };
+        /**
          * RotuloCodigo
          * @description Código e descrição (projeto/atividade, elemento de despesa).
          */
@@ -3784,6 +4108,33 @@ export interface components {
             disponivel: boolean;
             /** Itens */
             itens: components["schemas"]["ContratoProcesso"][];
+            /** Motivo Indisponivel */
+            motivo_indisponivel: string | null;
+            /** Quantidade Suspeitos */
+            quantidade_suspeitos: number;
+            /** Total */
+            total: number;
+            /**
+             * Truncado
+             * @description Verdadeiro quando total > len(itens).
+             */
+            truncado: boolean;
+        };
+        /**
+         * SecaoContratosFornecedor
+         * @description Contratos do fornecedor, lidos sob demanda e independentes de ``ano_empenho``.
+         */
+        SecaoContratosFornecedor: {
+            /**
+             * Data Referencia
+             * Format: date
+             * @description Data corrente em America/Sao_Paulo.
+             */
+            data_referencia: string;
+            /** Disponivel */
+            disponivel: boolean;
+            /** Itens */
+            itens: components["schemas"]["ContratoFornecedor"][];
             /** Motivo Indisponivel */
             motivo_indisponivel: string | null;
             /** Quantidade Suspeitos */
@@ -3830,6 +4181,8 @@ export interface components {
         };
         /** @enum {string} */
         SituacaoEmpenho: "anulado" | "pago" | "pago_parcial" | "liquidado" | "empenhado";
+        /** @enum {string} */
+        SituacaoVigencia: "vigente" | "encerrado" | "sem_data";
         /**
          * StatusSaude
          * @description Resposta de ``GET /saude`` indicando que o processo HTTP está ativo.
@@ -3864,8 +4217,57 @@ export interface components {
              */
             status: string;
         };
+        /**
+         * TagElemento
+         * @description Um elemento de despesa do Recorte_Ano, com a contagem de empenhos.
+         */
+        TagElemento: {
+            /**
+             * Cod Elemento
+             * @description "-1" quando a linha não tem cod_elemento.
+             */
+            cod_elemento: string;
+            /** Desc Elemento */
+            desc_elemento: string;
+            /**
+             * Quantidade Empenhos
+             * @description Número de linhas do Recorte_Ano.
+             */
+            quantidade_empenhos: number;
+        };
         /** @enum {string} */
         TipoExportacao: "cargas" | "requisicoes" | "erros";
+        /**
+         * TotaisLista
+         * @description Totais da Lista_Filtrada inteira, sem efeito de ``limite`` e ``deslocamento``.
+         */
+        TotaisLista: {
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /**
+             * Quantidade Credores
+             * @description Igual ao total da resposta.
+             */
+            quantidade_credores: number;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -4695,6 +5097,119 @@ export interface operations {
                 };
             };
             /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    listar_fornecedores_v1_dashboard_fornecedores_get: {
+        parameters: {
+            query?: {
+                /** @description Nome do credor (3 ou mais caracteres) ou CNPJ, com ou sem pontuação (3 ou mais dígitos). Um documento de 11 dígitos ou de mais de 14 dígitos devolve a lista vazia. */
+                q?: string | null;
+                /** @description Elemento de despesa (cod_elemento); ``-1`` para empenhos sem elemento. Repita o parâmetro para vários. */
+                cod_elemento?: string[] | null;
+                /** @description Mantém só os fornecedores com valor pago no recorte. */
+                apenas_pagos?: boolean;
+                /** @description Ano dos empenhos. Sem o parâmetro, vale todo o cache. */
+                ano_empenho?: number | null;
+                /** @description Fornecedores por página. */
+                limite?: number;
+                /** @description Fornecedores a pular (paginação). */
+                deslocamento?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaListaFornecedores"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido (só ``cod_elemento`` repete), valor fora do intervalo, ``apenas_pagos`` não booleano, ou ``q`` com mais de 100 caracteres, com menos de 3 dígitos (busca por CNPJ) ou menos de 3 caracteres (busca por nome). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_fornecedor_v1_dashboard_fornecedores__cnpj__get: {
+        parameters: {
+            query?: {
+                /** @description Ano dos empenhos do resumo, da distribuição por órgão e da tabela de empenhos. Sem o parâmetro, vale todo o cache. Um ano sem empenho do fornecedor devolve o resumo zerado. */
+                ano_empenho?: number | null;
+                /** @description Empenhos por página. */
+                limite_empenhos?: number;
+                /** @description Empenhos a pular (paginação). */
+                deslocamento_empenhos?: number;
+            };
+            header?: never;
+            path: {
+                /** @description CNPJ com 14 dígitos, sem pontuação. */
+                cnpj: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaDetalheFornecedor"];
+                };
+            };
+            /** @description CNPJ de 14 dígitos ausente dos empenhos. Também responde 404 um CNPJ pontuado com barra, que vira dois segmentos de caminho e não casa com esta rota. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description ``cnpj`` fora de 14 dígitos num único segmento (inclusive CPF, com ou sem pontuação, pontuação sem barra ou letras), parâmetro desconhecido ou repetido, ou valor fora do intervalo. O documento recebido não é ecoado na resposta. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado. */
             503: {
                 headers: {
                     [name: string]: unknown;
