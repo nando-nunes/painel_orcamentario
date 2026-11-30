@@ -112,7 +112,11 @@ jobs:
         run: |
           set -o pipefail
           # Obrigatória: qualquer teste pulado reprova o job.
-          pytest -m integracao -v -rs | tee integracao.log
+          # test_dashboard_processos_banco.py confere o banco real (contagens e processos da
+          # medição de 24/11/2026). O smdhc_teste do CI só tem DDL, sem dados, então ele roda
+          # apenas localmente com `pytest -m integracao`.
+          pytest -m integracao -v -rs \
+            --ignore=tests/integracao/test_dashboard_processos_banco.py | tee integracao.log
           if grep -q "SKIPPED" integracao.log; then
             echo "::error::A suíte de integração não pode ter testes pulados."
             exit 1
