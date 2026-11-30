@@ -303,7 +303,7 @@ function SearchInputSection() {
           />
           {liveVal && (
             <p className="mt-2 text-[11px] text-muted">
-              Buscando: <span className="font-semibold text-ink">"{liveVal}"</span>
+              Buscando: <span className="font-semibold text-ink">&quot;{liveVal}&quot;</span>
             </p>
           )}
         </div>

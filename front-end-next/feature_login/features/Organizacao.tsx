@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { NeonInvitation, NeonOrganization } from '@/data/schema'
 import { request } from '@/lib/api'
 import { getOrganization, getOrganizationInvitations, getOrganizationMembers, type OrganizationMember } from '@/feature_login/lib/api.auth'
@@ -90,7 +90,15 @@ function ConfigurationForm({ organization, onSaved }: { organization: NeonOrgani
   const [metadata, setMetadata] = useState(JSON.stringify(organization.metadata ?? {}, null, 2))
   const [notice, setNotice] = useState<string | undefined>()
 
-  useEffect(() => { setName(organization.name); setSlug(organization.slug); setLogo(organization.logo ?? ''); setMetadata(JSON.stringify(organization.metadata ?? {}, null, 2)) }, [organization])
+  // Quando a organização recarrega, os campos voltam aos valores do servidor. O ajuste é feito durante o render, sem useEffect.
+  const [organizacaoAnterior, setOrganizacaoAnterior] = useState(organization)
+  if (organizacaoAnterior !== organization) {
+    setOrganizacaoAnterior(organization)
+    setName(organization.name)
+    setSlug(organization.slug)
+    setLogo(organization.logo ?? '')
+    setMetadata(JSON.stringify(organization.metadata ?? {}, null, 2))
+  }
 
   const save = async (event: React.FormEvent) => {
     event.preventDefault()

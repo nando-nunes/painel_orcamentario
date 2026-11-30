@@ -3,7 +3,6 @@ import type {
   FatoDotacaoSnapshot,
   ResumoPainel,
 } from '@/data/schema'
-import type { ContratoCadastrado } from '@/data/mock'
 
 import type { components } from '@/lib/api-types'
 
@@ -35,7 +34,8 @@ export class ApiError extends Error {
 
 export type FiltrosOrcamentarios = Record<string, string | number | boolean | null | undefined>
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? '/api/smdhc'
+/** Caminho do proxy do Next para a API (rewrites em next.config.ts). O navegador não chama a API direto. */
+const API_BASE_URL = '/api/smdhc'
 
 function lerProblema(
   payload: unknown,
@@ -372,24 +372,4 @@ export async function listarView<R extends RecursoView>(
 export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
   console.warn('getSnapshots aguardando integração com a API Python (/v1/dotacao_atual).')
   return []
-}
-
-export const getContratos = async (): Promise<ContratoCadastrado[]> => {
-  console.warn('getContratos aguardando integração com a API Python (/v1/contrato_atual).')
-  return []
-}
-
-export const createContrato = async (_contrato: ContratoCadastrado): Promise<ContratoCadastrado | null> => {
-  console.warn('createContrato aguardando integração com a API Python (/admin/api/contratos).')
-  return null
-}
-
-export const updateContrato = async (_id: string, _contrato: ContratoCadastrado): Promise<ContratoCadastrado | null> => {
-  console.warn('updateContrato aguardando integração com a API Python (/admin/api/contratos).')
-  return null
-}
-
-export const deleteContrato = async (_id: string): Promise<null> => {
-  console.warn('deleteContrato aguardando integração com a API Python (/admin/api/contratos).')
-  return null
 }

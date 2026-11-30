@@ -48,6 +48,16 @@ export function HBarChart({
   )
 }
 
+/** Comprimento e deslocamento de cada arco, na ordem dos dados. Cada arco começa onde termina o anterior. */
+function arcosDoDonut<T extends { value: number }>(dados: T[], total: number, circunferencia: number) {
+  const comprimentos = dados.map((dado) => (dado.value / total) * circunferencia)
+  return dados.map((dado, i) => ({
+    dado,
+    len: comprimentos[i],
+    offset: comprimentos.slice(0, i).reduce((soma, len) => soma + len, 0),
+  }))
+}
+
 /* Donut chart (modalidade de licitação) ---------------------------------- */
 export function Donut({
   data,
@@ -64,28 +74,22 @@ export function Donut({
   const total = data.reduce((s, d) => s + d.value, 0)
   const r = 60
   const c = 2 * Math.PI * r
-  let offset = 0
   return (
     <div className="relative h-[150px] w-[150px] shrink-0">
       <svg viewBox="0 0 150 150" className="-rotate-90">
-        {data.map((d) => {
-          const len = (d.value / total) * c
-          const seg = (
-            <circle
-              key={d.label}
-              cx="75"
-              cy="75"
-              r={r}
-              fill="none"
-              stroke={d.color}
-              strokeWidth="20"
-              strokeDasharray={`${len} ${c - len}`}
-              strokeDashoffset={-offset}
-            />
-          )
-          offset += len
-          return seg
-        })}
+        {arcosDoDonut(data, total, c).map(({ dado, len, offset }) => (
+          <circle
+            key={dado.label}
+            cx="75"
+            cy="75"
+            r={r}
+            fill="none"
+            stroke={dado.color}
+            strokeWidth="20"
+            strokeDasharray={`${len} ${c - len}`}
+            strokeDashoffset={-offset}
+          />
+        ))}
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className={cn('font-bold text-ink tabular-nums', centerTopClassName)}>{centerTop}</span>

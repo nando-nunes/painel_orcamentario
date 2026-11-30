@@ -306,7 +306,7 @@ Linguagem de implementação: Python 3.12 (back-end, Hypothesis para propriedade
   - Ensure all tests pass, ask the user if questions arise.
   - _Requirements: 6.14, 18.2, 18.3_
 
-- [-] 10. Checkpoint final - Verificações e teste manual com API e Next no ar
+- [x] 10. Checkpoint final - Verificações e teste manual com API e Next no ar
   - Repetir a Verificação Python (`.venv/bin/pytest -m "not integracao"`, `.venv/bin/ruff check`, `.venv/bin/ruff format --check src tests`, `.venv/bin/mypy src tests`, `.venv/bin/lint-imports` com os 6 contratos) e a do front (`npx tsc --noEmit`, `npm run build`, `npm run lint`). Os testes `-m integracao` só rodam se o usuário autorizar.
   - Subir a API com `.venv/bin/smdhc-etl api servir` (`127.0.0.1:8000`) e o Next, em `front-end-next/`, com `npm run build && npm run start -- -p 3000`, em processos de fundo. O script `start` já fixa `-H 127.0.0.1`. Não usar `npm run dev`: nesta instância o modo de desenvolvimento do Next trava e corrompe o diretório `.next`. Se a ferramenta de processos de fundo não aceitar `&&`, rodar `npm run build` antes e subir só `npm run start -- -p 3000` em fundo. Anotar o PID de cada processo iniciado.
   - O acesso ao banco real (pelo `.env`) é somente leitura e está autorizado pelo usuário só por três canais: `curl` às rotas da API, o Script_Varredura em `/tmp` (fora do repositório, imprime só contagens) e as medições de tempo. Nenhum outro acesso ao banco.
