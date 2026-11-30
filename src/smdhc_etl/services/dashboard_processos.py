@@ -543,8 +543,9 @@ class LinhaEmpenho(NamedTuple):
     passaram pela máscara de CPF e as strings repetidas são internadas. ``NamedTuple`` pesa menos
     que um objeto com ``__dict__``: são 44 mil linhas por snapshot.
 
-    ``is_emenda_parlamentar`` só é carregada, para a tela de Emendas reaproveitar o snapshot; nenhum
-    DTO desta feature a expõe. Nas linhas de ``linhas_sem_processo``, ``cod_processo`` mantém o
+    ``is_emenda_parlamentar`` filtra o Recorte_Emendas da Rota_Empenhos_Emendas
+    (``services/dashboard_emendas.recorte_emendas``); nenhum DTO de Processo SEI ou de Fornecedores
+    a expõe. Nas linhas de ``linhas_sem_processo``, ``cod_processo`` mantém o
     valor bruto (``"000000000000"``).
     """
 

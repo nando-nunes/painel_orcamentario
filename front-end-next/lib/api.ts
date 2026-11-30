@@ -1,11 +1,9 @@
 import type {
   DetalheCarga,
-  EmendaComDimensoes,
   FatoDotacaoSnapshot,
   ResumoPainel,
 } from '@/data/schema'
 import type { ContratoCadastrado } from '@/data/mock'
-import { buildEmendas } from '@/lib/mappers'
 
 import type { components } from '@/lib/api-types'
 
@@ -268,6 +266,36 @@ export async function getFornecedor(
   return request<RespostaDetalheFornecedor>(`/v1/dashboard/fornecedores/${digitos}${qs ? `?${qs}` : ''}`)
 }
 
+/* Emendas (/v1/dashboard/emendas), somente leitura -------------------------- */
+
+export type RespostaEmpenhosEmendas = Schemas['RespostaEmpenhosEmendas']
+export type ItemEmpenhoEmenda = Schemas['ItemEmpenhoEmenda']
+/** Linha de `dotacao_atual`, a fonte da Lista_Emendas (`listarView('dotacao_atual', …)`). */
+export type LinhaDotacaoAtual = Schemas['LinhaDotacaoAtual']
+
+export type FiltrosEmpenhosEmendas = {
+  /** Ano dos empenhos. `null` ou ausente consulta todos os anos do cache: o parâmetro não é enviado. */
+  ano_empenho?: number | null
+  /** PA único. `null` ou ausente devolve as notas de todos os PAs com emenda: o parâmetro não é enviado. */
+  cod_projeto_atividade?: string | null
+  limite?: number
+  deslocamento?: number
+}
+
+/**
+ * Notas de empenho de emenda parlamentar, mais recentes primeiro, com os totais do recorte inteiro.
+ * Só os parâmetros recebidos vão à API; os padrões de `limite` (200) e `deslocamento` (0) são do servidor.
+ */
+export async function getEmpenhosEmendas(filtros: FiltrosEmpenhosEmendas = {}): Promise<RespostaEmpenhosEmendas> {
+  const query = new URLSearchParams()
+  if (filtros.ano_empenho != null) query.set('ano_empenho', String(filtros.ano_empenho))
+  if (filtros.cod_projeto_atividade != null) query.set('cod_projeto_atividade', filtros.cod_projeto_atividade)
+  if (filtros.limite !== undefined) query.set('limite', String(filtros.limite))
+  if (filtros.deslocamento !== undefined) query.set('deslocamento', String(filtros.deslocamento))
+  const qs = query.toString()
+  return request<RespostaEmpenhosEmendas>(`/v1/dashboard/emendas/empenhos${qs ? `?${qs}` : ''}`)
+}
+
 /* Views /v1 ---------------------------------------------------------------- */
 
 /** Recurso de cada view em /v1/<recurso>, com a linha que ele devolve. */
@@ -344,11 +372,6 @@ export async function listarView<R extends RecursoView>(
 export const getSnapshots = async (): Promise<FatoDotacaoSnapshot[]> => {
   console.warn('getSnapshots aguardando integração com a API Python (/v1/dotacao_atual).')
   return []
-}
-
-export const getEmendas = async (): Promise<EmendaComDimensoes[]> => {
-  console.warn('getEmendas aguardando integração com a API Python (/v1/dashboard/emendas).')
-  return buildEmendas([]) as EmendaComDimensoes[]
 }
 
 export const getContratos = async (): Promise<ContratoCadastrado[]> => {

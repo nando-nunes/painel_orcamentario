@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     # módulo. Por isso este módulo só importa ``dashboard_processos`` para tipos (aqui, com
     # ``from __future__ import annotations``) e, em execução, dentro dos métodos que o usam.
     # Assim os dois módulos podem ser importados em qualquer ordem.
+    from smdhc_etl.services.dashboard_emendas import RespostaEmpenhosEmendas
     from smdhc_etl.services.dashboard_fornecedores import (
         RespostaDetalheFornecedor,
         RespostaListaFornecedores,
@@ -86,6 +87,7 @@ __all__ = [
     "CompetenciaDashboard",
     "ConsultaDetalheFornecedor",
     "ConsultaDetalheProcesso",
+    "ConsultaEmpenhosEmendas",
     "ConsultaFornecedores",
     "ConsultaProcessos",
     "ErroCatalogoProcessosIndisponivel",
@@ -315,6 +317,21 @@ class ConsultaDetalheFornecedor(BaseModel):
     ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
     limite_empenhos: int = Field(default=50, ge=1, le=500)
     deslocamento_empenhos: int = Field(default=0, ge=0)
+
+
+class ConsultaEmpenhosEmendas(BaseModel):
+    """Parâmetros já validados de ``GET /v1/dashboard/emendas/empenhos``.
+
+    Sem busca textual: toda validação é por ``Field`` (intervalo ou padrão), sem exceção de
+    negócio.
+    """
+
+    model_config = _DTO
+
+    ano_empenho: int | None = Field(default=None, ge=2000, le=2100)
+    cod_projeto_atividade: str | None = Field(default=None, pattern=r"^[0-9A-Za-z]{1,20}$")
+    limite: int = Field(default=200, ge=1, le=500)
+    deslocamento: int = Field(default=0, ge=0)
 
 
 class CompetenciaDashboard(BaseModel):
@@ -667,6 +684,10 @@ class ServicoDashboard(Protocol):
 
     def obter_fornecedor(self, consulta: ConsultaDetalheFornecedor) -> RespostaDetalheFornecedor:
         """Resumo, distribuição por órgão, contratos e empenhos de um CNPJ."""
+        ...
+
+    def obter_empenhos_emendas(self, consulta: ConsultaEmpenhosEmendas) -> RespostaEmpenhosEmendas:
+        """Notas de empenho de emenda parlamentar, filtradas do catálogo em memória."""
         ...
 
 
@@ -1455,6 +1476,33 @@ class ServicoDashboardPadrao:
                 carregado_em=catalogo.carregado_em,
                 ttl_s=self._ttl_cache_s,
             ),
+        )
+
+    # --- /emendas/empenhos -----------------------------------------------------------------
+
+    def obter_empenhos_emendas(self, consulta: ConsultaEmpenhosEmendas) -> RespostaEmpenhosEmendas:
+        """Filtra o catálogo em memória por ``is_emenda_parlamentar``, sem SQL próprio.
+
+        Usa o mesmo ``CacheTtl`` de ``buscar_processos`` e ``listar_fornecedores``
+        (``_obter_catalogo``), então a carga de ``vw_empenho_atual`` acontece uma vez só,
+        qualquer que seja a primeira das três rotas a chegar.
+
+        Raises:
+            ErroConfiguracao: serviço sem repositório de processos (503).
+            ErroCatalogoProcessosIndisponivel: carga inicial falhou (503).
+        """
+        # Import local: ``dashboard_emendas`` importa este módulo no nível do módulo.
+        from smdhc_etl.services.dashboard_emendas import montar_resposta_empenhos_emendas
+
+        self._exigir_repositorio_processos()
+        catalogo = self._obter_catalogo()
+        return montar_resposta_empenhos_emendas(
+            catalogo,
+            ano_empenho=consulta.ano_empenho,
+            cod_projeto_atividade=consulta.cod_projeto_atividade,
+            limite=consulta.limite,
+            deslocamento=consulta.deslocamento,
+            ttl_s=self._ttl_cache_s,
         )
 
 

@@ -1,13 +1,249 @@
 'use client'
 
-import { useState } from 'react'
-import { Button, Card, ChevronDown, Handshake, ProgressBar, Search, StatusPill, Tag, brl, cn } from '../lib/ui'
-import { SegmentedBar } from '../components/charts'
-import { getEmendas } from '../lib/api'
+import { useMemo, useState, type ReactNode } from 'react'
+import { ErroApi } from '../components/ErroApi'
 import { useApi } from '../hooks/useApi'
-import type { EmendaComDimensoes } from '../data/schema'
+import { LIMITE_LISTA_EMENDAS, useEmpenhosEmendas, useKpisEmendas, useListaEmendas } from '../hooks/useEmendas'
+import { getFiltrosDashboard } from '../lib/api'
+import type {
+  AnoDashboard,
+  CartaoKpi,
+  ItemEmpenhoEmenda,
+  LinhaDotacaoAtual,
+  RespostaEmpenhosEmendas,
+  RespostaKpisDashboard,
+} from '../lib/api'
+import { filtrarPorBusca } from '../lib/buscaLocal'
+import { formatBRL, formatPercent, paraNumero } from '../lib/decimal'
+import { percentual, temaDaLinhaDotacao } from '../lib/mappers'
+import { AlertTriangle, Calendar, Card, ProgressBar, Search, StatusPill, cn, formatDateBR } from '../lib/ui'
 
 type View = 'consolidado' | 'detalhe' | 'recebidas'
+
+/** Texto exibido no lugar de campo de texto nulo (valores e percentuais usam o Traço de `lib/decimal`). */
+const TRACO = '—'
+
+/** Maior `ano_execucao` com dotação detalhada (`fonte` `dotacao`); `null` quando nenhum ano tem. */
+function anoDaTela(anos: readonly AnoDashboard[] | undefined): number | null {
+  let maior: number | null = null
+  for (const item of anos ?? []) {
+    if (item.fonte === 'dotacao' && (maior === null || item.ano_execucao > maior)) maior = item.ano_execucao
+  }
+  return maior
+}
+
+/**
+ * Rótulo fixo da competência que a tela cobre, no formato "Competência 11/2026 · extraída em 17/11/2026".
+ * Sem data de extração (ou com data ilegível), o rótulo traz só o mês e o ano.
+ */
+function competenciaTexto(competencia: RespostaKpisDashboard['competencia']): string {
+  const mesAno = `${String(competencia.mes_referencia).padStart(2, '0')}/${competencia.ano_execucao}`
+  const extracao = competencia.data_extracao_fonte ? formatDateBR(competencia.data_extracao_fonte) : ''
+  return extracao ? `Competência ${mesAno} · extraída em ${extracao}` : `Competência ${mesAno}`
+}
+
+/**
+ * Valor do grupo Emendas (`quebra.emendas`) de um cartão da API, já somado no back-end; `null` quando o cartão
+ * não existe ou não tem quebra. Só leitura: nada é somado nem subtraído aqui.
+ */
+function valorEmendasDoCartao(kpis: RespostaKpisDashboard, chave: CartaoKpi['chave']): string | null {
+  return kpis.cartoes.find((cartao) => cartao.chave === chave)?.quebra?.emendas ?? null
+}
+
+/**
+ * Texto do Aviso_Reducao do total das emendas. Em constante (e não em JSX) para as aspas de "Reduzido" ficarem
+ * como no critério 11.2 sem `react/no-unescaped-entities`. Qualitativo: a diferença em reais não é exibida.
+ */
+const TEXTO_AVISO_REDUCAO_TOTAL =
+  'O orçado atualizado das emendas é menor que o inicial. A coluna "Reduzido" da listagem mostra a redução de cada emenda.'
+
+/** Contêiner comum dos avisos âmbar da tela; o texto vem em `children`. */
+function Aviso({ children }: { children: ReactNode }) {
+  return (
+    <div role="status" className="flex items-start gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  )
+}
+
+/**
+ * Aviso_Reducao. Só o contêiner é fixo; o texto vem em `children`, para o Detalhe reutilizar o mesmo aviso
+ * com o `vl_reduzido` da emenda aberta.
+ */
+function AvisoReducao({ children }: { children: ReactNode }) {
+  return <Aviso>{children}</Aviso>
+}
+
+/**
+ * Aviso_Regra_Pendente, componente único exibido na visão consolidada (acima da lista) e no Detalhe. Texto fixo e
+ * sem valores: a regra de identificação de emendas está pendente, então parlamentar e partido não são lidos
+ * dos dados nem inferidos da descrição do PA.
+ */
+function AvisoRegraPendente() {
+  return (
+    <Aviso>
+      <p className="font-semibold">Regra de identificação de emendas pendente</p>
+      <p className="mt-0.5">
+        A regra de identificação de emendas está pendente, e por isso parlamentar e partido ainda não são identificados.
+      </p>
+    </Aviso>
+  )
+}
+
+/**
+ * Orçamento inicial e atualizado do grupo Emendas lado a lado, cada um por `formatBRL`. A comparação por
+ * `paraNumero` só decide se o Aviso_Reducao aparece; nenhuma diferença é calculada nem exibida. Se um dos
+ * dois valores não é numérico, o aviso é omitido.
+ */
+function OrcadoInicialEAtualizado({ inicial, atualizado }: { inicial: string | null; atualizado: string | null }) {
+  const numeroInicial = paraNumero(inicial)
+  const numeroAtualizado = paraNumero(atualizado)
+  const reduzido = numeroInicial !== null && numeroAtualizado !== null && numeroAtualizado < numeroInicial
+  return (
+    <div className="border-t border-line pt-5">
+      <div className="grid grid-cols-2 gap-6">
+        <Metric label="Orçamento Inicial" top={formatBRL(inicial)} />
+        <Metric label="Orçamento Atualizado" top={formatBRL(atualizado)} />
+      </div>
+      {reduzido && (
+        <div className="mt-4">
+          <AvisoReducao>{TEXTO_AVISO_REDUCAO_TOTAL}</AvisoReducao>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
+ * Percentual de execução da emenda: empenhado sobre orçado atualizado, ou `null` quando a base é
+ * nula ou zero. É o único ponto que escolhe a base do percentual: a lista e o Detalhe usam esta função.
+ */
+function percentualDeExecucao(linha: LinhaDotacaoAtual): number | null {
+  return percentual(linha.vl_empenhado_liquido, linha.vl_orcado_atualizado)
+}
+
+/**
+ * Largura da barra de execução, em pontos percentuais de 0 a 100. Percentual nulo (base nula ou zero) dá 0, nunca
+ * `NaN`; percentual acima de 100 ou negativo fica preso à faixa, e o texto mostra o valor real por `formatPercent`.
+ */
+function larguraDaBarra(pct: number | null): number {
+  return pct === null ? 0 : Math.min(Math.max(pct, 0), 100)
+}
+
+/** `true` quando o valor textual é numérico e maior que zero. É só uma comparação com zero, sem somar dinheiro. */
+function maiorQueZero(valor: string | null | undefined): boolean {
+  return (paraNumero(valor) ?? 0) > 0
+}
+
+/** `done`: já ocorreu; `active`: em aberto; `todo`: ainda sem valor. */
+type EstadoMarco = 'done' | 'active' | 'todo'
+
+type MarcoDaExecucao = {
+  titulo: string
+  descricao: string
+  /** Valor da dotação, como veio da API; a tela só o formata. */
+  valor: string | null | undefined
+  estado: EstadoMarco
+}
+
+/**
+ * Marcos da Linha do Tempo da Execução, com os valores da própria dotação (orçado atualizado, empenhado, pago
+ * e saldo). O estado de cada marco vem só da comparação do seu valor com zero; nada é somado nem subtraído, e não há data.
+ */
+function marcosDaExecucao(emenda: LinhaDotacaoAtual): MarcoDaExecucao[] {
+  return [
+    {
+      titulo: 'Orçado atualizado',
+      descricao: 'Dotação após reduções',
+      valor: emenda.vl_orcado_atualizado,
+      estado: maiorQueZero(emenda.vl_orcado_atualizado) ? 'done' : 'todo',
+    },
+    {
+      titulo: 'Empenhado',
+      descricao: 'Empenho líquido acumulado',
+      valor: emenda.vl_empenhado_liquido,
+      estado: maiorQueZero(emenda.vl_empenhado_liquido) ? 'done' : 'todo',
+    },
+    {
+      titulo: 'Pago',
+      descricao: 'Pagamento no exercício',
+      valor: emenda.vl_pago_exercicio,
+      estado: maiorQueZero(emenda.vl_pago_exercicio) ? 'done' : 'todo',
+    },
+    {
+      titulo: 'Saldo da dotação',
+      descricao: 'Saldo registrado na dotação',
+      valor: emenda.vl_saldo_dotacao,
+      estado: maiorQueZero(emenda.vl_saldo_dotacao) ? 'active' : 'todo',
+    },
+  ]
+}
+
+/** Parlamentar e partido do Detalhe: sempre este texto, enquanto a regra de identificação estiver pendente. */
+const NAO_IDENTIFICADO = 'Não identificado'
+
+/** Coordenação sem descrição ou com o código `-1` (sem coordenação). */
+const COORDENACAO_NAO_INFORMADA = 'Não informada'
+
+/** Campo de texto do Detalhe: nulo, ausente ou em branco vira o Traço. */
+function textoOuTraco(valor: string | null | undefined): string {
+  const texto = valor?.trim()
+  return texto ? texto : TRACO
+}
+
+/** Coordenação da emenda: "Não informada" quando `desc_coordenacao` é nula (ou em branco) ou o código é `-1`. */
+function coordenacaoDaEmenda(linha: LinhaDotacaoAtual): string {
+  const descricao = linha.desc_coordenacao?.trim()
+  if (!descricao || linha.cod_coordenacao?.trim() === '-1') return COORDENACAO_NAO_INFORMADA
+  return descricao
+}
+
+/** Rótulo legível e tom do `StatusPill` de cada situação de nota de empenho (`situacao` da API). */
+const SITUACAO_EMPENHO: Record<ItemEmpenhoEmenda['situacao'], { rotulo: string; tom: string }> = {
+  anulado: { rotulo: 'Anulado', tom: 'red' },
+  pago: { rotulo: 'Pago', tom: 'green' },
+  pago_parcial: { rotulo: 'Pago parcial', tom: 'amber' },
+  liquidado: { rotulo: 'Liquidado', tom: 'blue' },
+  empenhado: { rotulo: 'Empenhado', tom: 'slate' },
+}
+
+/** Situação que a tela não conhece (a API ganhou um valor novo): o Traço, e nunca `undefined` na célula. */
+const SITUACAO_DESCONHECIDA = { rotulo: TRACO, tom: 'slate' }
+
+/** Data de emissão por `formatDateBR`; data nula ou ilegível vira o Traço. */
+function dataOuTraco(iso: string | null | undefined): string {
+  return (iso ? formatDateBR(iso) : '') || TRACO
+}
+
+/** Inteiro em pt-BR para os contadores de notas. */
+function formatarInteiro(valor: number): string {
+  return valor.toLocaleString('pt-BR')
+}
+
+/**
+ * Resposta das notas de empenho só quando ela pertence à emenda aberta. `useApi` mantém a resposta anterior
+ * até a nova chegar, e a rota ecoa `cod_projeto_atividade` e `ano_empenho`: uma resposta de outro PA ou de
+ * outro ano nunca é exibida como se fosse desta emenda.
+ */
+function notasDaEmenda(
+  resposta: RespostaEmpenhosEmendas | null,
+  ano: number,
+  codProjetoAtividade: string | null,
+): RespostaEmpenhosEmendas | null {
+  if (resposta === null || codProjetoAtividade === null) return null
+  return resposta.cod_projeto_atividade === codProjetoAtividade && resposta.ano_empenho === ano ? resposta : null
+}
+
+/**
+ * Texto em que a busca procura: só o código PA e a descrição. O separador é uma quebra de linha, que
+ * não se digita na caixa, para o termo nunca casar atravessando os dois campos.
+ */
+function textoBuscavelEmenda(linha: LinhaDotacaoAtual): string {
+  return [linha.cod_projeto_atividade, linha.desc_projeto_atividade]
+    .filter((v): v is string => typeof v === 'string' && v.length > 0)
+    .join('\n')
+}
 
 function SubNav({ view, onView }: { view: View; onView: (v: View) => void }) {
   const items: { key: View; label: string }[] = [
@@ -34,294 +270,435 @@ function SubNav({ view, onView }: { view: View; onView: (v: View) => void }) {
   )
 }
 
-function SearchBox({ accent }: { accent?: boolean }) {
+/** Caixa controlada: o estado do termo fica em `Emendas()`; quem filtra a lista é o `Consolidado`. */
+function SearchBox({ valor, onChange }: { valor: string; onChange: (termo: string) => void }) {
   return (
     <Card className="p-5">
-      <h2 className="font-archivo text-lg font-bold text-ink">
-        {accent ? 'Consultar Emenda por Parlamentar/Código PA' : 'Consultar Emenda por Código PA'}
-      </h2>
+      <h2 className="font-archivo text-lg font-bold text-ink">Consultar Emenda por Código PA ou Descrição</h2>
       <p className="mt-1 text-sm text-ink-soft">
-        Pesquise emendas parlamentares vinculadas a projetos e atividades orçamentárias pelo código PA.
+        Filtre as emendas parlamentares da listagem pelo código PA ou pela descrição do projeto/atividade.
       </p>
-      <div className="mt-4 flex flex-col gap-3">
-        <div className="flex gap-3">
-          <label className="relative min-w-0 flex-1">
-            <span className="sr-only">Código PA</span>
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
-            <input
-              placeholder={accent ? 'Ex: Ana Oliveira, 9234...' : 'Ex: 9027, 9234...'}
-              className="w-full rounded-md border border-line bg-slate-50 py-3 pl-10 pr-3 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand focus:bg-white sm:text-sm"
-            />
-          </label>
-          <Button variant={accent ? 'primary' : 'accent'}>Pesquisar</Button>
-        </div>
-        <div className="flex flex-wrap items-start gap-3">
-          <ExposedFilter label="Ano" allLabel="Todos os anos" options={['2026', '2025', '2024', '2023', '2022']} initialValue="2024" />
-          <ExposedFilter label="Mês" allLabel="Todos os meses" options={['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']} initialValue="Set" />
-        </div>
+      <div className="mt-4">
+        <label className="relative block">
+          <span className="sr-only">Buscar por código PA ou descrição</span>
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-500" />
+          <input
+            type="text"
+            value={valor}
+            onChange={(e) => onChange(e.target.value)}
+            autoComplete="off"
+            aria-describedby="emendas-busca-aviso"
+            placeholder="Ex: 9234 ou parte da descrição..."
+            className="w-full rounded-md border border-line bg-slate-50 py-3 pl-10 pr-3 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand focus:bg-white sm:text-sm"
+          />
+        </label>
+        <p id="emendas-busca-aviso" className="mt-1.5 text-[11px] text-slate-500">
+          A busca filtra somente as emendas já carregadas.
+        </p>
       </div>
     </Card>
   )
 }
 
-function ExposedFilter({ label, allLabel, options, initialValue }: { label: string; allLabel: string; options: string[]; initialValue: string }) {
-  const [selected, setSelected] = useState<string[]>([initialValue])
-  const filterOptions = [allLabel, ...options]
-
-  const toggleOption = (option: string) => {
-    if (option === allLabel) {
-      setSelected([allLabel])
-      return
-    }
-
-    const currentSelections = selected.includes(allLabel) ? options : selected
-    const next = currentSelections.includes(option)
-      ? currentSelections.filter((item) => item !== option)
-      : [...currentSelections, option]
-
-    setSelected(next.length === 0 || next.length === options.length ? [allLabel] : next)
-  }
-
-  return (
-    <div className="flex min-w-[224px] flex-col gap-2 rounded-md border border-line bg-white px-4 py-3">
-      <span className="text-[10px] font-medium uppercase text-ink-soft">{label}</span>
-      <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
-        {filterOptions.map((option) => (
-          <button
-            key={option}
-            type="button"
-            onClick={() => toggleOption(option)}
-            aria-pressed={selected.includes(option)}
-            className={cn(
-              'min-h-9 rounded-full border px-3 py-1.5 text-[12px] font-semibold transition-colors',
-              selected.includes(option)
-                ? 'border-brand bg-brand text-white'
-                : 'border-line bg-white text-ink-soft hover:border-brand hover:text-brand',
-            )}
-          >
-            {option}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 /* ---- Consolidated list -------------------------------------------------- */
-function Consolidado({ emendas, onOpen }: { emendas: EmendaComDimensoes[]; onOpen: (emenda: EmendaComDimensoes) => void }) {
-  const temaPorCodigo: Record<string, string> = {
-    '4318': 'Saúde',
-    '2105': 'Saúde Mental',
-    '3742': 'Educação',
-    '1587': 'Infraestrutura',
-    '5031': 'Saneamento',
-    '0894': 'Segurança Alimentar',
-    '6210': 'Saúde',
-    '7463': 'Habitação',
-    '2890': 'Agricultura',
-    '4056': 'Assistência Social',
-    '1123': 'Educação',
-    '8501': 'Segurança Hídrica',
-  }
+function Consolidado({
+  ano,
+  kpis,
+  carregandoKpis,
+  erroKpis,
+  rotuloCompetencia,
+  linhas,
+  carregando,
+  erro,
+  busca,
+  onBusca,
+  onOpen,
+}: {
+  ano: number
+  kpis: RespostaKpisDashboard | null
+  carregandoKpis: boolean
+  erroKpis: Error | null
+  rotuloCompetencia: string | null
+  linhas: LinhaDotacaoAtual[]
+  carregando: boolean
+  erro: Error | null
+  busca: string
+  onBusca: (termo: string) => void
+  onOpen: (nkDotacao: string) => void
+}) {
+  const kpisDisponiveis = !carregandoKpis && !erroKpis && kpis !== null
+  const listaDisponivel = !carregando && !erro
+  const limiteAtingido = listaDisponivel && linhas.length === LIMITE_LISTA_EMENDAS
+  // Busca local sobre a lista já carregada: nenhuma requisição, e `linhas` (a lista inteira) não muda.
+  const visiveis = useMemo(() => filtrarPorBusca(linhas, busca, textoBuscavelEmenda), [linhas, busca])
   return (
     <>
-      <SearchBox />
+      <SearchBox valor={busca} onChange={onBusca} />
       <Card className="p-5">
         <h3 className="font-archivo text-base font-bold text-ink">Consolidado de Emendas ao Orçamento</h3>
         <p className="text-sm text-ink-soft">Visão consolidada de todas as emendas parlamentares vinculadas a projetos e atividades orçamentárias</p>
-        <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 pb-5 sm:grid-cols-2 lg:grid-cols-4 min-[2080px]:grid-cols-8">
-          <Metric top={String(emendas.length)} main="emendas vinculadas" label="Total de Emendas" accent />
-          <Metric top={brl(emendas.reduce((total, item) => total + item.vl_autorizado, 0))} main="valor autorizado" label="Orçamento Atualizado" />
-          <Metric top={brl(emendas.reduce((total, item) => total + item.vl_empenhado, 0))} main="execução acumulada" label="Valor Empenhado" />
-          <Metric top={brl(emendas.reduce((total, item) => total + item.vl_pago, 0))} main="execução financeira" label="Valor Pago" />
-          <Metric top={brl(emendas.reduce((total, item) => total + item.vl_autorizado - item.vl_empenhado, 0))} main="a empenhar" label="Saldo Disponível" />
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-[10px] bg-canvas p-4 text-[13px] text-ink-soft">
+          <Calendar className="size-5 text-slate-500" />
+          {rotuloCompetencia && <span className="font-bold">{rotuloCompetencia}</span>}
+          <span>
+            Esta tela cobre somente o ano carregado ({ano}): os anos anteriores não têm dotação detalhada no banco.
+          </span>
         </div>
-        <p className="mt-4 text-sm font-semibold text-ink"> </p>
+        <div className="mt-5 grid grid-cols-1 gap-x-6 gap-y-5 pb-5 sm:grid-cols-2 lg:grid-cols-4 min-[2080px]:grid-cols-8">
+          {carregandoKpis && (
+            <p role="status" className="col-span-full text-sm text-ink-soft">
+              Carregando indicadores…
+            </p>
+          )}
+          {!carregandoKpis && erroKpis && (
+            <div className="col-span-full">
+              <ErroApi erro={erroKpis} />
+            </div>
+          )}
+          {/* Um cartão por elemento de `cartoes`, na ordem da API (o de saldo é o de chave `saldo`); o valor é o
+              `quebra.emendas` que o back-end já calculou, só formatado aqui. */}
+          {kpisDisponiveis &&
+            kpis.cartoes.map((cartao) => (
+              <Metric
+                key={cartao.chave}
+                label={cartao.titulo}
+                top={cartao.quebra ? formatBRL(cartao.quebra.emendas) : TRACO}
+                title={cartao.quebra ? undefined : (cartao.motivo_indisponivel ?? undefined)}
+              />
+            ))}
+          <Metric top={listaDisponivel ? String(linhas.length) : TRACO} main="emendas vinculadas" label="Total de Emendas" accent />
+        </div>
+        {kpisDisponiveis && (
+          <OrcadoInicialEAtualizado
+            inicial={valorEmendasDoCartao(kpis, 'orcamento_inicial')}
+            atualizado={valorEmendasDoCartao(kpis, 'atualizado')}
+          />
+        )}
       </Card>
+
+      <AvisoRegraPendente />
 
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4">
           <h3 className="font-archivo text-base font-bold text-ink">Listagem de Emendas</h3>
-          <span className="rounded-full bg-brand px-3 py-1 text-xs font-semibold text-white">{emendas.length} registros</span>
+          {listaDisponivel && (
+            <span className="rounded-full bg-brand px-3 py-1 text-xs font-semibold text-white">{visiveis.length} registros</span>
+          )}
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-t border-line">
-            <thead>
-              <tr className="text-left text-[11px] font-semibold uppercase text-ink-soft">
-                <th className="py-2.5 pl-5 pr-3">Código PA</th>
-                <th className="px-3 py-2.5">Temática</th>
-                <th className="px-3 py-2.5 text-right">Valor Atualizado</th>
-                <th className="px-3 py-2.5 text-right">Valor Empenhado</th>
-                <th className="px-3 py-2.5 text-right">Pago</th>
-                <th className="px-3 py-2.5 text-right">% Execução</th>
-              </tr>
-            </thead>
-            <tbody>
-              {emendas.map((e) => {
-                const pct = e.vl_autorizado ? Math.round((e.vl_empenhado / e.vl_autorizado) * 100) : 0
-                return (
-                <tr key={e.sk_emenda} className="border-t border-line text-sm hover:bg-slate-50">
-                  <td className="py-3.5 pl-5 pr-3">
-                    <button onClick={() => onOpen(e)} className="font-semibold text-brand hover:underline tabular-nums">{e.cod_emenda}</button>
-                    <p className="mt-1 max-w-80 text-xs leading-snug text-ink-soft">{e.desc_dotacao}</p>
-                  </td>
-                  <td className="px-3 py-3.5">
-                    <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-ink-soft">
-                      {temaPorCodigo[e.cod_emenda] ?? e.sigla_partido ?? 'Sem classificação'}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3.5 text-right text-ink tabular-nums">{brl(e.vl_autorizado)}</td>
-                  <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{brl(e.vl_empenhado)}</td>
-                  <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{brl(e.vl_pago)}</td>
-                  <td className={cn('px-3 py-3.5 text-right font-semibold tabular-nums', pct >= 80 ? 'text-emerald-600' : pct >= 60 ? 'text-amber-600' : 'text-red-500')}>{pct}%</td>
+        {limiteAtingido && (
+          <p role="status" className="border-t border-amber-200 bg-amber-50/60 px-5 py-3 text-sm text-amber-800">
+            A lista está limitada a {LIMITE_LISTA_EMENDAS} emendas, o máximo da rota, e pode haver mais emendas do que as exibidas.
+          </p>
+        )}
+        {carregando && (
+          <p role="status" className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
+            Carregando emendas…
+          </p>
+        )}
+        {!carregando && erro && (
+          <div className="border-t border-line p-5">
+            <ErroApi erro={erro} />
+          </div>
+        )}
+        {listaDisponivel && linhas.length === 0 && (
+          <p role="status" className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
+            Nenhuma emenda carregada
+          </p>
+        )}
+        {listaDisponivel && linhas.length > 0 && visiveis.length === 0 && (
+          <p role="status" className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
+            Nenhuma emenda encontrada para a busca
+          </p>
+        )}
+        {listaDisponivel && visiveis.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1140px] border-t border-line">
+              <thead>
+                <tr className="text-left text-[11px] font-semibold uppercase text-ink-soft">
+                  <th className="py-2.5 pl-5 pr-3">Código PA</th>
+                  <th className="px-3 py-2.5">
+                    Temática
+                    {/* Rótulo da heurística provisória, visível e sem caixa alta (o `th` está em `uppercase`). */}
+                    <span className="block text-[11px] font-normal normal-case">classificação provisória</span>
+                  </th>
+                  <th className="px-3 py-2.5 text-right">Orçado Inicial</th>
+                  <th className="px-3 py-2.5 text-right">Reduzido</th>
+                  <th className="px-3 py-2.5 text-right">Orçado Atualizado</th>
+                  <th className="px-3 py-2.5 text-right">Empenhado</th>
+                  <th className="px-3 py-2.5 text-right">Pago</th>
+                  <th className="px-3 py-2.5 text-right">% Execução</th>
                 </tr>
-              )})}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {visiveis.map((linha, indice) => {
+                  const nk = linha.nk_dotacao
+                  const codigoPa = linha.cod_projeto_atividade ?? TRACO
+                  const pct = percentualDeExecucao(linha)
+                  const reduzida = (paraNumero(linha.vl_reduzido) ?? 0) > 0
+                  return (
+                    <tr
+                      key={nk ?? `sem-nk-${indice}`}
+                      data-reduzida={reduzida || undefined}
+                      className={cn('border-t border-line text-sm hover:bg-slate-50', reduzida && 'bg-amber-50/30')}
+                    >
+                      <td className="py-3.5 pl-5 pr-3">
+                        {nk != null ? (
+                          <button type="button" onClick={() => onOpen(nk)} className="font-semibold text-brand hover:underline tabular-nums">
+                            {codigoPa}
+                          </button>
+                        ) : (
+                          <span className="font-semibold text-ink tabular-nums">{codigoPa}</span>
+                        )}
+                        <p className="mt-1 max-w-80 text-xs leading-snug text-ink-soft">{linha.desc_projeto_atividade ?? TRACO}</p>
+                        {reduzida && (
+                          <span className="mt-1.5 inline-flex">
+                            <StatusPill tone="amber">Reduzida</StatusPill>
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-3.5">
+                        {/* Pílula cinza da tela anterior. A temática vem só de `temaDaLinhaDotacao` (heurística
+                            provisória de `lib/mappers.ts`); nenhum campo de partido entra aqui. */}
+                        <StatusPill tone="slate">{temaDaLinhaDotacao(linha)}</StatusPill>
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-ink tabular-nums">{formatBRL(linha.vl_orcado_ano)}</td>
+                      <td className={cn('px-3 py-3.5 text-right tabular-nums', reduzida ? 'font-semibold text-amber-700' : 'text-ink-soft')}>
+                        {formatBRL(linha.vl_reduzido)}
+                      </td>
+                      <td className="px-3 py-3.5 text-right text-ink tabular-nums">{formatBRL(linha.vl_orcado_atualizado)}</td>
+                      <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{formatBRL(linha.vl_empenhado_liquido)}</td>
+                      <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{formatBRL(linha.vl_pago_exercicio)}</td>
+                      <td
+                        className={cn(
+                          'px-3 py-3.5 text-right font-semibold tabular-nums',
+                          pct === null
+                            ? 'text-ink-soft'
+                            : pct >= 80
+                              ? 'text-emerald-600'
+                              : pct >= 60
+                                ? 'text-amber-600'
+                                : 'text-red-500',
+                        )}
+                      >
+                        {formatPercent(pct)}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </Card>
     </>
   )
 }
 
-function Metric({ top, main, label, accent }: { top: string; main: string; label: string; accent?: boolean }) {
+function Metric({ top, main, label, accent, title }: { top: string; main?: string; label: string; accent?: boolean; title?: string }) {
   return (
-    <div>
+    <div title={title}>
       <p className="text-[11px] font-semibold uppercase text-ink-soft">{label}</p>
       <p className={cn('mt-1 font-bold tabular-nums', accent ? 'text-2xl text-brand' : 'text-lg text-ink')}>{top}</p>
-      <p className="text-xs text-slate-500">{main}</p>
+      {main && <p className="text-xs text-slate-500">{main}</p>}
     </div>
   )
 }
 
-function Legend({ color, text }: { color: string; text: string }) {
+/* ---- Notas de empenho vinculadas ---------------------------------------- */
+/**
+ * Seção "Notas de Empenho Vinculadas" do Detalhe, com uma linha por nota (Item_Empenho_Emenda) e os valores como
+ * vieram da API, só formatados. Carregamento e erro ficam só nesta seção: o resto do Detalhe não depende deles.
+ * `resposta` já é a da emenda aberta (ver `notasDaEmenda`); `null` sem carregando nem erro é o estado vazio.
+ */
+function NotasDeEmpenho({
+  ano,
+  carregando,
+  erro,
+  resposta,
+}: {
+  ano: number
+  carregando: boolean
+  erro: Error | null
+  resposta: RespostaEmpenhosEmendas | null
+}) {
+  const itens = resposta?.itens ?? []
+  const disponivel = !carregando && !erro
+  // Lista limitada pela página da rota: `total` cobre o recorte inteiro, e `itens` só a página recebida.
+  const limitada = disponivel && resposta !== null && resposta.total > itens.length
   return (
-    <span className="flex items-center gap-1.5">
-      <span className="size-2.5 rounded-full" style={{ background: color }} />
-      {text}
-    </span>
+    <Card className="overflow-hidden">
+      <div className="px-5 pb-4 pt-5">
+        <h3 className="font-archivo text-base font-bold text-ink">Notas de Empenho Vinculadas</h3>
+        <p className="text-sm text-ink-soft">Notas de empenho de emenda parlamentar deste PA em {ano}</p>
+      </div>
+      {carregando && (
+        <p role="status" className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
+          Carregando notas de empenho…
+        </p>
+      )}
+      {!carregando && erro && (
+        <div className="border-t border-line p-5">
+          <ErroApi erro={erro} />
+        </div>
+      )}
+      {disponivel && itens.length === 0 && (
+        <p role="status" className="border-t border-line px-5 py-8 text-center text-sm text-ink-soft">
+          Nenhum empenho de emenda carregado
+        </p>
+      )}
+      {limitada && resposta && (
+        <p role="status" className="border-t border-amber-200 bg-amber-50/60 px-5 py-3 text-sm text-amber-800">
+          Mostrando {formatarInteiro(itens.length)} de {formatarInteiro(resposta.total)} notas de empenho. A lista foi limitada.
+        </p>
+      )}
+      {disponivel && itens.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] border-t border-line">
+            <thead>
+              <tr className="text-left text-[11px] font-semibold uppercase text-ink-soft">
+                <th className="py-2.5 pl-5 pr-3">Empenho</th>
+                <th className="px-3 py-2.5">Emissão</th>
+                <th className="px-3 py-2.5">Credor</th>
+                <th className="px-3 py-2.5 text-right">Empenhado</th>
+                <th className="px-3 py-2.5 text-right">Liquidado</th>
+                <th className="px-3 py-2.5 text-right">Pago</th>
+                <th className="py-2.5 pl-3 pr-5">Situação</th>
+              </tr>
+            </thead>
+            <tbody>
+              {itens.map((item) => {
+                const situacao = SITUACAO_EMPENHO[item.situacao] ?? SITUACAO_DESCONHECIDA
+                return (
+                  <tr key={`${item.ano_empenho}-${item.cod_empenho}`} className="border-t border-line text-sm hover:bg-slate-50">
+                    <td className="py-3.5 pl-5 pr-3">
+                      <span className="font-semibold text-ink tabular-nums">{item.cod_empenho}</span>
+                      <p className="text-xs text-ink-soft tabular-nums">Ano {item.ano_empenho}</p>
+                    </td>
+                    <td className="px-3 py-3.5 text-ink-soft tabular-nums">{dataOuTraco(item.data_emissao)}</td>
+                    <td className="max-w-64 px-3 py-3.5 text-ink">{textoOuTraco(item.credor_exibicao)}</td>
+                    <td className="px-3 py-3.5 text-right text-ink tabular-nums">{formatBRL(item.empenhado)}</td>
+                    <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{formatBRL(item.liquidado)}</td>
+                    <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{formatBRL(item.pago)}</td>
+                    <td className="py-3.5 pl-3 pr-5">
+                      <StatusPill tone={situacao.tom}>{situacao.rotulo}</StatusPill>
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
   )
 }
 
-/* ---- PA detail with timeline ------------------------------------------- */
-function Detalhe({ emenda, onBack }: { emenda: EmendaComDimensoes; onBack: () => void }) {
-  const execucao = emenda.vl_autorizado ? Math.round((emenda.vl_empenhado / emenda.vl_autorizado) * 100) : 0
-  const saldo = emenda.vl_autorizado - emenda.vl_empenhado
-  const emendaTimeline = [
-    { titulo: 'Dotação autorizada', data: 'Valor registrado', valor: brl(emenda.vl_autorizado), state: 'done' as const },
-    { titulo: 'Empenho realizado', data: 'Execução acumulada', valor: brl(emenda.vl_empenhado), state: 'done' as const },
-    { titulo: 'Pagamento', data: 'Execução financeira', valor: brl(emenda.vl_pago), state: emenda.vl_pago > 0 ? 'active' as const : 'todo' as const },
-    { titulo: 'Saldo disponível', data: 'A empenhar', valor: brl(saldo), state: 'todo' as const },
-  ]
+/* ---- PA detail ---------------------------------------------------------- */
+/* Cabeçalho, resumo financeiro, barra de execução, avisos, notas de empenho e Linha do Tempo. */
+function Detalhe({
+  emenda,
+  ano,
+  rotuloCompetencia,
+  onBack,
+}: {
+  emenda: LinhaDotacaoAtual
+  /** Ano da tela: o mesmo `ano_execucao` da dotação, usado como `ano_empenho` das notas. */
+  ano: number
+  rotuloCompetencia: string | null
+  onBack: () => void
+}) {
+  const reduzida = (paraNumero(emenda.vl_reduzido) ?? 0) > 0
+  // Mesmo percentual e mesma base da coluna "% Execução" da lista: só `percentualDeExecucao` escolhe o denominador.
+  const pct = percentualDeExecucao(emenda)
+  const marcos = marcosDaExecucao(emenda)
+  // Notas de empenho do PA aberto. Sem PA a rota não é chamada e a seção mostra o estado vazio; com PA, a seção
+  // espera até chegar a resposta desta emenda (a anterior, que `useApi` mantém, não vale).
+  const codigoPa = emenda.cod_projeto_atividade ?? null
+  const notasReq = useEmpenhosEmendas(ano, codigoPa)
+  const erroNotas = notasReq.error
+  const notas = erroNotas ? null : notasDaEmenda(notasReq.data, ano, codigoPa)
+  const carregandoNotas = codigoPa !== null && !erroNotas && notas === null
   return (
     <>
-      <button onClick={onBack} className="self-start text-sm font-semibold text-brand hover:underline">
+      <button type="button" onClick={onBack} className="self-start text-sm font-semibold text-brand hover:underline">
         ‹ Voltar à listagem
       </button>
-      <SearchBox />
       <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           <Card className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-              <div className="flex items-center gap-3">
-                <span className="font-archivo text-lg font-bold text-brand">PA: {emenda.cod_emenda}</span>
-                <StatusPill tone="amber">Emenda Identificada</StatusPill>
-              </div>
-              <span className="text-xs text-slate-500">Atualizado há 30 minutos</span>
+              <span className="font-archivo text-lg font-bold text-brand">PA: {textoOuTraco(emenda.cod_projeto_atividade)}</span>
+              {rotuloCompetencia && <span className="text-xs text-slate-500">{rotuloCompetencia}</span>}
             </div>
             <div className="grid gap-6 pt-4 sm:grid-cols-2">
               <div className="space-y-1.5 text-sm">
                 <p className="mb-1 text-[11px] font-semibold uppercase text-ink-soft">Dados da Emenda</p>
-                <Field k="Projeto/Atividade:" v={emenda.desc_dotacao} />
-                <Field k="Dotação:" v={emenda.cod_dotacao} />
-                <Field k="Parlamentar:" v={emenda.nom_parlamentar} />
-                <Field k="Partido:" v={emenda.sigla_partido ?? 'Não informado'} />
-                <Field k="Coordenação:" v={emenda.coordenacao ?? 'Não informada'} />
-                <Field k="Órgão Executor:" v={emenda.sigla_orgao ?? 'Não informado'} />
+                <Field k="Projeto/Atividade:" v={textoOuTraco(emenda.desc_projeto_atividade)} />
+                <Field k="Dotação:" v={textoOuTraco(emenda.cod_dotacao_formatado)} />
+                <Field k="Órgão:" v={textoOuTraco(emenda.desc_orgao)} />
+                <Field k="Coordenação:" v={coordenacaoDaEmenda(emenda)} />
+                <Field k="Parlamentar:" v={NAO_IDENTIFICADO} />
+                <Field k="Partido:" v={NAO_IDENTIFICADO} />
               </div>
+              {/* Valores da dotação como vieram da API, só formatados: o saldo é o `vl_saldo_dotacao`, sem conta aqui. */}
               <div className="space-y-1.5 text-sm">
                 <p className="mb-1 text-[11px] font-semibold uppercase text-ink-soft">Resumo Financeiro</p>
-                <Field k="Valor Autorizado:" v={brl(emenda.vl_autorizado)} />
-                <Field k="Valor Empenhado:" v={brl(emenda.vl_empenhado)} />
-                <Field k="Valor Pago:" v={brl(emenda.vl_pago)} />
-                <Field k="Saldo Disponível:" v={brl(saldo)} strong />
+                <Field k="Orçado Inicial:" v={formatBRL(emenda.vl_orcado_ano)} />
+                <Field k="Reduzido:" v={formatBRL(emenda.vl_reduzido)} />
+                <Field k="Orçado Atualizado:" v={formatBRL(emenda.vl_orcado_atualizado)} />
+                <Field k="Congelado:" v={formatBRL(emenda.vl_congelado_liquido)} />
+                <Field k="Empenhado:" v={formatBRL(emenda.vl_empenhado_liquido)} />
+                <Field k="Liquidado:" v={formatBRL(emenda.vl_liquidado)} />
+                <Field k="Pago:" v={formatBRL(emenda.vl_pago_exercicio)} />
+                <Field k="Saldo da Dotação:" v={formatBRL(emenda.vl_saldo_dotacao)} strong />
               </div>
             </div>
-            <div className="mt-4"><ProgressBar pct={execucao} /></div>
-          </Card>
-
-          <Card className="overflow-hidden">
-            <div className="bg-blue-50/50 px-5 py-3">
-              <h3 className="font-archivo text-base font-bold text-brand">Notas de Empenho Vinculadas</h3>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px]">
-                <thead>
-                  <tr className="text-left text-[11px] font-semibold uppercase text-ink-soft">
-                    <th className="py-2.5 pl-5 pr-3">Cód. Empenho</th>
-                    <th className="px-3 py-2.5">Data</th>
-                    <th className="px-3 py-2.5 text-right">Empenhado</th>
-                    <th className="px-3 py-2.5 text-right">Liquidado</th>
-                    <th className="px-3 py-2.5 text-right">Pago</th>
-                    <th className="px-3 py-2.5 text-center">Situação</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr className="border-t border-line text-sm">
-                    <td className="py-3.5 pl-5 pr-3 font-bold text-ink tabular-nums">{emenda.cod_emenda}</td>
-                    <td className="px-3 py-3.5 text-ink-soft">—</td>
-                    <td className="px-3 py-3.5 text-right font-semibold text-ink tabular-nums">{brl(emenda.vl_empenhado)}</td>
-                    <td className="px-3 py-3.5 text-right text-ink-soft">—</td>
-                    <td className="px-3 py-3.5 text-right text-ink-soft tabular-nums">{brl(emenda.vl_pago)}</td>
-                    <td className="px-3 py-3.5 text-center"><StatusPill tone={emenda.vl_pago > 0 ? 'green' : 'amber'}>{emenda.vl_pago > 0 ? 'Pago parcial' : 'Pendente'}</StatusPill></td>
-                  </tr>
-                </tbody>
-              </table>
+            <div className="mt-4" title={pct === null ? 'Percentual indisponível: orçado atualizado nulo ou igual a zero' : undefined}>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase text-ink-soft">Execução (empenhado sobre orçado atualizado)</p>
+              <ProgressBar pct={larguraDaBarra(pct)} rotulo={formatPercent(pct)} />
             </div>
           </Card>
+          <AvisoRegraPendente />
+          {reduzida && (
+            <AvisoReducao>
+              Orçado reduzido desta emenda: {formatBRL(emenda.vl_reduzido)}. É o mesmo valor da coluna Reduzido da listagem.
+            </AvisoReducao>
+          )}
+          <NotasDeEmpenho ano={ano} carregando={carregandoNotas} erro={erroNotas} resposta={notas} />
         </div>
-
-        {/* Timeline */}
         <div className="flex flex-col gap-4">
           <Card className="p-5">
             <h3 className="font-archivo text-base font-bold text-ink">Linha do Tempo da Execução</h3>
-            <p className="text-sm text-ink-soft">Caminho e datas estimadas da emenda por PA</p>
+            <p className="text-sm text-ink-soft">Orçado, empenho, pagamento e saldo da dotação deste PA</p>
             <ol className="mt-4 space-y-4">
-              {emendaTimeline.map((t, i) => {
-                const isLast = i === emendaTimeline.length - 1
+              {marcos.map((marco, indice) => {
+                const ultimo = indice === marcos.length - 1
                 return (
-                  <li key={i} className="relative flex gap-3">
-                    {!isLast && (
+                  <li key={marco.titulo} className="relative flex gap-3" data-estado={marco.estado}>
+                    {!ultimo && (
                       <span
-                        className={cn('absolute left-[7px] top-4 h-full w-0.5', t.state === 'todo' ? 'bg-slate-200' : 'bg-emerald-400')}
+                        className={cn('absolute left-[7px] top-4 h-full w-0.5', marco.estado === 'todo' ? 'bg-slate-200' : 'bg-emerald-400')}
                         aria-hidden="true"
                       />
                     )}
                     <span
                       className={cn(
                         'relative z-10 mt-0.5 size-4 shrink-0 rounded-full border-2',
-                        t.state === 'done' && 'border-emerald-500 bg-emerald-500',
-                        t.state === 'active' && 'border-amber-500 bg-white',
-                        t.state === 'todo' && 'border-slate-300 bg-white',
+                        marco.estado === 'done' && 'border-emerald-500 bg-emerald-500',
+                        marco.estado === 'active' && 'border-amber-500 bg-white',
+                        marco.estado === 'todo' && 'border-slate-300 bg-white',
                       )}
                     />
-                    <div className={cn(t.state === 'todo' && 'opacity-60')}>
-                      <p className="text-sm font-semibold text-ink">{t.titulo}</p>
-                      <p className="text-xs text-slate-500">{t.data}</p>
-                      {t.valor && <p className="text-sm font-semibold text-brand tabular-nums">{t.valor}</p>}
+                    <div className={cn(marco.estado === 'todo' && 'opacity-60')}>
+                      <p className="text-sm font-semibold text-ink">{marco.titulo}</p>
+                      <p className="text-xs text-slate-500">{marco.descricao}</p>
+                      <p className="text-sm font-semibold text-brand tabular-nums">{formatBRL(marco.valor)}</p>
                     </div>
                   </li>
                 )
               })}
             </ol>
           </Card>
-          <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-4">
-            <p className="text-[11px] font-semibold uppercase text-amber-700">⚠ Auditoria Compass</p>
-            <p className="mt-1 text-xs text-ink-soft">
-              A execução desta emenda está dentro dos parâmetros esperados. Taxa de pagamento de 69% em relação ao valor
-              autorizado. Prazo estimado para conclusão: Dez/2024.
-            </p>
-          </div>
         </div>
       </div>
     </>
@@ -338,455 +715,80 @@ function Field({ k, v, strong }: { k: string; v: string; strong?: boolean }) {
 }
 
 /* ---- Emendas recebidas -------------------------------------------------- */
-const parseBRL = (s: string) => Number(s.replace(/[^\d,]/g, '').replace(',', '.'))
-
-/* Multisseleção com opção "Todos" alinhada à paleta institucional -------- */
-function MultiSelect({
-  label,
-  allLabel,
-  options,
-  selected,
-  onChange,
-}: {
-  label: string
-  allLabel: string
-  options: string[]
-  selected: string[]
-  onChange: (v: string[]) => void
-}) {
-  const isAll = selected.includes(allLabel)
-  const toggle = (opt: string) => {
-    if (opt === allLabel) {
-      onChange([allLabel])
-      return
-    }
-    const base = isAll ? [] : selected
-    const next = base.includes(opt) ? base.filter((o) => o !== opt) : [...base, opt]
-    onChange(next.length === 0 || next.length === options.length ? [allLabel] : next)
-  }
+function Recebidas() {
   return (
-    <div className="flex flex-col gap-2">
-      <span className="text-xs font-semibold uppercase text-ink-soft">{label}</span>
-      <div className="flex flex-wrap gap-2" role="group" aria-label={label}>
-        {[allLabel, ...options].map((opt) => {
-          const active = opt === allLabel ? isAll : selected.includes(opt)
-          return (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => toggle(opt)}
-              aria-pressed={active}
-              className={cn(
-                'rounded-md border px-3 py-1 text-sm font-semibold transition-colors',
-                active ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink-soft hover:border-blue-400 hover:text-brand',
-              )}
-            >
-              {opt}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-const ANO_OPTIONS = ['2026', '2025', '2024', '2023', '2022']
-const MES_OPTIONS = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
-
-function Recebidas({ emendas }: { emendas: EmendaComDimensoes[] }) {
-  const mosaicTones = ['bg-emerald-100', 'bg-emerald-200', 'bg-emerald-300', 'bg-emerald-400 text-white', 'bg-emerald-500 text-white', 'bg-emerald-50', 'bg-emerald-700 text-white']
-  const [partyQuery, setPartyQuery] = useState('')
-  const [anos, setAnos] = useState<string[]>(['2024'])
-  const [meses, setMeses] = useState<string[]>(['Todos os meses'])
-
-  const fmtM = (n: number) => `R$ ${(n / 1_000_000).toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}M`
-  const fmtBRL = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
-  const totalAutorizado = emendas.reduce((total, item) => total + item.vl_autorizado, 0)
-  const totalEmpenhado = emendas.reduce((total, item) => total + item.vl_empenhado, 0)
-  const totalPago = emendas.reduce((total, item) => total + item.vl_pago, 0)
-  const percentual = (value: number) => totalAutorizado ? (value / totalAutorizado) * 100 : 0
-  const recebidasKpis = [
-    { label: 'Total Recebido', value: fmtBRL(totalAutorizado), sub: '100%', subLabel: 'valor consolidado' },
-    { label: 'Empenhado', value: fmtBRL(totalEmpenhado), sub: `${percentual(totalEmpenhado).toFixed(1)}%`, subLabel: 'do total recebido' },
-    { label: 'Pago', value: fmtBRL(totalPago), sub: `${percentual(totalPago).toFixed(1)}%`, subLabel: 'do total recebido' },
-    { label: 'Saldo a Executar', value: fmtBRL(totalAutorizado - totalEmpenhado), sub: `${percentual(totalAutorizado - totalEmpenhado).toFixed(1)}%`, subLabel: 'saldo restante' },
-  ]
-  const mosaico = Object.values(emendas.reduce<Record<string, { label: string; value: string; tone: number }>>((groups, item, index) => {
-    const label = item.coordenacao ?? item.sigla_orgao ?? 'Sem coordenação'
-    const current = groups[label] ?? { label, value: '0', tone: index % mosaicTones.length }
-    current.value = String(Number(current.value) + item.vl_autorizado)
-    groups[label] = current
-    return groups
-  }, {})).map((item) => ({ ...item, value: brl(Number(item.value)) }))
-  const parlamentares = Object.values(emendas.reduce<Record<string, {
-    nome: string; partido: string; temas: string[]; execucao: number; linhas: Array<{ orgao: string; coord: string; proj: string; cod: string; orcado: string; emp: string; pago: string; pct: number; saldo: string }>
-  }>>((groups, item) => {
-    const key = `${item.nom_parlamentar}-${item.sigla_partido ?? 'Sem partido'}`
-    const current = groups[key] ?? { nome: item.nom_parlamentar, partido: item.sigla_partido ?? 'Sem partido', temas: [], execucao: 0, linhas: [] }
-    current.linhas.push({
-      orgao: item.sigla_orgao ?? '—', coord: item.coordenacao ?? '—', proj: item.desc_dotacao, cod: item.cod_emenda,
-      orcado: brl(item.vl_autorizado), emp: brl(item.vl_empenhado), pago: brl(item.vl_pago),
-      pct: item.vl_autorizado ? Math.round((item.vl_empenhado / item.vl_autorizado) * 100) : 0,
-      saldo: brl(item.vl_autorizado - item.vl_empenhado),
-    })
-    groups[key] = current
-    return groups
-  }, {})).map((parlamentar) => ({
-    ...parlamentar,
-    execucao: parlamentar.linhas.length ? Math.round(parlamentar.linhas.reduce((sum, row) => sum + row.pct, 0) / parlamentar.linhas.length) : 0,
-  }))
-  const totalMosaico = mosaico.reduce((total, item) => total + parseBRL(item.value), 0)
-  const rankedMosaic = mosaico
-    .map((item) => ({ ...item, amount: parseBRL(item.value) }))
-    .sort((a, b) => b.amount - a.amount)
-  const mosaicBands = [rankedMosaic.slice(0, 1), rankedMosaic.slice(1, 3), rankedMosaic.slice(3, 5), rankedMosaic.slice(5)]
-  const bandTotals = mosaicBands.map((band) => band.reduce((total, item) => total + item.amount, 0))
-  const extraRows = 6
-  const rawRows = bandTotals.map((total) => (total / totalMosaico) * extraRows)
-  const rowExtras = rawRows.map(Math.floor)
-  rawRows
-    .map((value, index) => ({ index, remainder: value - Math.floor(value) }))
-    .sort((a, b) => b.remainder - a.remainder)
-    .slice(0, extraRows - rowExtras.reduce((total, rows) => total + rows, 0))
-    .forEach(({ index }) => { rowExtras[index] += 1 })
-  let rowStart = 1
-  const treemap = mosaicBands.flatMap((band, bandIndex) => {
-    const rows = 1 + rowExtras[bandIndex]
-    const firstColumns = band.length === 1
-      ? 12
-      : 3 + Math.round((band[0].amount / bandTotals[bandIndex]) * 6)
-    let columnStart = 1
-    const positioned = band.map((item, itemIndex) => {
-      const columns = itemIndex === band.length - 1 ? 13 - columnStart : firstColumns
-      const result = {
-        ...item,
-        share: item.amount / totalMosaico,
-        columnStart,
-        columns,
-        rowStart,
-        rows,
-      }
-      columnStart += columns
-      return result
-    })
-    rowStart += rows
-    return positioned
-  })
-
-  // Agrupamento das emendas recebidas por partido
-  const totalParlamentar = (p: (typeof parlamentares)[number]) =>
-    p.linhas.reduce((sum, l) => sum + parseBRL(l.orcado), 0)
-
-  const partidos = Array.from(new Set(parlamentares.map((p) => p.partido)))
-    .map((sigla) => {
-      const membros = parlamentares.filter((p) => p.partido === sigla)
-      const total = membros.reduce((sum, p) => sum + totalParlamentar(p), 0)
-      const execucao = Math.round(membros.reduce((sum, p) => sum + p.execucao, 0) / membros.length)
-      return { sigla, membros, total, execucao }
-    })
-    .sort((a, b) => b.total - a.total)
-
-  const totalGeral = partidos.reduce((sum, pt) => sum + pt.total, 0)
-  const maxPartido = Math.max(...partidos.map((pt) => pt.total), 1)
-  const maxTotal = Math.max(...parlamentares.map(totalParlamentar), 1)
-
-  // Pesquisa por partido (sigla) ou por nome de parlamentar do partido
-  const normalized = partyQuery.trim().toLocaleLowerCase('pt-BR')
-  const containsQuery = (value: string) => value.toLocaleLowerCase('pt-BR').includes(normalized)
-  const matchLabel = (value: string) => {
-    if (!normalized || !containsQuery(value)) return value
-    const start = value.toLocaleLowerCase('pt-BR').indexOf(normalized)
-    const end = start + partyQuery.trim().length
-    return (
-      <>
-        {value.slice(0, start)}
-        <mark className="rounded bg-amber-200 px-0.5 font-inherit text-inherit">{value.slice(start, end)}</mark>
-        {value.slice(end)}
-      </>
-    )
-  }
-  const partidosFiltrados = normalized
-    ? partidos.filter((pt) =>
-        containsQuery(pt.sigla) ||
-        pt.membros.some((m) => containsQuery(m.nome) || m.linhas.some((l) => containsQuery(l.proj) || containsQuery(l.cod))),
-      )
-    : partidos
-  const resultados = partidosFiltrados.reduce(
-    (total, pt) => total + pt.membros.filter((m) => containsQuery(pt.sigla) || containsQuery(m.nome) || m.linhas.some((l) => containsQuery(l.proj) || containsQuery(l.cod))).length,
-    0,
-  )
-  return (
-    <>
-      {/* Busca única: partido, parlamentar ou projeto/atividade */}
-      <Card className="border-l-4 border-l-brand p-5">
-        <h2 className="font-archivo text-lg font-bold text-ink">Consultar Emendas Recebidas</h2>
-        <p className="mt-1 text-sm text-ink-soft">
-          Pesquise por sigla de partido (ex: PT, PSB), parlamentar, projeto/atividade ou código PA.
-        </p>
-        <label className="relative mt-4 block">
-          <span className="sr-only">Pesquisar emendas recebidas</span>
-          <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-brand" />
-          <input
-            value={partyQuery}
-            onChange={(e) => setPartyQuery(e.target.value)}
-            placeholder="Pesquisar por partido, parlamentar ou projeto/atividade..."
-            className="w-full rounded-lg border border-blue-200 bg-blue-50/50 py-3 pl-11 pr-10 text-base text-ink outline-none placeholder:text-slate-500 focus:border-brand focus:bg-white focus:ring-2 focus:ring-blue-100"
-          />
-          {partyQuery && (
-            <button
-              type="button"
-              onClick={() => setPartyQuery('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-ink"
-              title="Limpar"
-            >
-              ✕
-            </button>
-          )}
-        </label>
-      </Card>
-
-      <Card className="flex flex-col gap-4 p-5">
-        <div className="flex items-center justify-between">
-          <h3 className="text-sm font-bold text-ink">Filtros do Exercício</h3>
-          <button
-            onClick={() => {
-              setAnos(['Todos os anos'])
-              setMeses(['Todos os meses'])
-            }}
-            className="text-sm text-slate-500 hover:text-ink"
-          >
-            Limpar
-          </button>
-        </div>
-        <MultiSelect label="Ano do exercício" allLabel="Todos os anos" options={ANO_OPTIONS} selected={anos} onChange={setAnos} />
-        <MultiSelect label="Mês da execução" allLabel="Todos os meses" options={MES_OPTIONS} selected={meses} onChange={setMeses} />
-      </Card>
-
-      <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {recebidasKpis.map((k, i) => (
-          <Card key={i} className="p-4">
-            <p className="text-[11px] font-semibold uppercase text-ink-soft">{k.label}</p>
-            <p className="mt-1 text-lg font-bold text-ink tabular-nums">{k.value}</p>
-            <p className="text-xs"><span className="font-semibold text-brand">{k.sub}</span> <span className="text-slate-500">{k.subLabel}</span></p>
-          </Card>
-        ))}
-      </div>
-
-      <Card className="p-5">
-        <h3 className="font-archivo text-base font-bold text-ink">Execução Consolidada das Emendas Recebidas</h3>
-        <p className="mb-4 text-sm text-ink-soft">Progresso acumulado de empenho, liquidação e pagamento do orçamento total recebido</p>
-        <SegmentedBar segments={[{ pct: 52.5, color: '#1e3a8a' }, { pct: 12.7, color: '#2563eb' }, { pct: 20.6, color: '#93c5fd' }, { pct: 14.2, color: '#cbd5e1' }]} />
-        <div className="mt-3 flex flex-wrap gap-4 text-xs text-ink-soft">
-          <Legend color="#1e3a8a" text="Pago (52,5% · R$ 17.22M)" />
-          <Legend color="#2563eb" text="Liquidado (12,7% · R$ 4.18M)" />
-          <Legend color="#93c5fd" text="Empenhado (20,6% · R$ 6.75M)" />
-          <Legend color="#cbd5e1" text="Saldo Disponível (14,2% · R$ 4.65M)" />
-        </div>
-      </Card>
-
-      {/* Valor geral recebido de todos os partidos */}
-      <Card className="flex flex-col gap-3 border-l-4 border-l-brand p-5 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand">Total geral · todos os partidos</p>
-          <p className="mt-1 font-archivo text-2xl font-black text-ink tabular-nums sm:text-3xl">{fmtBRL(totalGeral)}</p>
-          <p className="text-sm text-ink-soft">
-            {partidos.length} partidos · {parlamentares.length} parlamentares
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {partidos.map((pt) => (
-            <span key={pt.sigla} className="rounded-lg bg-blue-50 px-3 py-2 text-center">
-              <span className="block text-[10px] font-bold uppercase tracking-wide text-brand">{pt.sigla}</span>
-              <span className="block text-sm font-bold text-ink tabular-nums">{fmtM(pt.total)}</span>
-            </span>
-          ))}
-        </div>
-      </Card>
-
-      <div>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h3 className="font-archivo text-base font-bold text-ink">Detalhamento por Partido</h3>
-            <p className="text-sm text-ink-soft">Valor geral de emendas de cada partido e distribuição por parlamentar</p>
-          </div>
-          {normalized && (
-            <p className="rounded-full bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-800">
-              {resultados} parlamentar{resultados === 1 ? '' : 'es'} em {partidosFiltrados.length} partido{partidosFiltrados.length === 1 ? '' : 's'}
-            </p>
-          )}
-        </div>
-        <div className="flex flex-col gap-3">
-          {partidosFiltrados.length === 0 && (
-            <div className="rounded-xl border border-dashed border-line py-10 text-center text-sm text-ink-soft">
-              Nenhum partido encontrado para <span className="font-semibold text-ink">"{partyQuery}"</span>.
-            </div>
-          )}
-          {partidosFiltrados.map((pt) => {
-            const ptIndex = partidos.indexOf(pt)
-            const partidoCorresponde = containsQuery(pt.sigla)
-            const membrosVisiveis = partidoCorresponde
-              ? pt.membros
-              : pt.membros.filter((m) => containsQuery(m.nome) || m.linhas.some((l) => containsQuery(l.proj) || containsQuery(l.cod)))
-            return (
-            <Card key={pt.sigla} className={cn('overflow-hidden', normalized && 'ring-1 ring-blue-200')}>
-              {/* Cabeçalho do partido: valor geral e ranking */}
-              <div className="flex flex-wrap items-center justify-between gap-3 bg-blue-50/70 px-5 py-3">
-                <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      'flex size-6 items-center justify-center rounded-full text-xs font-bold',
-                      ptIndex === 0 ? 'bg-brand text-white' : 'bg-blue-100 text-blue-800',
-                    )}
-                    title={`#${ptIndex + 1} em volume de emendas`}
-                  >
-                    {ptIndex + 1}º
-                  </span>
-                  <span className="font-archivo text-base font-bold text-ink">{matchLabel(pt.sigla)}</span>
-                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-blue-800">
-                    {pt.membros.length} parlamentar{pt.membros.length > 1 ? 'es' : ''}
-                  </span>
-                  {ptIndex === 0 && (
-                    <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-white">Maior volume</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap items-center gap-4">
-                  <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft" title="Volume total do partido">
-                    <span className="tabular-nums text-ink">{fmtM(pt.total)}</span>
-                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
-                      <span className="block h-full rounded-full bg-blue-500" style={{ width: `${(pt.total / maxPartido) * 100}%` }} />
-                    </span>
-                  </span>
-                  <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft">
-                    Execução média: {pt.execucao}%
-                    <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
-                      <span className="block h-full rounded-full bg-blue-500" style={{ width: `${pt.execucao}%` }} />
-                    </span>
-                  </span>
-                </div>
-              </div>
-
-              {/* Parlamentares do partido */}
-              {membrosVisiveis.map((p) => {
-                const total = totalParlamentar(p)
-                const parlamentarCorresponde = partidoCorresponde || containsQuery(p.nome)
-                const linhasVisiveis = parlamentarCorresponde
-                  ? p.linhas
-                  : p.linhas.filter((l) => containsQuery(l.proj) || containsQuery(l.cod))
-                return (
-                  <div key={p.nome} className={cn('border-t border-line', normalized && 'bg-blue-50/30')}>
-                    <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
-                      <div className="flex items-center gap-2">
-                        <span className="flex size-6 items-center justify-center rounded-full bg-blue-100 text-brand text-xs">✓</span>
-                        <span className="font-semibold text-ink">{matchLabel(p.nome)}</span>
-                        {p.temas.map((t) => (
-                          <Tag key={t} tone={t === 'Saúde' ? 'saude' : t === 'Cultura' ? 'educacao' : 'neutral'}>{t}</Tag>
-                        ))}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-4">
-                        <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft" title="Volume do parlamentar">
-                          <span className="tabular-nums text-ink">{fmtM(total)}</span>
-                          <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
-                            <span className="block h-full rounded-full bg-blue-400" style={{ width: `${(total / maxTotal) * 100}%` }} />
-                          </span>
-                        </span>
-                        <span className="flex items-center gap-2 text-xs font-semibold text-ink-soft">
-                          Execução: {p.execucao}%
-                          <span className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
-                            <span className="block h-full rounded-full bg-blue-500" style={{ width: `${p.execucao}%` }} />
-                          </span>
-                        </span>
-                      </div>
-                    </div>
-                    <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1080px] table-fixed">
-                        <colgroup>
-                          <col className="w-[8%]" />
-                          <col className="w-[28%]" />
-                          <col className="w-[18%]" />
-                          <col className="w-[13%]" />
-                          <col className="w-[12%]" />
-                          <col className="w-[11%]" />
-                          <col className="w-[10%]" />
-                        </colgroup>
-                        <thead>
-                          <tr className="text-left text-[10px] font-semibold uppercase text-ink-soft">
-                            <th className="py-2 pl-5 pr-3">Órgão</th>
-                            <th className="px-3 py-2">Emenda</th>
-                            <th className="px-3 py-2">Coordenação</th>
-                            <th className="px-3 py-2 text-right">Orçado Atualizado</th>
-                            <th className="px-3 py-2 text-right">Empenhado</th>
-                            <th className="px-3 py-2 text-right">Pago</th>
-                            <th className="px-3 py-2 text-right">Saldo Restante</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {linhasVisiveis.map((l, i) => (
-                            <tr key={i} className={cn('border-t border-line text-sm', normalized && (containsQuery(l.proj) || containsQuery(l.cod)) && 'bg-amber-50/70')}>
-                              <td className="py-3 pl-5 pr-3 font-semibold text-ink">{l.orgao}</td>
-                              <td className="px-3 py-3">
-                                <span className="block text-base font-bold text-brand tabular-nums">{matchLabel(l.cod)}</span>
-                                <span className="mt-0.5 block text-xs leading-snug text-ink-soft">{matchLabel(l.proj)}</span>
-                              </td>
-                              <td className="px-3 py-3">
-                                <span className="inline-flex rounded-full bg-blue-50 px-2.5 py-1 text-xs font-semibold leading-tight text-blue-800">{l.coord}</span>
-                              </td>
-                              <td className="px-3 py-3 whitespace-nowrap text-right font-semibold text-ink tabular-nums">{l.orcado}</td>
-                              <td className="px-3 py-3 whitespace-nowrap text-right text-ink-soft tabular-nums">{l.emp}</td>
-                              <td className="px-3 py-3 whitespace-nowrap text-right font-semibold text-brand tabular-nums">{l.pago}</td>
-                              <td className="px-3 py-3 whitespace-nowrap text-right font-semibold text-ink tabular-nums">{l.saldo}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                )
-              })}
-            </Card>
-            )
-          })}
-        </div>
-      </div>
-
-      <div>
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <h3 className="font-archivo text-base font-bold text-ink">Mosaico de Recebimentos por Coordenação</h3>
-            <p className="text-sm text-ink-soft">Treemap proporcional ao valor recebido por cada coordenação</p>
-          </div>
-          <span className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Área = valor recebido</span>
-        </div>
-        <div className="grid w-full grid-cols-12 auto-rows-[32px] gap-1.5 overflow-hidden rounded-xl sm:auto-rows-[42px] lg:auto-rows-[48px]">
-          {treemap.map((m) => (
-            <div
-              key={m.label}
-              style={{
-                gridColumn: `${m.columnStart} / span ${m.columns}`,
-                gridRow: `${m.rowStart} / span ${m.rows}`,
-              }}
-              className={cn(
-                'flex min-w-0 flex-col justify-between rounded-lg p-2.5 shadow-sm transition-transform duration-200 hover:z-10 hover:-translate-y-0.5 hover:shadow-md sm:p-3',
-                mosaicTones[m.tone],
-              )}
-            >
-              <span className="text-xs font-semibold leading-tight sm:text-sm">{m.label}</span>
-              <span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-[11px] opacity-90 tabular-nums">
-                <span>{m.value}</span>
-                <span className="font-semibold">{(m.share * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 })}%</span>
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
-    </>
+    <Card className="border-l-4 border-l-amber-400 p-5">
+      <h2 className="font-archivo text-lg font-bold text-ink">Emendas Recebidas</h2>
+      <p className="mt-1 text-sm text-ink-soft">
+        Não há fonte no banco para as emendas recebidas. Por isso esta aba não exibe valores.
+      </p>
+    </Card>
   )
 }
 
 export function Emendas() {
   const [view, setView] = useState<View>('consolidado')
-  const [selectedEmenda, setSelectedEmenda] = useState<EmendaComDimensoes | null>(null)
-  const { data, loading, error } = useApi(getEmendas, [])
-  const emendas = data ?? []
+  const [nkAberta, setNkAberta] = useState<string | null>(null)
+  // Fica aqui, e não no `Consolidado`, para o termo sobreviver à ida ao Detalhe e à volta.
+  const [busca, setBusca] = useState('')
+  const filtrosReq = useApi(getFiltrosDashboard, [])
+  const ano = anoDaTela(filtrosReq.data?.anos)
+  const listaReq = useListaEmendas(ano)
+  const kpisReq = useKpisEmendas(ano)
+  // `useApi` mantém o `data` anterior enquanto a próxima resposta carrega, e com erro a lista antiga não é exibida.
+  // Com o ano já conhecido e sem resposta nem erro, a requisição da lista ainda não saiu: a tela espera.
+  const erroLista = listaReq.error
+  const linhas = erroLista ? [] : (listaReq.data?.itens ?? [])
+  const carregandoLista = listaReq.loading || (!erroLista && listaReq.data === null)
+  // Os KPIs seguem a mesma regra e são independentes da lista: a falha de um não esconde o outro.
+  const erroKpis = kpisReq.error
+  const kpis = erroKpis ? null : kpisReq.data
+  const carregandoKpis = kpisReq.loading || (!erroKpis && kpisReq.data === null)
+  const rotuloCompetencia = kpis ? competenciaTexto(kpis.competencia) : null
+  const emendaAberta = nkAberta === null ? null : (linhas.find((linha) => linha.nk_dotacao === nkAberta) ?? null)
+
+  let conteudo: ReactNode = null
+  if (view !== 'recebidas') {
+    if (filtrosReq.error) {
+      conteudo = <ErroApi erro={filtrosReq.error} />
+    } else if (filtrosReq.loading) {
+      conteudo = (
+        <Card className="p-8 text-center text-sm text-ink-soft">
+          <p role="status">Carregando emendas…</p>
+        </Card>
+      )
+    } else if (ano === null) {
+      conteudo = (
+        <Card className="p-8 text-center text-sm text-ink-soft">
+          <p role="status">Nenhuma dotação detalhada carregada</p>
+        </Card>
+      )
+    } else if (view === 'detalhe' && emendaAberta) {
+      conteudo = (
+        <Detalhe emenda={emendaAberta} ano={ano} rotuloCompetencia={rotuloCompetencia} onBack={() => setView('consolidado')} />
+      )
+    } else {
+      conteudo = (
+        <Consolidado
+          ano={ano}
+          kpis={kpis}
+          carregandoKpis={carregandoKpis}
+          erroKpis={erroKpis}
+          rotuloCompetencia={rotuloCompetencia}
+          linhas={linhas}
+          carregando={carregandoLista}
+          erro={erroLista}
+          busca={busca}
+          onBusca={setBusca}
+          onOpen={(nk) => {
+            setNkAberta(nk)
+            setView('detalhe')
+          }}
+        />
+      )
+    }
+  }
+
   return (
     <div className="flex w-full flex-col gap-4 px-4 py-6 sm:px-6 lg:px-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -796,14 +798,8 @@ export function Emendas() {
         </p>
         <SubNav view={view} onView={setView} />
       </div>
-      {loading && <Card className="p-8 text-center text-sm text-ink-soft">Carregando emendas…</Card>}
-      {error && <Card className="border-red-200 p-8 text-center text-sm text-red-600">Não foi possível carregar as emendas.</Card>}
-      {!loading && !error && view === 'consolidado' && (
-        <Consolidado emendas={emendas} onOpen={(emenda) => { setSelectedEmenda(emenda); setView('detalhe') }} />
-      )}
-      {!loading && !error && view === 'detalhe' && selectedEmenda && <Detalhe emenda={selectedEmenda} onBack={() => setView('consolidado')} />}
-      {!loading && !error && view === 'detalhe' && !selectedEmenda && <Consolidado emendas={emendas} onOpen={(emenda) => { setSelectedEmenda(emenda); setView('detalhe') }} />}
-      {!loading && !error && view === 'recebidas' && <Recebidas emendas={emendas} />}
+      {view === 'recebidas' && <Recebidas />}
+      {conteudo}
     </div>
   )
 }

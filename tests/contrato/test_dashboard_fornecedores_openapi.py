@@ -2,6 +2,11 @@
 
 - O schema versionado do front contém ``GET /v1/dashboard/fornecedores`` e
   ``GET /v1/dashboard/fornecedores/{cnpj}``.
+- O schema versionado do front contém ``GET /v1/dashboard/emendas/empenhos`` (só ``get``) e os
+  schemas ``RespostaEmpenhosEmendas``, ``ItemEmpenhoEmenda`` e ``TotaisEmpenhosEmendas``.
+- ``front-end-next/lib/api-types.ts``, gerado por ``npm run gerar:tipos`` a partir do schema,
+  cita a rota de emendas e os três schemas. Os tipos são lidos como texto UTF-8: esquecer o
+  ``gerar:tipos`` depois de regenerar o schema falha a suíte.
 - O arquivo coincide com ``create_app(contexto=...).openapi()``. Os dois lados passam pela mesma
   serialização do comando de ``front-end-next/README.md``
   (``json.dumps(..., sort_keys=True, ensure_ascii=False, indent=2)``) antes de comparar as
@@ -30,7 +35,10 @@ from smdhc_etl.services.leitura import ConsultaView, DescricaoView, PaginaView
 
 RAIZ: Final = Path(__file__).resolve().parents[2]
 SCHEMA_DO_FRONT: Final = RAIZ / "front-end-next" / "schema.openapi.json"
+API_TYPES_DO_FRONT: Final = RAIZ / "front-end-next" / "lib" / "api-types.ts"
 ROTAS_FORNECEDORES: Final = ("/v1/dashboard/fornecedores", "/v1/dashboard/fornecedores/{cnpj}")
+ROTAS_EMENDAS: Final = ("/v1/dashboard/emendas/empenhos",)
+SCHEMAS_EMENDAS: Final = ("RespostaEmpenhosEmendas", "ItemEmpenhoEmenda", "TotaisEmpenhosEmendas")
 COMANDO_DE_REGENERACAO: Final = (
     '.venv/bin/python -c "import json; from smdhc_etl.api.app import create_app; '
     'print(json.dumps(create_app().openapi(), ensure_ascii=False, indent=2, sort_keys=True))" '
@@ -121,6 +129,29 @@ def test_schema_do_front_contem_as_rotas_de_fornecedores(caminho: str) -> None:
     paths = _openapi_do_front()["paths"]
     assert caminho in paths
     assert "get" in paths[caminho]
+
+
+@pytest.mark.parametrize("caminho", ROTAS_EMENDAS)
+def test_schema_do_front_contem_a_rota_de_emendas(caminho: str) -> None:
+    documento = _openapi_do_front()
+    paths = documento["paths"]
+    assert caminho in paths, f"{caminho} ausente de paths; regenere com `{COMANDO_DE_REGENERACAO}`"
+    assert set(paths[caminho]) == {"get"}
+
+    schemas = documento["components"]["schemas"]
+    ausentes = [nome for nome in SCHEMAS_EMENDAS if nome not in schemas]
+    assert not ausentes, (
+        f"components.schemas sem {', '.join(ausentes)}; regenere com `{COMANDO_DE_REGENERACAO}`"
+    )
+
+
+def test_api_types_do_front_contem_a_rota_e_os_schemas_de_emendas() -> None:
+    texto = API_TYPES_DO_FRONT.read_text(encoding="utf-8")
+    ausentes = [item for item in (*ROTAS_EMENDAS, *SCHEMAS_EMENDAS) if item not in texto]
+    assert not ausentes, (
+        f"front-end-next/lib/api-types.ts sem {', '.join(ausentes)}; rode `npm run gerar:tipos` "
+        "em front-end-next/ depois de regenerar o schema."
+    )
 
 
 def test_schema_do_front_coincide_com_o_openapi_da_aplicacao() -> None:

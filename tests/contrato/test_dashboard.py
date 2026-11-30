@@ -320,6 +320,7 @@ _ROTAS = {
     "/v1/dashboard/processos/{cod_processo}",
     "/v1/dashboard/fornecedores",
     "/v1/dashboard/fornecedores/{cnpj}",
+    "/v1/dashboard/emendas/empenhos",
 }
 
 

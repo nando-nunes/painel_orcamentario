@@ -5,14 +5,6 @@ export function cn(...parts: Array<string | false | null | undefined>) {
 }
 
 /* Brazilian currency + number helpers ------------------------------------- */
-export function brl(n: number) {
-  return n.toLocaleString('pt-BR', {
-    style: 'currency',
-    currency: 'BRL',
-    minimumFractionDigits: 2,
-  })
-}
-
 /** Formata valores monetários abreviados, mantendo a convenção visual do produto. */
 export function formatBRLCompacto(n: number): string {
   const magnitude = Math.abs(n)
@@ -119,7 +111,11 @@ export function toneForPct(pct: number) {
   return { bar: 'bg-emerald-500', text: 'text-emerald-700' }
 }
 
-export function ProgressBar({ pct, className }: { pct: number; className?: string }) {
+/**
+ * Barra de execução; `pct` é a largura em pontos percentuais (0 a 100). Sem `rotulo`, o texto ao lado é `{pct}%`.
+ * Com `rotulo`, o texto é exatamente o recebido (por exemplo o Traço de um percentual indefinido, com `pct` 0).
+ */
+export function ProgressBar({ pct, rotulo, className }: { pct: number; rotulo?: string; className?: string }) {
   const tone = toneForPct(pct)
   return (
     <div className={cn('flex items-center gap-2', className)}>
@@ -129,8 +125,14 @@ export function ProgressBar({ pct, className }: { pct: number; className?: strin
           style={{ width: `${Math.min(pct, 100)}%` }}
         />
       </div>
-      <span className={cn('w-9 text-right text-xs font-semibold tabular-nums', tone.text)}>
-        {pct}%
+      <span
+        className={cn(
+          'text-right text-xs font-semibold tabular-nums',
+          rotulo === undefined ? 'w-9' : 'min-w-9 shrink-0 whitespace-nowrap',
+          tone.text,
+        )}
+      >
+        {rotulo ?? `${pct}%`}
       </span>
     </div>
   )
@@ -209,16 +211,6 @@ export function Calendar({ className, strokeWidth = 2 }: IconProps) {
     <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="4" width="18" height="18" rx="2" />
       <path d="M16 2v4M8 2v4M3 10h18" />
-    </svg>
-  )
-}
-export function Handshake({ className, strokeWidth = 2 }: IconProps) {
-  return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="m11 17 2 2a1 1 0 1 0 3-3" />
-      <path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.9-3.9a2 2 0 0 0-2.8 0l-1.6 1.6a1 1 0 1 1-3-3l2.6-2.6a4 4 0 0 1 5 0l.6.4a2 2 0 0 0 1.6.4" />
-      <path d="m21 3-2 2-3 3" />
-      <path d="M3 12v-1" />
     </svg>
   )
 }

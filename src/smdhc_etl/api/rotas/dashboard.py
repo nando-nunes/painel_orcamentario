@@ -7,6 +7,7 @@
 - ``/processos/{cod_processo}``: resumo financeiro, empenhos e seções de um processo.
 - ``/fornecedores``: credores agregados, tags por elemento de despesa, totais e anos disponíveis.
 - ``/fornecedores/{cnpj}``: distribuição por órgão, contratos e empenhos de um CNPJ de 14 dígitos.
+- ``/emendas/empenhos``: notas de empenho de emenda parlamentar, com totais, filtradas do catálogo.
 
 Parâmetro desconhecido, valor repetido em parâmetro de valor único e filtro que não vale para a
 fonte do ano respondem 422 ``application/problem+json``. Não importa ``smdhc_etl.db``,
@@ -25,6 +26,7 @@ from smdhc_etl.services.cadastro_contratos import Operador
 from smdhc_etl.services.dashboard import (
     ConsultaDetalheFornecedor,
     ConsultaDetalheProcesso,
+    ConsultaEmpenhosEmendas,
     ConsultaFornecedores,
     ConsultaProcessos,
     ErroConsultaDashboard,
@@ -34,6 +36,7 @@ from smdhc_etl.services.dashboard import (
     RespostaKpisDashboard,
     ServicoDashboard,
 )
+from smdhc_etl.services.dashboard_emendas import RespostaEmpenhosEmendas
 from smdhc_etl.services.dashboard_fornecedores import (
     RespostaDetalheFornecedor,
     RespostaListaFornecedores,
@@ -65,6 +68,9 @@ _PARAMETROS_LISTA_FORNECEDORES: Final = frozenset(
 _PARAMETROS_REPETIVEIS_FORNECEDORES: Final = frozenset({"cod_elemento"})
 _PARAMETROS_DETALHE_FORNECEDOR: Final = frozenset(
     {"ano_empenho", "limite_empenhos", "deslocamento_empenhos"}
+)
+_PARAMETROS_EMPENHOS_EMENDAS: Final = frozenset(
+    {"ano_empenho", "cod_projeto_atividade", "limite", "deslocamento"}
 )
 
 _PROBLEMA: Final[dict[str, Any]] = {
@@ -145,6 +151,17 @@ _RESPOSTAS_DETALHE_FORNECEDOR: Final[dict[int | str, dict[str, Any]]] = {
             "``cnpj`` fora de 14 dígitos num único segmento (inclusive CPF, com ou sem pontuação, "
             "pontuação sem barra ou letras), parâmetro desconhecido ou repetido, ou valor fora "
             "do intervalo. O documento recebido não é ecoado na resposta."
+        ),
+    },
+    503: _RESPOSTAS_BUSCA_PROCESSOS[503],
+}
+_RESPOSTAS_EMPENHOS_EMENDAS: Final[dict[int | str, dict[str, Any]]] = {
+    422: {
+        **_PROBLEMA,
+        "description": (
+            "Parâmetro desconhecido ou repetido, ``limite`` fora de 1 a 500, ``deslocamento`` "
+            "negativo, ``ano_empenho`` fora de 2000 a 2100 ou ``cod_projeto_atividade`` fora do "
+            "padrão (letras e dígitos, de 1 a 20 caracteres)."
         ),
     },
     503: _RESPOSTAS_BUSCA_PROCESSOS[503],
@@ -490,3 +507,45 @@ def obter_fornecedor(
         )
     except ErroConsultaDashboard as exc:
         raise ErroParametroConsulta(exc.detalhe, erros=exc.erros) from exc
+
+
+@router.get(
+    "/emendas/empenhos",
+    response_model=RespostaEmpenhosEmendas,
+    responses=_RESPOSTAS_EMPENHOS_EMENDAS,
+    summary="Notas de empenho de emenda parlamentar, filtradas do catálogo em memória",
+)
+def obter_empenhos_emendas(
+    request: Request,
+    _operador: Annotated[Operador, Depends(obter_operador)],
+    servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
+    ano_empenho: Annotated[
+        int | None,
+        Query(
+            ge=2000,
+            le=2100,
+            description="Ano dos empenhos. Sem o parâmetro, vale todo o cache.",
+        ),
+    ] = None,
+    cod_projeto_atividade: Annotated[
+        str | None,
+        Query(
+            pattern=r"^[0-9A-Za-z]{1,20}$",
+            description="PA único; o Detalhe da emenda pede só as notas desse PA.",
+        ),
+    ] = None,
+    limite: Annotated[int, Query(ge=1, le=500, description="Notas por página.")] = 200,
+    deslocamento: Annotated[int, Query(ge=0, description="Notas a pular (paginação).")] = 0,
+) -> RespostaEmpenhosEmendas:
+    """Filtra ``is_emenda_parlamentar`` no catálogo em memória das etapas 6 e 7 (sem nova carga
+    de ``vw_empenho_atual`` e sem consulta SQL própria). ``total`` e ``totais`` cobrem o recorte
+    inteiro, não só a página."""
+    _conferir_parametros(request, _PARAMETROS_EMPENHOS_EMENDAS, frozenset())
+    return servico.obter_empenhos_emendas(
+        ConsultaEmpenhosEmendas(
+            ano_empenho=ano_empenho,
+            cod_projeto_atividade=cod_projeto_atividade,
+            limite=limite,
+            deslocamento=deslocamento,
+        )
+    )

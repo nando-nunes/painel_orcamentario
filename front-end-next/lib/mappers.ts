@@ -12,7 +12,7 @@ import { formatBRL, formatPercent, paraNumero } from '@/lib/decimal'
 /* Não existe temática no banco. A temática sai do nome do PA (pautaPorNome) e, em três
    PAs que mudam de tema conforme o fundo, do órgão (pautaDe). */
 
-function pautaPorNome(paNome?: string): string {
+export function pautaPorNome(paNome?: string): string {
   const t = (paNome || "").toLowerCase();
   if (!t) return "";
   const tem = (...termos: string[]) => termos.some((x) => t.includes(x));
@@ -43,7 +43,7 @@ const ORGAO_FUMCAD = '90' // Fundo Municipal dos Direitos da Criança e do Adole
 
 type PaParaTema = Pick<ProjetoAtividadeDashboard, 'cod_projeto_atividade' | 'desc_projeto_atividade'>
 
-function pautaDe(pa: PaParaTema, codOrgao: string | null): string {
+export function pautaDe(pa: PaParaTema, codOrgao: string | null): string {
   if (pa.cod_projeto_atividade === "2803") return codOrgao === ORGAO_FMID ? "Pessoa Idosa" : "Criança e Adolescente";
   if (pa.cod_projeto_atividade === "3002") return codOrgao === ORGAO_FAASP ? "Segurança Alimentar e Nutricional" : "Gestão e Suporte Administrativo";
   if (pa.cod_projeto_atividade === "1220") return codOrgao === ORGAO_FUMCAD ? "Criança e Adolescente" : "Gestão e Suporte Administrativo";
@@ -61,6 +61,25 @@ export function temasDoProjeto(pa: ProjetoAtividadeDashboard, orgaosSelecionados
     : pa.cod_orgaos
   if (orgaos.length === 0) return orgaosSelecionados.length ? [] : [pautaDe(pa, null)]
   return Array.from(new Set(orgaos.map((orgao) => pautaDe(pa, orgao)))).sort((a, b) => a.localeCompare(b, 'pt-BR'))
+}
+
+/**
+ * Temática provisória de uma linha de `dotacao_atual`, pela mesma heurística da Visão Executiva
+ * (`pautaDe` e `pautaPorNome`, sem cópia). Com `cod_projeto_atividade`, delega a `pautaDe`, que
+ * também olha o órgão da linha; sem código, cai em `pautaPorNome` sobre o nome do PA, e em
+ * "Outras" quando o nome não casa com nenhuma temática.
+ */
+export function temaDaLinhaDotacao(
+  linha: Pick<
+    components['schemas']['LinhaDotacaoAtual'],
+    'cod_projeto_atividade' | 'desc_projeto_atividade' | 'cod_orgao'
+  >,
+): string {
+  const { cod_projeto_atividade, desc_projeto_atividade, cod_orgao } = linha
+  if (cod_projeto_atividade != null) {
+    return pautaDe({ cod_projeto_atividade, desc_projeto_atividade: desc_projeto_atividade ?? null }, cod_orgao ?? null)
+  }
+  return pautaPorNome(desc_projeto_atividade ?? undefined) || 'Outras'
 }
 
 /* Árvore de dotações -------------------------------------------------------- */
@@ -367,36 +386,4 @@ export function descreverRecorte({ ano, tags, busca }: RecorteFornecedores): str
   const termo = (busca ?? '').trim().replace(/\s+/g, ' ')
   if (termo) partes.push(`busca “${termo}”`)
   return partes.join(' · ')
-}
-
-
-export function buildEmendas(linhas: any[]) {
-  const pas = new Map<string, any>();
-
-  for (const l of linhas) {
-    if (!/^9\d{3}$/.test(l.pa)) continue;
-    if (!pas.has(l.pa)) {
-      pas.set(l.pa, {
-        sk_emenda: parseInt(l.pa, 10),
-        sk_parlamentar: 0,
-        cod_emenda: l.pa,
-        desc_dotacao: l.paNome || 'Emenda Parlamentar',
-        vl_autorizado: 0,
-        vl_empenhado: 0,
-        vl_pago: 0,
-        sk_dotacao: 0,
-        nom_parlamentar: l.vincPmsp ? l.vincPmsp.replace(/Emenda(s)? Parlamentar(es)? -/i, '').trim() : 'Não identificado',
-        sigla_partido: null,
-        cod_dotacao: l.rubrica || '',
-        sigla_orgao: l.orgaoNome || l.orgao || '',
-        coordenacao: l.orgao || ''
-      });
-    }
-    const p = pas.get(l.pa);
-    p.vl_autorizado += l.atualizado || 0;
-    p.vl_empenhado += l.empenhado || 0;
-    p.vl_pago += l.pago || 0;
-  }
-
-  return Array.from(pas.values());
 }

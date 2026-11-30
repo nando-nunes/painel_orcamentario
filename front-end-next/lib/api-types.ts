@@ -387,6 +387,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/dashboard/emendas/empenhos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Notas de empenho de emenda parlamentar, filtradas do catálogo em memória
+         * @description Filtra ``is_emenda_parlamentar`` no catálogo em memória das etapas 6 e 7 (sem nova carga
+         *     de ``vw_empenho_atual`` e sem consulta SQL própria). ``total`` e ``totais`` cobrem o recorte
+         *     inteiro, não só a página.
+         */
+        get: operations["obter_empenhos_emendas_v1_dashboard_emendas_empenhos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/dashboard/filtros": {
         parameters: {
             query?: never;
@@ -1278,6 +1300,68 @@ export interface components {
             quantidade_empenhos: number;
             /** Quantidade Orgaos */
             quantidade_orgaos: number;
+        };
+        /**
+         * ItemEmpenhoEmenda
+         * @description Uma nota de empenho de emenda parlamentar.
+         */
+        ItemEmpenhoEmenda: {
+            /** Ano Empenho */
+            ano_empenho: number;
+            /**
+             * Cnpj Credor
+             * @description Nulo quando não tem exatamente 14 dígitos.
+             */
+            cnpj_credor: string | null;
+            /** Cod Elemento */
+            cod_elemento: string | null;
+            /** Cod Empenho */
+            cod_empenho: number;
+            /** Cod Orgao */
+            cod_orgao: string | null;
+            /**
+             * Cod Processo
+             * @description Nulo quando a linha é a Sentinela_Sem_Processo.
+             */
+            cod_processo: string | null;
+            /** Cod Projeto Atividade */
+            cod_projeto_atividade: string | null;
+            /**
+             * Credor Exibicao
+             * @description Já mascarado na construção do catálogo.
+             */
+            credor_exibicao: string | null;
+            /** Data Emissao */
+            data_emissao: string | null;
+            /** Desc Elemento */
+            desc_elemento: string | null;
+            /** Desc Orgao */
+            desc_orgao: string | null;
+            /** Desc Projeto Atividade */
+            desc_projeto_atividade: string | null;
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /** Objeto */
+            objeto: string | null;
+            /** Origem */
+            origem: string | null;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            situacao: components["schemas"]["SituacaoEmpenho"];
         };
         /**
          * ItemFornecedor
@@ -3859,6 +3943,35 @@ export interface components {
             resumo: components["schemas"]["ResumoFornecedor"];
         };
         /**
+         * RespostaEmpenhosEmendas
+         * @description Resposta de ``GET /v1/dashboard/emendas/empenhos``.
+         */
+        RespostaEmpenhosEmendas: {
+            /**
+             * Ano Empenho
+             * @description Eco do filtro recebido; nulo quando ausente.
+             */
+            ano_empenho: number | null;
+            catalogo: components["schemas"]["CatalogoInfo"];
+            /**
+             * Cod Projeto Atividade
+             * @description Eco do filtro recebido; nulo quando ausente.
+             */
+            cod_projeto_atividade: string | null;
+            /** Deslocamento */
+            deslocamento: number;
+            /** Itens */
+            itens: components["schemas"]["ItemEmpenhoEmenda"][];
+            /** Limite */
+            limite: number;
+            totais: components["schemas"]["TotaisEmpenhosEmendas"];
+            /**
+             * Total
+             * @description Tamanho do Recorte_Emendas inteiro, não só da página.
+             */
+            total: number;
+        };
+        /**
          * RespostaFiltrosDashboard
          * @description Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.
          */
@@ -4237,6 +4350,32 @@ export interface components {
         };
         /** @enum {string} */
         TipoExportacao: "cargas" | "requisicoes" | "erros";
+        /**
+         * TotaisEmpenhosEmendas
+         * @description Totais do Recorte_Emendas inteiro, independentes de ``limite``/``deslocamento``.
+         */
+        TotaisEmpenhosEmendas: {
+            /**
+             * Empenhado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            empenhado: string;
+            /**
+             * Liquidado
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            liquidado: string;
+            /**
+             * Pago
+             * @description Valor em reais como texto decimal com 2 casas.
+             * @example 1234.50
+             */
+            pago: string;
+            /** Quantidade Empenhos */
+            quantidade_empenhos: number;
+        };
         /**
          * TotaisLista
          * @description Totais da Lista_Filtrada inteira, sem efeito de ``limite`` e ``deslocamento``.
@@ -5057,6 +5196,55 @@ export interface operations {
                 };
             };
             /** @description Banco de dados indisponível ou sem credencial de leitura. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    obter_empenhos_emendas_v1_dashboard_emendas_empenhos_get: {
+        parameters: {
+            query?: {
+                /** @description Ano dos empenhos. Sem o parâmetro, vale todo o cache. */
+                ano_empenho?: number | null;
+                /** @description PA único; o Detalhe da emenda pede só as notas desse PA. */
+                cod_projeto_atividade?: string | null;
+                /** @description Notas por página. */
+                limite?: number;
+                /** @description Notas a pular (paginação). */
+                deslocamento?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RespostaEmpenhosEmendas"];
+                };
+            };
+            /** @description Parâmetro desconhecido ou repetido, ``limite`` fora de 1 a 500, ``deslocamento`` negativo, ``ano_empenho`` fora de 2000 a 2100 ou ``cod_projeto_atividade`` fora do padrão (letras e dígitos, de 1 a 20 caracteres). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemaDetalhe"];
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado. */
             503: {
                 headers: {
                     [name: string]: unknown;

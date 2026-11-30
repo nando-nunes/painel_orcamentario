@@ -1501,6 +1501,208 @@
         "title": "ItemBuscaProcesso",
         "type": "object"
       },
+      "ItemEmpenhoEmenda": {
+        "additionalProperties": false,
+        "description": "Uma nota de empenho de emenda parlamentar.",
+        "properties": {
+          "ano_empenho": {
+            "title": "Ano Empenho",
+            "type": "integer"
+          },
+          "cnpj_credor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulo quando não tem exatamente 14 dígitos.",
+            "title": "Cnpj Credor"
+          },
+          "cod_elemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Elemento"
+          },
+          "cod_empenho": {
+            "title": "Cod Empenho",
+            "type": "integer"
+          },
+          "cod_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Orgao"
+          },
+          "cod_processo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Nulo quando a linha é a Sentinela_Sem_Processo.",
+            "title": "Cod Processo"
+          },
+          "cod_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cod Projeto Atividade"
+          },
+          "credor_exibicao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Já mascarado na construção do catálogo.",
+            "title": "Credor Exibicao"
+          },
+          "data_emissao": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Emissao"
+          },
+          "desc_elemento": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Elemento"
+          },
+          "desc_orgao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Orgao"
+          },
+          "desc_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Desc Projeto Atividade"
+          },
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "objeto": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Objeto"
+          },
+          "origem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origem"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "situacao": {
+            "$ref": "#/components/schemas/SituacaoEmpenho"
+          }
+        },
+        "required": [
+          "ano_empenho",
+          "cod_empenho",
+          "data_emissao",
+          "cod_processo",
+          "cod_orgao",
+          "desc_orgao",
+          "cod_projeto_atividade",
+          "desc_projeto_atividade",
+          "cod_elemento",
+          "desc_elemento",
+          "credor_exibicao",
+          "cnpj_credor",
+          "objeto",
+          "origem",
+          "empenhado",
+          "liquidado",
+          "pago",
+          "situacao"
+        ],
+        "title": "ItemEmpenhoEmenda",
+        "type": "object"
+      },
       "ItemFornecedor": {
         "additionalProperties": false,
         "description": "Um credor agregado (ou o grupo de pessoa física) na lista.",
@@ -12537,6 +12739,74 @@
         "title": "RespostaDetalheFornecedor",
         "type": "object"
       },
+      "RespostaEmpenhosEmendas": {
+        "additionalProperties": false,
+        "description": "Resposta de ``GET /v1/dashboard/emendas/empenhos``.",
+        "properties": {
+          "ano_empenho": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Eco do filtro recebido; nulo quando ausente.",
+            "title": "Ano Empenho"
+          },
+          "catalogo": {
+            "$ref": "#/components/schemas/CatalogoInfo"
+          },
+          "cod_projeto_atividade": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Eco do filtro recebido; nulo quando ausente.",
+            "title": "Cod Projeto Atividade"
+          },
+          "deslocamento": {
+            "title": "Deslocamento",
+            "type": "integer"
+          },
+          "itens": {
+            "items": {
+              "$ref": "#/components/schemas/ItemEmpenhoEmenda"
+            },
+            "title": "Itens",
+            "type": "array"
+          },
+          "limite": {
+            "title": "Limite",
+            "type": "integer"
+          },
+          "totais": {
+            "$ref": "#/components/schemas/TotaisEmpenhosEmendas"
+          },
+          "total": {
+            "description": "Tamanho do Recorte_Emendas inteiro, não só da página.",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ano_empenho",
+          "cod_projeto_atividade",
+          "itens",
+          "total",
+          "limite",
+          "deslocamento",
+          "totais",
+          "catalogo"
+        ],
+        "title": "RespostaEmpenhosEmendas",
+        "type": "object"
+      },
       "RespostaFiltrosDashboard": {
         "additionalProperties": false,
         "description": "Resposta de ``GET /v1/dashboard/filtros``: os anos, do mais recente ao mais antigo.",
@@ -13416,6 +13686,51 @@
           "erros"
         ],
         "type": "string"
+      },
+      "TotaisEmpenhosEmendas": {
+        "additionalProperties": false,
+        "description": "Totais do Recorte_Emendas inteiro, independentes de ``limite``/``deslocamento``.",
+        "properties": {
+          "empenhado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Empenhado",
+            "type": "string"
+          },
+          "liquidado": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Liquidado",
+            "type": "string"
+          },
+          "pago": {
+            "description": "Valor em reais como texto decimal com 2 casas.",
+            "examples": [
+              "1234.50"
+            ],
+            "pattern": "^-?\\d+\\.\\d{2}$",
+            "title": "Pago",
+            "type": "string"
+          },
+          "quantidade_empenhos": {
+            "title": "Quantidade Empenhos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "empenhado",
+          "liquidado",
+          "pago",
+          "quantidade_empenhos"
+        ],
+        "title": "TotaisEmpenhosEmendas",
+        "type": "object"
       },
       "TotaisLista": {
         "additionalProperties": false,
@@ -15095,6 +15410,118 @@
           }
         },
         "summary": "Árvore de dotações por projeto/atividade e natureza de despesa",
+        "tags": [
+          "dashboard"
+        ]
+      }
+    },
+    "/v1/dashboard/emendas/empenhos": {
+      "get": {
+        "description": "Filtra ``is_emenda_parlamentar`` no catálogo em memória das etapas 6 e 7 (sem nova carga\nde ``vw_empenho_atual`` e sem consulta SQL própria). ``total`` e ``totais`` cobrem o recorte\ninteiro, não só a página.",
+        "operationId": "obter_empenhos_emendas_v1_dashboard_emendas_empenhos_get",
+        "parameters": [
+          {
+            "description": "Ano dos empenhos. Sem o parâmetro, vale todo o cache.",
+            "in": "query",
+            "name": "ano_empenho",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Ano dos empenhos. Sem o parâmetro, vale todo o cache.",
+              "title": "Ano Empenho"
+            }
+          },
+          {
+            "description": "PA único; o Detalhe da emenda pede só as notas desse PA.",
+            "in": "query",
+            "name": "cod_projeto_atividade",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9A-Za-z]{1,20}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "PA único; o Detalhe da emenda pede só as notas desse PA.",
+              "title": "Cod Projeto Atividade"
+            }
+          },
+          {
+            "description": "Notas por página.",
+            "in": "query",
+            "name": "limite",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "description": "Notas por página.",
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limite",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Notas a pular (paginação).",
+            "in": "query",
+            "name": "deslocamento",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Notas a pular (paginação).",
+              "minimum": 0,
+              "title": "Deslocamento",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RespostaEmpenhosEmendas"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Parâmetro desconhecido ou repetido, ``limite`` fora de 1 a 500, ``deslocamento`` negativo, ``ano_empenho`` fora de 2000 a 2100 ou ``cod_projeto_atividade`` fora do padrão (letras e dígitos, de 1 a 20 caracteres)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemaDetalhe"
+                }
+              },
+              "application/problem+json": {}
+            },
+            "description": "Banco de dados indisponível, sem credencial de leitura, ou catálogo de processos que não pôde ser carregado."
+          }
+        },
+        "summary": "Notas de empenho de emenda parlamentar, filtradas do catálogo em memória",
         "tags": [
           "dashboard"
         ]

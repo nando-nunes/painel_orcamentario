@@ -154,28 +154,6 @@ export interface DParlamentar {
   /** Coluna Postgres: `sk_partido`. */ sk_partido: number | null
 }
 
-/** Fato Postgres: `fato_emenda`. */
-export interface FatoEmenda {
-  /** Coluna Postgres: `sk_emenda`. */ sk_emenda: number
-  /** Coluna Postgres: `sk_parlamentar`. */ sk_parlamentar: number
-  /** Coluna Postgres: `cod_emenda`. */ cod_emenda: string
-  /** Coluna Postgres: `vl_autorizado`. */ vl_autorizado: number
-  /** Coluna Postgres: `vl_empenhado`. */ vl_empenhado: number
-  /** Coluna Postgres: `vl_pago`. */ vl_pago: number
-  /** Coluna Postgres: `sk_dotacao`. */ sk_dotacao: number
-}
-
-/** Contrato da API `/emendas`, com dimensões necessárias à interface. */
-export interface EmendaComDimensoes extends FatoEmenda {
-  /** Coluna Postgres: `nom_parlamentar` (join de `d_parlamentar`). */ nom_parlamentar: string
-  /** Coluna Postgres: `sigla_partido` (join de `d_partido`). */ sigla_partido: string | null
-  /** Coluna Postgres: `nom_partido` (join de `d_partido`). */ nom_partido: string | null
-  /** Coluna Postgres: `cod_dotacao` (join de `d_dotacao`). */ cod_dotacao: string
-  /** Coluna Postgres: `desc_dotacao` (join de `d_dotacao`). */ desc_dotacao: string
-  /** Coluna Postgres: `sigla_orgao` (join opcional de `d_orgao`). */ sigla_orgao?: string | null
-  /** Coluna Postgres: `coordenacao`. */ coordenacao?: string | null
-}
-
 export interface FatoDotacaoSnapshot {
   /** Coluna Postgres: `data_extracao`. */ data_extracao: Date
   /** Coluna Postgres: `val_dotacao_inicial`. */ val_dotacao_inicial: number
