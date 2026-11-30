@@ -165,11 +165,17 @@ from collections import OrderedDict
 from collections.abc import Callable, Hashable
 import threading, time
 
+
 class CacheTtl[T]:
     """Um único valor. Carrega na primeira chamada e de novo depois do TTL."""
 
-    def __init__(self, carregar: Callable[[], T], *, ttl_s: float,
-                 relogio: Callable[[], float] = time.monotonic) -> None: ...
+    def __init__(
+        self,
+        carregar: Callable[[], T],
+        *,
+        ttl_s: float,
+        relogio: Callable[[], float] = time.monotonic,
+    ) -> None: ...
 
     def obter(self) -> T:
         """Devolve o valor vigente (ver Especificação formal)."""
@@ -185,8 +191,9 @@ class CacheTtl[T]:
 class CacheLruTtl[K: Hashable, V]:
     """Até `maximo` entradas, expulsa a menos usada, cada uma com validade `ttl_s`."""
 
-    def __init__(self, *, maximo: int, ttl_s: float,
-                 relogio: Callable[[], float] = time.monotonic) -> None: ...
+    def __init__(
+        self, *, maximo: int, ttl_s: float, relogio: Callable[[], float] = time.monotonic
+    ) -> None: ...
     def obter(self, chave: K) -> V | None: ...
     def guardar(self, chave: K, valor: V) -> None: ...
 ```
@@ -210,18 +217,25 @@ LIMITE_VALOR_CONTRATO_PLAUSIVEL: Final = Decimal("1E10")
 MIN_CARACTERES_BUSCA: Final = 3
 LIMITE_BUSCA_PADRAO, LIMITE_BUSCA_MAXIMO = 8, 50
 LIMITE_EMPENHOS_PADRAO, LIMITE_EMPENHOS_MAXIMO = 200, 500
-LIMITE_SECAO: Final = 200          # liquidações, compromissos
+LIMITE_SECAO: Final = 200  # liquidações, compromissos
 LIMITE_CONTRATOS: Final = 50
 
+
 # Funções puras
-def normalizar_processo(texto: str) -> str | None: ...          # 16 dígitos ou None
-def formatar_numero_sei(cod16: str) -> str: ...                 # NNNN.NNNN/NNNNNNN-N
-def variantes_processo(cod16: str) -> tuple[str, str]: ...      # (dígitos, formatado)
-def normalizar_busca(texto: str) -> str: ...                    # minúsculas, sem acento, espaços colapsados
+def normalizar_processo(texto: str) -> str | None: ...  # 16 dígitos ou None
+def formatar_numero_sei(cod16: str) -> str: ...  # NNNN.NNNN/NNNNNNN-N
+def variantes_processo(cod16: str) -> tuple[str, str]: ...  # (dígitos, formatado)
+def normalizar_busca(texto: str) -> str: ...  # minúsculas, sem acento, espaços colapsados
 def classificar_consulta(q: str | None) -> ConsultaClassificada: ...
-def construir_catalogo(linhas: Iterable[Mapping[str, Any]], *, carregado_em: datetime) -> CatalogoProcessos: ...
-def buscar(catalogo: CatalogoProcessos, consulta: ConsultaClassificada, limite: int) -> tuple[list[ItemBusca], int]: ...
-def resumir_financeiro(linhas: Sequence[LinhaEmpenho], contratos: SecaoContratos) -> ResumoFinanceiro: ...
+def construir_catalogo(
+    linhas: Iterable[Mapping[str, Any]], *, carregado_em: datetime
+) -> CatalogoProcessos: ...
+def buscar(
+    catalogo: CatalogoProcessos, consulta: ConsultaClassificada, limite: int
+) -> tuple[list[ItemBusca], int]: ...
+def resumir_financeiro(
+    linhas: Sequence[LinhaEmpenho], contratos: SecaoContratos
+) -> ResumoFinanceiro: ...
 def situacao_empenho(linha: LinhaEmpenho) -> SituacaoEmpenho: ...
 ```
 
@@ -231,9 +245,15 @@ def situacao_empenho(linha: LinhaEmpenho) -> SituacaoEmpenho: ...
 class RepositorioProcessos(Protocol):
     def empenhos_para_catalogo(self) -> list[dict[str, Any]]: ...
     def reservas_do_processo(self, codigos: Sequence[str]) -> list[dict[str, Any]]: ...
-    def contratos_do_processo(self, codigos: Sequence[str], *, limite: int) -> list[dict[str, Any]]: ...
-    def liquidacoes_do_processo(self, codigos: Sequence[str], *, ano_empenho: int, limite: int) -> list[dict[str, Any]]: ...
-    def compromissos_do_processo(self, codigos: Sequence[str], *, ano_empenho: int, limite: int) -> list[dict[str, Any]]: ...
+    def contratos_do_processo(
+        self, codigos: Sequence[str], *, limite: int
+    ) -> list[dict[str, Any]]: ...
+    def liquidacoes_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]: ...
+    def compromissos_do_processo(
+        self, codigos: Sequence[str], *, ano_empenho: int, limite: int
+    ) -> list[dict[str, Any]]: ...
 ```
 
 As funções `consulta_*` seguem o padrão da etapa 5 (retornam `Select`, compiladas por `db.sql.compilar`, valores sempre como parâmetro). Liquidações, compromissos e contratos devolvem as linhas da página com o total e as somas da consulta inteira em colunas de janela (`count(*) OVER ()`, `sum(...) OVER ()`), para ler a view uma vez só. O `LIMIT` é aplicado depois da janela, então o total é exato.
@@ -254,15 +274,20 @@ Colunas lidas por `consulta_empenhos_catalogo` (25): `ano_empenho`, `cod_empenho
 ### 4. `services/dashboard.py` (acréscimos)
 
 ```python
-class ServicoDashboard(Protocol):          # métodos novos, além dos três da etapa 5
+class ServicoDashboard(Protocol):  # métodos novos, além dos três da etapa 5
     def buscar_processos(self, consulta: ConsultaProcessos) -> RespostaBuscaProcessos: ...
     def obter_processo(self, consulta: ConsultaDetalheProcesso) -> RespostaProcessoSei: ...
 
+
 class ServicoDashboardPadrao:
-    def __init__(self, repositorio: RepositorioDashboard,
-                 repositorio_processos: RepositorioProcessos | None = None, *,
-                 ttl_cache_s: float = 1800.0,
-                 relogio: Callable[[], float] = time.monotonic) -> None: ...
+    def __init__(
+        self,
+        repositorio: RepositorioDashboard,
+        repositorio_processos: RepositorioProcessos | None = None,
+        *,
+        ttl_cache_s: float = 1800.0,
+        relogio: Callable[[], float] = time.monotonic,
+    ) -> None: ...
 ```
 
 Novas exceções (`ErroSmdhc`): `ErroProcessoNaoEncontrado` (404) e `ErroCatalogoProcessosIndisponivel` (503, a carga inicial falhou e não há snapshot anterior). O 422 reaproveita `ErroConsultaDashboard`.
@@ -340,25 +365,25 @@ Dinheiro sai como texto com 2 casas (`"1234.50"`) ou `null`, com os tipos `Dinhe
 ### Linha do cache (interna, não sai pela API)
 
 ```python
-class LinhaEmpenho(NamedTuple):      # tuple: 50 a 80 MB para 44.083 linhas
+class LinhaEmpenho(NamedTuple):  # tuple: 50 a 80 MB para 44.083 linhas
     ano_empenho: int
     cod_empenho: int
     data_emissao: date | None
     num_reserva: int | None
-    cod_processo: str                # 16 dígitos; em linhas_sem_processo, o valor bruto ("000000000000")
-    origem: str                      # "PAINEL" | "SOF_API"
+    cod_processo: str  # 16 dígitos; em linhas_sem_processo, o valor bruto ("000000000000")
+    origem: str  # "PAINEL" | "SOF_API"
     cod_orgao: str | None
-    desc_orgao: str | None           # já mascarado
+    desc_orgao: str | None  # já mascarado
     desc_unidade: str | None
     cod_projeto_atividade: str | None
-    desc_projeto_atividade: str | None   # já mascarado (descrição de PA de emenda traz proponente)
+    desc_projeto_atividade: str | None  # já mascarado (descrição de PA de emenda traz proponente)
     cod_elemento: str | None
     desc_elemento: str | None
     desc_politica: str | None
-    is_emenda_parlamentar: bool      # vw_empenho_atual.is_emenda_parlamentar; nunca nula (ver Medições). Reservada para a etapa 8
+    is_emenda_parlamentar: bool  # vw_empenho_atual.is_emenda_parlamentar; nunca nula (ver Medições). Reservada para a etapa 8
     cnpj_credor: str | None
-    credor_exibicao: str | None      # já passou por mascarar_nome_credor
-    objeto: str | None               # já passou por mascarar_json (objeto do empenho, não o de contrato)
+    credor_exibicao: str | None  # já passou por mascarar_nome_credor
+    objeto: str | None  # já passou por mascarar_json (objeto do empenho, não o de contrato)
     val_total_empenhado: Decimal
     val_anulado_empenho: Decimal
     val_empenhado_liquido: Decimal | None
@@ -378,30 +403,34 @@ class LinhaEmpenho(NamedTuple):      # tuple: 50 a 80 MB para 44.083 linhas
 
 ```python
 class CatalogoInfo(BaseModel):
-    total_processos: int            # 3.154 hoje
+    total_processos: int  # 3.154 hoje
     total_empenhos: int
-    empenhos_sem_processo: int      # len(linhas_sem_processo): 514 hoje, fora de total_processos e de total_empenhos
+    empenhos_sem_processo: (
+        int  # len(linhas_sem_processo): 514 hoje, fora de total_processos e de total_empenhos
+    )
     carregado_em: datetime
     ttl_s: float
 
+
 class ItemBuscaProcesso(BaseModel):
-    cod_processo: str               # 16 dígitos
-    numero_sei: str                 # NNNN.NNNN/NNNNNNN-N
+    cod_processo: str  # 16 dígitos
+    numero_sei: str  # NNNN.NNNN/NNNNNNN-N
     correspondencia: Correspondencia
-    desc_orgao: str | None          # órgão com maior empenhado
+    desc_orgao: str | None  # órgão com maior empenhado
     quantidade_orgaos: int
-    credor_exibicao: str | None     # credor com maior empenhado
+    credor_exibicao: str | None  # credor com maior empenhado
     cnpj_credor: str | None
     quantidade_credores: int
-    objeto: str | None              # objeto do empenho mais recente que tem objeto
-    anos_empenho: list[int]         # decrescente
+    objeto: str | None  # objeto do empenho mais recente que tem objeto
+    anos_empenho: list[int]  # decrescente
     quantidade_empenhos: int
     empenhado_liquido: Dinheiro
+
 
 class RespostaBuscaProcessos(BaseModel):
     consulta: str | None
     itens: list[ItemBuscaProcesso]
-    total: int                      # processos que casam, não só os devolvidos
+    total: int  # processos que casam, não só os devolvidos
     limite: int
     catalogo: CatalogoInfo
 ```
@@ -410,16 +439,17 @@ class RespostaBuscaProcessos(BaseModel):
 class CabecalhoProcesso(BaseModel):
     cod_processo: str
     numero_sei: str
-    orgaos: list[OrgaoProcesso]          # até 5, por empenhado desc; mais `total_orgaos`
+    orgaos: list[OrgaoProcesso]  # até 5, por empenhado desc; mais `total_orgaos`
     total_orgaos: int
-    unidades: list[str]                  # até 5
-    credores: list[CredorProcesso]       # até 20: credor_exibicao, cnpj_credor, empenhado_liquido
+    unidades: list[str]  # até 5
+    credores: list[CredorProcesso]  # até 20: credor_exibicao, cnpj_credor, empenhado_liquido
     total_credores: int
-    objetos: list[str]                   # até 5, vazio antes de 2026
-    projetos_atividades: list[RotuloCodigo]   # cod + descrição, até 20
-    elementos: list[RotuloCodigo]        # cod_elemento + desc_elemento, até 20
-    politicas: list[str]                 # desc_politica, até 20
-    anos_empenho: list[ResumoAno]        # um item por ano, decrescente
+    objetos: list[str]  # até 5, vazio antes de 2026
+    projetos_atividades: list[RotuloCodigo]  # cod + descrição, até 20
+    elementos: list[RotuloCodigo]  # cod_elemento + desc_elemento, até 20
+    politicas: list[str]  # desc_politica, até 20
+    anos_empenho: list[ResumoAno]  # um item por ano, decrescente
+
 
 class ResumoAno(BaseModel):
     ano_empenho: int
@@ -429,35 +459,50 @@ class ResumoAno(BaseModel):
     liquidado: Dinheiro
     pago: Dinheiro
 
-class ResumoFinanceiro(BaseModel):        # o processo inteiro, todos os anos
-    valor_contrato: Dinheiro | None       # None quando não há contrato plausível
+
+class ResumoFinanceiro(BaseModel):  # o processo inteiro, todos os anos
+    valor_contrato: Dinheiro | None  # None quando não há contrato plausível
     total_empenhado: Dinheiro
     anulado: Dinheiro
     empenhado_liquido: Dinheiro
     liquidado: Dinheiro
     pago: Dinheiro
-    pressao: Dinheiro | None              # valor_contrato - empenhado_liquido
-    saldo_a_pagar: Dinheiro               # empenhado_liquido - pago (pode ser negativo)
-    percentual_pago: Percentual | None            # pago / empenhado_liquido
+    pressao: Dinheiro | None  # valor_contrato - empenhado_liquido
+    saldo_a_pagar: Dinheiro  # empenhado_liquido - pago (pode ser negativo)
+    percentual_pago: Percentual | None  # pago / empenhado_liquido
     percentual_empenhado_contrato: Percentual | None
     percentual_liquidado_empenhado: Percentual | None
-    percentual_anulado: Percentual | None         # anulado / total_empenhado
-    regras: dict[str, str]                # texto de cada fórmula, para a tela exibir
+    percentual_anulado: Percentual | None  # anulado / total_empenhado
+    regras: dict[str, str]  # texto de cada fórmula, para a tela exibir
+
 
 class EmpenhoProcesso(BaseModel):
-    ano_empenho: int; cod_empenho: int; data_emissao: date | None
-    cod_projeto_atividade: str | None; desc_projeto_atividade: str | None
-    cod_elemento: str | None; desc_elemento: str | None
+    ano_empenho: int
+    cod_empenho: int
+    data_emissao: date | None
+    cod_projeto_atividade: str | None
+    desc_projeto_atividade: str | None
+    cod_elemento: str | None
+    desc_elemento: str | None
     num_reserva: int | None
-    credor_exibicao: str | None; cnpj_credor: str | None
+    credor_exibicao: str | None
+    cnpj_credor: str | None
     origem: str
-    total_empenhado: Dinheiro; anulado: Dinheiro; empenhado_liquido: Dinheiro
-    liquidado: Dinheiro; pago: Dinheiro
-    liquidado_restos: Dinheiro | None; pago_restos: Dinheiro | None
+    total_empenhado: Dinheiro
+    anulado: Dinheiro
+    empenhado_liquido: Dinheiro
+    liquidado: Dinheiro
+    pago: Dinheiro
+    liquidado_restos: Dinheiro | None
+    pago_restos: Dinheiro | None
     situacao: SituacaoEmpenho
 
+
 class PaginaEmpenhos(BaseModel):
-    ano_empenho: int; total: int; limite: int; deslocamento: int
+    ano_empenho: int
+    total: int
+    limite: int
+    deslocamento: int
     itens: list[EmpenhoProcesso]
 ```
 
@@ -468,27 +513,52 @@ class SecaoBase(BaseModel):
     disponivel: bool
     motivo_indisponivel: str | None
     total: int
-    truncado: bool                        # total > len(itens)
+    truncado: bool  # total > len(itens)
 
-class ReservaProcesso(BaseModel):         # ano_reserva, cod_reserva_sof, data_efetivacao,
-    ...                                   # desc_projeto_atividade, vl_reservado, vl_cancelado_reserva,
-                                          # vl_empenhado, vl_saldo_reserva, historico_reserva (texto mascarado)
-class LiquidacaoProcesso(BaseModel):      # ano_empenho, cod_empenho, cod_liquidacao, data_movimento,
-    ...                                   # data_pagamento, valor_movimento (val_transacao), val_estorno_movimento,
-                                          # vl_liquido (só PAINEL), credor_exibicao, cnpj_credor, origem
-class CompromissoProcesso(BaseModel):     # ano_empenho, cod_empenho, numero_documento, numero_sei (documento SEI
-    ...                                   # do compromisso, 5 a 10 dígitos; não é o número do processo),
-                                          # tipo_documento, data_emissao, data_vencimento, val_documento,
-                                          # val_cancelado, val_pago, val_em_aberto, credor_exibicao, cnpj_credor
-class ContratoProcesso(BaseModel):        # nk_contrato, numero_original_contrato, ano_contrato, desc_orgao,
-    ...                                   # objeto (SEM máscara, ver Security), data_assinatura, data_inicio_vigencia,
-                                          # data_fim_vigencia, valor_principal, valor_aditamentos,
-                                          # valor_reajustes, valor_anulacao, valor_atual, valor_suspeito: bool
 
-class SecaoLiquidacoes(SecaoBase): itens: list[LiquidacaoProcesso]
-class SecaoCompromissos(SecaoBase): itens: list[CompromissoProcesso]; soma_val_em_aberto: Dinheiro | None
-class SecaoReservas(SecaoBase): itens: list[ReservaProcesso]
-class SecaoContratos(SecaoBase): itens: list[ContratoProcesso]; quantidade_suspeitos: int
+class ReservaProcesso(BaseModel):  # ano_reserva, cod_reserva_sof, data_efetivacao,
+    ...  # desc_projeto_atividade, vl_reservado, vl_cancelado_reserva,
+    # vl_empenhado, vl_saldo_reserva, historico_reserva (texto mascarado)
+
+
+class LiquidacaoProcesso(BaseModel):  # ano_empenho, cod_empenho, cod_liquidacao, data_movimento,
+    ...  # data_pagamento, valor_movimento (val_transacao), val_estorno_movimento,
+    # vl_liquido (só PAINEL), credor_exibicao, cnpj_credor, origem
+
+
+class CompromissoProcesso(
+    BaseModel
+):  # ano_empenho, cod_empenho, numero_documento, numero_sei (documento SEI
+    ...  # do compromisso, 5 a 10 dígitos; não é o número do processo),
+    # tipo_documento, data_emissao, data_vencimento, val_documento,
+    # val_cancelado, val_pago, val_em_aberto, credor_exibicao, cnpj_credor
+
+
+class ContratoProcesso(
+    BaseModel
+):  # nk_contrato, numero_original_contrato, ano_contrato, desc_orgao,
+    ...  # objeto (SEM máscara, ver Security), data_assinatura, data_inicio_vigencia,
+    # data_fim_vigencia, valor_principal, valor_aditamentos,
+    # valor_reajustes, valor_anulacao, valor_atual, valor_suspeito: bool
+
+
+class SecaoLiquidacoes(SecaoBase):
+    itens: list[LiquidacaoProcesso]
+
+
+class SecaoCompromissos(SecaoBase):
+    itens: list[CompromissoProcesso]
+    soma_val_em_aberto: Dinheiro | None
+
+
+class SecaoReservas(SecaoBase):
+    itens: list[ReservaProcesso]
+
+
+class SecaoContratos(SecaoBase):
+    itens: list[ContratoProcesso]
+    quantidade_suspeitos: int
+
 
 class RespostaProcessoSei(BaseModel):
     processo: CabecalhoProcesso
@@ -535,9 +605,9 @@ Situação da nota (`situacao_empenho`, a coluna `situacao` da view é sempre nu
 ```python
 def obter(self) -> T:
     agora = self._relogio()
-    valor = self._valor                          # leitura atômica da referência
+    valor = self._valor  # leitura atômica da referência
     if valor is not None and agora - self._carregado_em < self._ttl_s:
-        return valor.conteudo                    # caminho quente: sem trava
+        return valor.conteudo  # caminho quente: sem trava
 
     if valor is None:
         # Sem snapshot nenhum: todos esperam a mesma carga.
@@ -551,17 +621,18 @@ def obter(self) -> T:
             self._trava.release()
     return valor.conteudo
 
+
 def _carregar_se_preciso(self, manter_antigo_em_erro: bool = False) -> T:
     atual = self._valor
     if atual is not None and self._relogio() - self._carregado_em < self._ttl_s:
-        return atual.conteudo                    # outra thread acabou de carregar
+        return atual.conteudo  # outra thread acabou de carregar
     try:
         novo = self._carregar()
     except Exception:
         if manter_antigo_em_erro and atual is not None:
             registrar_aviso("recarga falhou; mantendo snapshot anterior")
             return atual.conteudo
-        raise                                    # nada é guardado; a próxima chamada tenta de novo
+        raise  # nada é guardado; a próxima chamada tenta de novo
     self._valor = _Guardado(novo)
     self._carregado_em = self._relogio()
     return novo
@@ -629,20 +700,30 @@ def construir_catalogo(linhas, *, carregado_em) -> CatalogoProcessos:
 ```python
 def buscar(catalogo, consulta, limite):
     if consulta.tipo == "vazia":
-        candidatos = [(4, p) for p in catalogo.indice]            # correspondencia = "recentes"
+        candidatos = [(4, p) for p in catalogo.indice]  # correspondencia = "recentes"
     elif consulta.tipo == "numero":
         d = consulta.digitos
         candidatos = []
         for p in catalogo.indice:
-            if p.cod_processo == d:        candidatos.append((0, p))      # numero_exato
-            elif d in p.cod_processo:      candidatos.append((1, p))      # numero_parcial
-    else:                                                         # texto
+            if p.cod_processo == d:
+                candidatos.append((0, p))  # numero_exato
+            elif d in p.cod_processo:
+                candidatos.append((1, p))  # numero_parcial
+    else:  # texto
         t = consulta.texto_normalizado
         candidatos = []
         for p in catalogo.indice:
-            if t in p.texto_credor:        candidatos.append((2, p))      # credor
-            elif t in p.texto_objeto:      candidatos.append((3, p))      # objeto
-    candidatos.sort(key=lambda c: (c[0], -(c[1].ultima_emissao.toordinal() if c[1].ultima_emissao else 0), c[1].cod_processo))
+            if t in p.texto_credor:
+                candidatos.append((2, p))  # credor
+            elif t in p.texto_objeto:
+                candidatos.append((3, p))  # objeto
+    candidatos.sort(
+        key=lambda c: (
+            c[0],
+            -(c[1].ultima_emissao.toordinal() if c[1].ultima_emissao else 0),
+            c[1].cod_processo,
+        )
+    )
     total = len(candidatos)
     return [montar_item(c) for c in candidatos[:limite]], total
 ```

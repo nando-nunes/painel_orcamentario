@@ -152,7 +152,7 @@ Um plano abrangente foi proposto para integração completa:
 
 #### Endpoints Planejados
 
-```python
+```text
 # Dashboard (leitura)
 GET /v1/dashboard/filtros           # Órgãos, anos, meses, projetos
 GET /v1/dashboard/kpis              # Konsolidados orçamentários

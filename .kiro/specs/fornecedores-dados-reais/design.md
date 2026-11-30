@@ -173,9 +173,17 @@ sequenceDiagram
 de dashboard_processos (mesmo snapshot da etapa 6, sem segunda carga de vw_empenho_atual)."""
 
 from smdhc_etl.services.dashboard_processos import (
-    LIMITE_VALOR_CONTRATO_PLAUSIVEL, MIN_CARACTERES_BUSCA, MOTIVO_SECAO_INDISPONIVEL,
-    CatalogoInfo, CatalogoProcessos, LinhaEmpenho, SecaoBase,
-    empenhado_liquido_da_linha, liquidado_da_linha, normalizar_busca, pago_da_linha,
+    LIMITE_VALOR_CONTRATO_PLAUSIVEL,
+    MIN_CARACTERES_BUSCA,
+    MOTIVO_SECAO_INDISPONIVEL,
+    CatalogoInfo,
+    CatalogoProcessos,
+    LinhaEmpenho,
+    SecaoBase,
+    empenhado_liquido_da_linha,
+    liquidado_da_linha,
+    normalizar_busca,
+    pago_da_linha,
     valor_atual_contrato,
 )
 from smdhc_etl.services.dashboard import Dinheiro, ErroConsultaDashboard, Percentual, _dinheiro
@@ -184,7 +192,7 @@ type TipoConsultaFornecedor = Literal["nenhuma", "nome", "cnpj", "cnpj_vazio"]
 type SituacaoVigencia = Literal["vigente", "encerrado", "sem_data"]
 
 CNPJ_FOLHA_PAGAMENTO: Final = "00000000999962"
-PREFIXO_FOLHA_PAGAMENTO: Final = "folha de pagamento"       # já em forma normalizada
+PREFIXO_FOLHA_PAGAMENTO: Final = "folha de pagamento"  # já em forma normalizada
 NOME_GRUPO_PESSOA_FISICA: Final = "Pessoa física (CPF protegido)"
 COD_ELEMENTO_NAO_INFORMADO: Final = "-1"
 
@@ -192,30 +200,41 @@ LIMITE_LISTA_PADRAO, LIMITE_LISTA_MAXIMO = 20, 100
 LIMITE_EMPENHOS_FORNECEDOR_PADRAO, LIMITE_EMPENHOS_FORNECEDOR_MAXIMO = 50, 500
 LIMITE_CONTRATOS_FORNECEDOR: Final = 100
 
+
 # Funções puras
-def chave_credor(linha: LinhaEmpenho) -> str | None: ...        # cnpj de 14 dígitos numéricos, senão None
-def chave_elemento(linha: LinhaEmpenho) -> str: ...              # cod_elemento ou "-1"
+def chave_credor(linha: LinhaEmpenho) -> str | None: ...  # cnpj de 14 dígitos numéricos, senão None
+def chave_elemento(linha: LinhaEmpenho) -> str: ...  # cod_elemento ou "-1"
 def todas_as_linhas(catalogo: CatalogoProcessos) -> Iterator[LinhaEmpenho]: ...
 def eh_folha_pagamento(cnpj: str | None, nome: str) -> bool: ...
 def classificar_busca_fornecedor(q: str | None) -> ConsultaClassificadaFornecedor: ...
 def montar_tags(recorte_ano: Sequence[LinhaEmpenho]) -> list[TagElemento]: ...
-def agregar_fornecedores(linhas: Iterable[LinhaEmpenho]) -> dict[str | None, _AgregadorFornecedor]: ...
+def agregar_fornecedores(
+    linhas: Iterable[LinhaEmpenho],
+) -> dict[str | None, _AgregadorFornecedor]: ...
 def montar_item(cnpj: str | None, agregado: _AgregadorFornecedor) -> ItemFornecedor: ...
-def aplicar_busca(itens: Sequence[ItemFornecedor], consulta: ConsultaClassificadaFornecedor) -> list[ItemFornecedor]: ...
+def aplicar_busca(
+    itens: Sequence[ItemFornecedor], consulta: ConsultaClassificadaFornecedor
+) -> list[ItemFornecedor]: ...
 def montar_totais(itens: Sequence[ItemFornecedor]) -> TotaisLista: ...
 def montar_por_orgao(linhas: Sequence[LinhaEmpenho]) -> list[OrgaoFornecedor]: ...
 def montar_empenho_fornecedor(linha: LinhaEmpenho) -> EmpenhoFornecedor: ...
-def paginar_empenhos_fornecedor(linhas: Sequence[LinhaEmpenho], *, limite: int, deslocamento: int) -> PaginaEmpenhosFornecedor: ...
-def situacao_vigencia_contrato(data_fim: date | None, data_referencia: date) -> SituacaoVigencia: ...
+def paginar_empenhos_fornecedor(
+    linhas: Sequence[LinhaEmpenho], *, limite: int, deslocamento: int
+) -> PaginaEmpenhosFornecedor: ...
+def situacao_vigencia_contrato(
+    data_fim: date | None, data_referencia: date
+) -> SituacaoVigencia: ...
 def dias_restantes_contrato(data_fim: date | None, data_referencia: date) -> int | None: ...
-def mapear_contratos_fornecedor(linhas: Sequence[Mapping[str, Any]], *, data_referencia: date) -> SecaoContratosFornecedor: ...
+def mapear_contratos_fornecedor(
+    linhas: Sequence[Mapping[str, Any]], *, data_referencia: date
+) -> SecaoContratosFornecedor: ...
 def secao_contratos_fornecedor_indisponivel(data_referencia: date) -> SecaoContratosFornecedor: ...
 ```
 
 ### 2. `services/dashboard.py` (acréscimos)
 
 ```python
-class ConsultaFornecedores(BaseModel):              # validado antes do serviço
+class ConsultaFornecedores(BaseModel):  # validado antes do serviço
     model_config = _DTO
     q: str | None = Field(default=None, max_length=100)
     cod_elemento: tuple[str, ...] = ()
@@ -224,6 +243,7 @@ class ConsultaFornecedores(BaseModel):              # validado antes do serviço
     limite: int = Field(default=20, ge=1, le=100)
     deslocamento: int = Field(default=0, ge=0)
 
+
 class ConsultaDetalheFornecedor(BaseModel):
     model_config = _DTO
     cnpj: str = Field(pattern=r"^[0-9]{14}$")
@@ -231,24 +251,34 @@ class ConsultaDetalheFornecedor(BaseModel):
     limite_empenhos: int = Field(default=50, ge=1, le=500)
     deslocamento_empenhos: int = Field(default=0, ge=0)
 
+
 class ErroFornecedorNaoEncontrado(ErroSmdhc):
     """cnpj de 14 dígitos ausente do catálogo (a API responde 404)."""
+
     def __init__(self, cnpj: str) -> None:
         super().__init__(f"Fornecedor {cnpj} não encontrado.")
         self.cnpj = cnpj
 
-class ServicoDashboard(Protocol):        # dois métodos novos, além dos já existentes
+
+class ServicoDashboard(Protocol):  # dois métodos novos, além dos já existentes
     def listar_fornecedores(self, consulta: ConsultaFornecedores) -> RespostaListaFornecedores: ...
-    def obter_fornecedor(self, consulta: ConsultaDetalheFornecedor) -> RespostaDetalheFornecedor: ...
+    def obter_fornecedor(
+        self, consulta: ConsultaDetalheFornecedor
+    ) -> RespostaDetalheFornecedor: ...
+
 
 class ServicoDashboardPadrao:
-    def __init__(self, repositorio: RepositorioDashboard,
-                 repositorio_processos: RepositorioProcessos | None = None,
-                 repositorio_fornecedores: RepositorioFornecedores | None = None, *,
-                 ttl_cache_s: float = 1800.0,
-                 fuso: str = "America/Sao_Paulo",
-                 relogio: Callable[[], float] = time.monotonic,
-                 relogio_data: Callable[[], date] | None = None) -> None: ...
+    def __init__(
+        self,
+        repositorio: RepositorioDashboard,
+        repositorio_processos: RepositorioProcessos | None = None,
+        repositorio_fornecedores: RepositorioFornecedores | None = None,
+        *,
+        ttl_cache_s: float = 1800.0,
+        fuso: str = "America/Sao_Paulo",
+        relogio: Callable[[], float] = time.monotonic,
+        relogio_data: Callable[[], date] | None = None,
+    ) -> None: ...
 ```
 
 `relogio_data` tem padrão `lambda: datetime.now(ZoneInfo(fuso)).date()`, construído a partir do `fuso` recebido (não um valor fixo), e é o ponto único de injeção para os testes de `situacao_vigencia`/`dias_restantes` com data fixa (requisito 12.13). `bootstrap.criar_contexto_api` passa `fuso=config.fuso` (campo já existente em `Configuracao`, usado hoje por `pipelines/base.py` e `extractors/painel_csv.py`); nenhuma variável de ambiente nova.
@@ -258,7 +288,9 @@ class ServicoDashboardPadrao:
 ```python
 class RepositorioFornecedores(Protocol):
     """Lê vw_contrato_atual por cnpjs_credores. Sem junção com outra view ou tabela."""
+
     def contratos_do_cnpj(self, cnpj: str, *, limite: int) -> list[dict[str, Any]]: ...
+
 
 def consulta_contratos_por_cnpj(cnpj: str, *, limite: int) -> Select[Any]:
     """Contratos cujo cnpjs_credores contém cnpj, pelo separador '; ' (string_agg da origem).
@@ -269,14 +301,23 @@ def consulta_contratos_por_cnpj(cnpj: str, *, limite: int) -> Select[Any]:
     nunca é concatenado no texto do SQL.
     """
     ct = VW_CONTRATO_ATUAL
-    valor_atual = _valor_atual_contrato()                     # já existe (etapa 6)
+    valor_atual = _valor_atual_contrato()  # já existe (etapa 6)
     suspeito = valor_atual > LIMITE_VALOR_CONTRATO_PLAUSIVEL
     return (
         select(
-            ct.c.nk_contrato, ct.c.numero_original_contrato, ct.c.ano_contrato, ct.c.cod_processo,
-            ct.c.desc_orgao, ct.c.objeto, ct.c.data_assinatura, ct.c.data_inicio_vigencia,
-            ct.c.data_fim_vigencia, ct.c.valor_principal, ct.c.valor_aditamentos,
-            ct.c.valor_reajustes, ct.c.valor_anulacao,
+            ct.c.nk_contrato,
+            ct.c.numero_original_contrato,
+            ct.c.ano_contrato,
+            ct.c.cod_processo,
+            ct.c.desc_orgao,
+            ct.c.objeto,
+            ct.c.data_assinatura,
+            ct.c.data_inicio_vigencia,
+            ct.c.data_fim_vigencia,
+            ct.c.valor_principal,
+            ct.c.valor_aditamentos,
+            ct.c.valor_reajustes,
+            ct.c.valor_anulacao,
             func.count().over().label("total"),
             func.count().filter(suspeito).over().label("qtd_suspeitos"),
         )
@@ -369,11 +410,20 @@ def mascarar_caminho(caminho: str) -> str:
 
 
 # api/esquemas.py
-def resposta_problema(*, status: int, title: str, detail: str | None = None,
-                       instance: str | None = None, type_uri: str = "about:blank",
-                       erros: list[dict[str, Any]] | None = None) -> JSONResponse:
+def resposta_problema(
+    *,
+    status: int,
+    title: str,
+    detail: str | None = None,
+    instance: str | None = None,
+    type_uri: str = "about:blank",
+    erros: list[dict[str, Any]] | None = None,
+) -> JSONResponse:
     problema = ProblemaDetalhe(
-        type=type_uri, title=title, status=status, detail=detail,
+        type=type_uri,
+        title=title,
+        status=status,
+        detail=detail,
         instance=None if instance is None else mascarar_caminho(instance),
         erros=erros,
     )
@@ -420,9 +470,10 @@ Dinheiro sai como texto com 2 casas (reaproveita `Dinheiro`/`_dinheiro` de `serv
 ```python
 class TagElemento(BaseModel):
     model_config = _DTO
-    cod_elemento: str                 # "-1" quando a Linha_Empenho não tem cod_elemento
+    cod_elemento: str  # "-1" quando a Linha_Empenho não tem cod_elemento
     desc_elemento: str
     quantidade_empenhos: int
+
 
 class TotaisLista(BaseModel):
     model_config = _DTO
@@ -430,11 +481,12 @@ class TotaisLista(BaseModel):
     liquidado: Dinheiro
     pago: Dinheiro
     quantidade_empenhos: int
-    quantidade_credores: int           # == total da resposta
+    quantidade_credores: int  # == total da resposta
+
 
 class ItemFornecedor(BaseModel):
     model_config = _DTO
-    cnpj: str | None                   # None só no Grupo_Pessoa_Fisica
+    cnpj: str | None  # None só no Grupo_Pessoa_Fisica
     nome: str
     pessoa_fisica: bool
     folha_pagamento: bool
@@ -448,6 +500,7 @@ class ItemFornecedor(BaseModel):
     projeto_atividade_principal: str | None
     objeto_principal: str | None
 
+
 class RespostaListaFornecedores(BaseModel):
     model_config = _DTO
     itens: list[ItemFornecedor]
@@ -456,8 +509,8 @@ class RespostaListaFornecedores(BaseModel):
     deslocamento: int
     tags: list[TagElemento]
     totais: TotaisLista
-    anos_disponiveis: list[int]        # decrescente, independe dos filtros
-    catalogo: CatalogoInfo             # reaproveitado de dashboard_processos, idêntico ao de /processos
+    anos_disponiveis: list[int]  # decrescente, independe dos filtros
+    catalogo: CatalogoInfo  # reaproveitado de dashboard_processos, idêntico ao de /processos
 
 
 class CabecalhoFornecedor(BaseModel):
@@ -467,6 +520,7 @@ class CabecalhoFornecedor(BaseModel):
     folha_pagamento: bool
     ano_empenho: int | None
 
+
 class ResumoFornecedor(BaseModel):
     model_config = _DTO
     empenhado: Dinheiro
@@ -474,14 +528,16 @@ class ResumoFornecedor(BaseModel):
     pago: Dinheiro
     quantidade_empenhos: int
 
+
 class OrgaoFornecedor(BaseModel):
     model_config = _DTO
     cod_orgao: str | None
-    desc_orgao: str                    # "Órgão não informado" quando cod_orgao é nulo
+    desc_orgao: str  # "Órgão não informado" quando cod_orgao é nulo
     empenhado: Dinheiro
     liquidado: Dinheiro
     pago: Dinheiro
     quantidade_empenhos: int
+
 
 class EmpenhoFornecedor(BaseModel):
     model_config = _DTO
@@ -499,12 +555,14 @@ class EmpenhoFornecedor(BaseModel):
     liquidado: Dinheiro
     pago: Dinheiro
 
+
 class PaginaEmpenhosFornecedor(BaseModel):
     model_config = _DTO
     itens: list[EmpenhoFornecedor]
-    total: int                         # == resumo.quantidade_empenhos
+    total: int  # == resumo.quantidade_empenhos
     limite: int
     deslocamento: int
+
 
 class ContratoFornecedor(BaseModel):
     model_config = _DTO
@@ -522,10 +580,14 @@ class ContratoFornecedor(BaseModel):
     situacao_vigencia: SituacaoVigencia
     dias_restantes: int | None
 
-class SecaoContratosFornecedor(SecaoBase):     # disponivel, motivo_indisponivel, total, truncado (de SecaoBase)
+
+class SecaoContratosFornecedor(
+    SecaoBase
+):  # disponivel, motivo_indisponivel, total, truncado (de SecaoBase)
     data_referencia: date
     quantidade_suspeitos: int
     itens: list[ContratoFornecedor]
+
 
 class RespostaDetalheFornecedor(BaseModel):
     model_config = _DTO
@@ -546,9 +608,11 @@ class _AgregadorFornecedor:
     liquido: Decimal = ZERO
     liquidado: Decimal = ZERO
     pago: Decimal = ZERO
-    por_nome: dict[str, Decimal] = field(default_factory=dict)   # soma de liquido por credor_exibicao
-    orgaos: set[str | None] = field(default_factory=set)         # chaves distintas de órgão
-    linha_principal: LinhaEmpenho | None = None                  # maior liquido individual, tie-break fixo
+    por_nome: dict[str, Decimal] = field(
+        default_factory=dict
+    )  # soma de liquido por credor_exibicao
+    orgaos: set[str | None] = field(default_factory=set)  # chaves distintas de órgão
+    linha_principal: LinhaEmpenho | None = None  # maior liquido individual, tie-break fixo
 ```
 
 ## Correctness Properties

@@ -175,7 +175,12 @@ def _chave_ordem(linha: LinhaEmpenho) -> tuple[bool, int, int, int]:
     """``data_emissao`` decrescente (nula por último), depois ``ano_empenho`` e ``cod_empenho``
     decrescentes. Repetida de ``dashboard_fornecedores._chave_ordem_empenho`` (ver docstring)."""
     data = linha.data_emissao
-    return (data is None, 0 if data is None else -data.toordinal(), -linha.ano_empenho, -linha.cod_empenho)
+    return (
+        data is None,
+        0 if data is None else -data.toordinal(),
+        -linha.ano_empenho,
+        -linha.cod_empenho,
+    )
 
 
 def recorte_emendas(
@@ -188,11 +193,7 @@ def recorte_emendas(
     Cada ``LinhaEmpenho`` do catálogo pertence a exatamente um dos dois conjuntos (por construção
     de ``construir_catalogo``), então nenhuma linha é contada duas vezes.
     """
-    todas = [
-        linha
-        for linhas in catalogo.linhas_por_processo.values()
-        for linha in linhas
-    ]
+    todas = [linha for linhas in catalogo.linhas_por_processo.values() for linha in linhas]
     todas.extend(catalogo.linhas_sem_processo)
     selecionadas = [
         linha
@@ -294,7 +295,7 @@ class ConsultaEmpenhosEmendas(BaseModel):
     deslocamento: int = Field(default=0, ge=0)
 
 
-class ServicoDashboard(Protocol):          # um método novo, além dos já existentes
+class ServicoDashboard(Protocol):  # um método novo, além dos já existentes
     def obter_empenhos_emendas(self, consulta: ConsultaEmpenhosEmendas) -> RespostaEmpenhosEmendas:
         """Notas de empenho de emenda parlamentar, filtradas do catálogo em memória."""
         ...
@@ -344,6 +345,7 @@ _PARAMETROS_EMPENHOS_EMENDAS: Final = frozenset(
 )
 # Nenhum parâmetro repetível: cod_projeto_atividade é valor único (premissa do requirements.md).
 
+
 @router.get(
     "/emendas/empenhos",
     response_model=RespostaEmpenhosEmendas,
@@ -356,7 +358,11 @@ def obter_empenhos_emendas(
     servico: Annotated[ServicoDashboard, Depends(obter_servico_dashboard)],
     ano_empenho: Annotated[
         int | None,
-        Query(ge=2000, le=2100, description="Ano dos empenhos. Sem o parâmetro, todos os anos do cache."),
+        Query(
+            ge=2000,
+            le=2100,
+            description="Ano dos empenhos. Sem o parâmetro, todos os anos do cache.",
+        ),
     ] = None,
     cod_projeto_atividade: Annotated[
         str | None,
@@ -505,7 +511,9 @@ class RespostaEmpenhosEmendas(BaseModel):
     model_config = _DTO
 
     ano_empenho: int | None = Field(description="Eco do filtro recebido; nulo quando ausente.")
-    cod_projeto_atividade: str | None = Field(description="Eco do filtro recebido; nulo quando ausente.")
+    cod_projeto_atividade: str | None = Field(
+        description="Eco do filtro recebido; nulo quando ausente."
+    )
     itens: list[ItemEmpenhoEmenda]
     total: int = Field(description="Tamanho do Recorte_Emendas inteiro, não só da página.")
     limite: int
