@@ -9,7 +9,7 @@ Este documento descreve a arquitetura em camadas do pacote `smdhc_etl`, os contr
 O pacote `smdhc_etl` tem duas responsabilidades complementares sobre o mesmo banco PostgreSQL 17+ (acessado por conexão TCP direta dentro da VPC da AWS):
 
 1. **Extração, Transformação e Carga (ETL):** extrair dados da API-SOF v4 (24 endpoints `SOF_API`) e dos arquivos CSV exportados do Painel Orçamentário (4 endpoints `PAINEL`), normalizar e validar cada registro sem perda de precisão e gravar dimensões, fatos, pontes e trilha de auditoria no schema privado `dw_smdhc`.
-2. **API HTTP de Leitura:** expor exclusivamente as **22 views** do schema público `api_smdhc` para consumo do front-end via FastAPI (`127.0.0.1`), utilizando um pool de conexão estritamente somente leitura.
+2. **API HTTP:** expor as **22 views** do schema público `api_smdhc` (`/v1/{recurso}`) e as rotas `/v1/dashboard/*`, que agregam essas views, pelo pool de conexão estritamente somente leitura, em `127.0.0.1`. Expõe também o painel de ETL (`/painel`), que lê `dw_smdhc` pelo pool de escrita. É a única exceção ao caminho de leitura, e está descrita na seção 3.
 
 ### Diagrama de Camadas
 
@@ -27,6 +27,21 @@ flowchart TB
   db -- "pool escrita: login de SMDHC_DB_ESCRITA_USUARIO ∈ service_role" --> DW[("dw_smdhc (55 tabelas)")]
   db -- "pool leitura: login de SMDHC_DB_LEITURA_USUARIO ∈ authenticated, read-only" --> V[("api_smdhc (22 views)")]
 ```
+
+### Fluxo de Acesso pelo Navegador
+
+```mermaid
+flowchart LR
+  nav["Navegador (front-end-next)"] -->|"/api/smdhc/*"| next["Next 16 (rewrites de next.config.ts)"]
+  next -->|"/api/smdhc/v1/* e /api/smdhc/saude/*"| api["FastAPI em 127.0.0.1:8000"]
+  next -->|"/api/smdhc/painel/api/*"| api
+  api -->|"pool de leitura (SMDHC_DB_LEITURA_USUARIO, read-only)"| V[("api_smdhc: 22 views")]
+  api -->|"pool de escrita (SMDHC_DB_ESCRITA_USUARIO), só o painel"| DW[("dw_smdhc")]
+```
+
+- **Proxy, sem CORS:** o navegador só chama o próprio Next, na mesma origem. Os rewrites (`/api/smdhc/saude/:path*`, `/api/smdhc/v1/:path*` e `/api/smdhc/painel/api/:path*`) encaminham para `SMDHC_API_URL` (padrão `http://127.0.0.1:8000`). `api_cors_origens` fica vazio por padrão, e o middleware CORS só é montado quando há origem configurada (`smdhc_etl.api.app`).
+- **Sem `NEXT_PUBLIC_API_URL`:** o código do front usa o caminho relativo `/api/smdhc`. A URL da API existe só no servidor do Next. Os rewrites são gravados no build, então mudar `SMDHC_API_URL` exige novo `npm run build`.
+- **Quem tem credencial:** o front não tem nenhuma. A API tem o login de leitura, restrito a `api_smdhc`, e o login de escrita, usado só pelo painel e aberto na primeira consulta de `/painel/api/*`.
 
 ### Responsabilidades por Camada
 
@@ -109,6 +124,7 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
 
 - **`criar_pool_escrita(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_escrita_usuario` (definido por `SMDHC_DB_ESCRITA_USUARIO`), senha passada via `kwargs={"password": ...}` (nunca na string `conninfo`, evitando vazamento em `repr(pool)` e logs) e `options="-c statement_timeout=..."`.
 - **`criar_pool_leitura(cfg)`:** cria um `psycopg_pool.ConnectionPool` com `open=False`, usuário `cfg.db_leitura_usuario` (definido por `SMDHC_DB_LEITURA_USUARIO`), senha em `kwargs` e `options="-c statement_timeout=... -c default_transaction_read_only=on"`. Dessa forma, a proteção somente leitura é garantida duplamente: na sessão de cada conexão do pool e nos `GRANT`s do papel no PostgreSQL.
+- **Pool de escrita na API (`ContextoApi`):** o painel de ETL (`/painel/api/*`) usa `criar_pool_escrita` por meio de `_PoolTardio`. A API não abre conexão de escrita na subida: o pool é criado e aberto (`wait=True`) na primeira consulta do painel. Sem a credencial de escrita (`SMDHC_DB_ESCRITA_USUARIO` e `SMDHC_DB_ESCRITA_SENHA`), essa consulta responde `503`. O dashboard e as views de `/v1` usam só o pool de leitura.
 
 ---
 
@@ -138,10 +154,12 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
 6. **Escala estrita para `NUMERIC(18,2)`:** como o PostgreSQL arredonda silenciosamente valores com mais de 2 casas decimais ao inserir em colunas `NUMERIC(18,2)`, o Python rejeita na entrada qualquer valor com mais de 2 casas decimais via `ValorMonetario` e `parsers.valor_monetario`.
 7. **Limite inferior de `d_tempo` (`2003-01-01`):** a dimensão de calendário `d_tempo` é populada a partir de `2003-01-01`; por isso `Competencia` impõe `ano >= 2003`.
 8. **Semântica de `sk_*` `NULL` vs `-1`:** nas tabelas `f_despesa_sof_snapshot` e `f_despesa_credor_sof_snapshot`, uma coluna `sk_*` com `NULL` significa que aquela dimensão **não fez parte do filtro da requisição**, enquanto nas demais tabelas fato toda FK `sk_*` ausente é gravada como `-1` (`Nao Informado`). A função `schema_dw.valor_sk_ausente(tabela, coluna)` reflete exatamente essa distinção a partir da nulabilidade declarada no DDL.
-9. **Cobertura das 22 views de `api_smdhc` na Fase 1:** após a implementação dos 28 endpoints em escopo da Fase 1, **19 das 22 views** de `api_smdhc` recebem dados; permanecem vazias apenas as 3 views alimentadas exclusivamente por fontes fora do escopo da Fase 1 (`PAINEL_EXECUCAO`, `PAINEL_CONTRATOS` e `CADASTRO_CONTRATOS`):
-   - `vw_execucao_anual` (depende de `f_execucao_painel_snapshot`);
-   - `vw_contrato_mensal` (depende de `f_contrato_mensal`);
-   - `vw_contrato_indice_anual` (depende de `f_contrato_indice_anual`).
+9. **Cobertura das 22 views de `api_smdhc` (medição de 30/11/2026):** `GET /v1/{recurso}?limite=1&incluir_total=true` devolve `total` em 21 views:
+   - **17 com linhas**;
+   - **4 vazias**: `vw_execucao_anual`, `vw_contrato_mensal`, `vw_contrato_indice_anual` e `vw_contrato_evento`.
+   - `vw_execucao_anual` lê `f_execucao_painel_snapshot`, gravada só pelo endpoint `PAINEL_EXECUCAO`. `vw_contrato_mensal` lê `f_contrato_mensal`, e `vw_contrato_indice_anual` lê `f_contrato_indice_anual`; essas duas fatos são gravadas só por `PAINEL_CONTRATOS` e `CADASTRO_CONTRATOS`. Os três endpoints estão com `escopo_fase1=False` em `domain/catalogo.py`.
+   - `vw_contrato_evento` é a única vazia com fonte no escopo da Fase 1: a fato `f_contrato_evento` é destino do endpoint `CONTRATOS`. A causa do vazio ainda não foi investigada (item do polimento do plano).
+   - `vw_empenho_mensal` (rota `/v1/empenho_mensal`) não entra na contagem: a consulta estoura o `statement_timeout` de 30 s e responde `500` (`docs/contratos.md`, seção 7.1).
 
 ---
 
@@ -159,5 +177,6 @@ O DDL (`referencias/ddl/dw_smdhc_v5.1.0.sql`, seção 13) aplica permissões con
   - **LRU de seções do detalhe:** liquidações (cerca de 2,6 s por processo) e compromissos a pagar (cerca de 1,4 s) não entram no catálogo (seriam 350 mil linhas a mais). `obter_processo` lê reservas, contratos, liquidações e compromissos em paralelo, num `ThreadPoolExecutor` de 4 threads compartilhado por todas as requisições, e guarda o resultado em `CacheLruTtl` (64 entradas, chave `(cod_processo, ano_empenho)`, mesmo TTL). Resposta com seção indisponível não vai para o LRU. Um detalhe frio leva cerca de 3,6 s.
   - **Sem join entre views:** `vw_empenho_atual` com `vw_contrato_atual` estoura o `statement_timeout` de 30 s, então cada consulta lê uma view filtrada por `cod_processo IN (dígitos, formatado)` e o cruzamento é feito em Python.
   - **Dados:** a máscara de CPF roda uma vez na construção do catálogo, então o texto de busca já nasce sem CPF. O `cod_processo` `000000000000` (514 empenhos sem processo) fica em `linhas_sem_processo`, fora do índice e da busca, e o `objeto` só existe nos empenhos de 2026. Os endpoints estão em `docs/contratos.md`, seção 7.1.
+  - **Reaproveitamento pelas Etapas 7 e 8:** `/v1/dashboard/fornecedores` e `/v1/dashboard/emendas/empenhos` não carregam `vw_empenho_atual` de novo. Leem o mesmo `CatalogoProcessos` da etapa 6, com a mesma validade (`SMDHC_DASHBOARD_CACHE_TTL_S`). Fornecedores agrupa por CNPJ no snapshot; emendas filtra `is_emenda_parlamentar` no snapshot, sem SQL próprio. Os contratos do detalhe de fornecedor vêm de `vw_contrato_atual`, fora desse snapshot.
 - **Uso restrito do `pandas`:** o `pandas` é restrito a operações internas em lote na camada `transformers` (deduplicação e extração de combinações distintas de chaves), nunca atravessa fronteiras entre camadas, nunca usa `pd.read_sql` e nunca converte valores monetários para `float64` (opera sempre com `dtype=object` preservando `Decimal`).
 

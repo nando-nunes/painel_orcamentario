@@ -1,39 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Front-end do Painel Orçamentário (Next.js 16)
 
-## Getting Started
+Interface da Visão Executiva, do Processo SEI, de Fornecedores, Emendas, Contratos e das telas de ETL. O front não acessa o banco: chama a API Python pelo próprio servidor do Next, em `/api/smdhc/*` (rewrites de `next.config.ts`). O fluxo completo está em `docs/arquitetura.md`, seção 1.1.
 
-First, run the development server:
+## Pré-requisitos
+
+- Linux (testado na EC2 com Ubuntu).
+- Node.js 22 LTS. O Next 16.4.0 exige Node 20.9 ou mais recente.
+- O ambiente Python da raiz do repositório (`.venv`), que sobe a API.
+- Credenciais do banco ficam só no `.env` da raiz do repositório, lido pela API. O front não usa nenhuma credencial.
+
+## Configuração
+
+Copie o modelo e ajuste, se preciso:
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cp .env.local.example .env.local
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+O front lê uma única variável:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variável | Padrão | Uso |
+| --- | --- | --- |
+| `SMDHC_API_URL` | `http://127.0.0.1:8000` | Endereço da API, usado pelos rewrites no servidor do Next |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Não existe `NEXT_PUBLIC_API_URL`. O navegador sempre usa o caminho relativo `/api/smdhc`. Os rewrites são gravados no build, então, depois de mudar `SMDHC_API_URL`, rode `npm run build` de novo.
 
-## Learn More
+Não grave segredos em `.env.local` nem em outro arquivo versionado. Os arquivos `.env*` estão no `.gitignore`.
 
-To learn more about Next.js, take a look at the following resources:
+## Passo a passo no Linux
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+1. Instale as dependências a partir do lockfile:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+   ```bash
+   cd front-end-next
+   npm ci
+   ```
 
-## Deploy on Vercel
+2. Suba a API Python a partir da raiz do repositório, em `127.0.0.1:8000`:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+   ```bash
+   cd ..
+   .venv/bin/smdhc-etl api servir
+   ```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+   As opções são `--host` e `--porta`, ou as variáveis `SMDHC_API_HOST` e `SMDHC_API_PORTA`. Para testar, `curl -s http://127.0.0.1:8000/saude` deve devolver `{"status":"ok","servico":"smdhc-etl","versao":"0.1.0"}`.
+
+3. Gere o build de produção e suba o servidor do Next. Os dois comandos usam limite de heap, porque a EC2 tem 912 MB de RAM:
+
+   ```bash
+   cd front-end-next
+   NODE_OPTIONS=--max-old-space-size=700 npm run build
+   NODE_OPTIONS=--max-old-space-size=700 npm run start -- -p 3000
+   ```
+
+   O servidor escuta só em `127.0.0.1:3000`, porque o script `start` fixa `-H 127.0.0.1`. Abra `http://127.0.0.1:3000`.
+
+## Memória na EC2 (912 MB)
+
+- Rode o `npm run build` com a API parada, ou com outros processos pesados fechados. Medido nesta EC2, com a API no ar sobravam cerca de 120 MB, pouco para o build.
+- Rode um comando Node de cada vez. Não rode `npm run build` e `npm run lint` ao mesmo tempo.
+- Não use `npm run dev` nesta instância. O modo de desenvolvimento travou e corrompeu o diretório `.next`. Use o build e o `start`.
+
+## Verificações
+
+```bash
+npx tsc --noEmit
+npm run lint
+npm run build
+```
+
+O lint deve terminar sem erros. Hoje restam 5 avisos, todos conhecidos e não corrigidos de propósito:
+
+- `<img>` no cabeçalho (`components/Header.tsx`) e no perfil (`feature_login/features/Perfil.tsx`). Trocar por `next/image` mudaria a forma como a imagem é servida; a do perfil é uma URL externa e exigiria `remotePatterns`.
+- `window.location.assign` no logout (`feature_login/components/OrgSwitcher.tsx`). A navegação completa é intencional: ela limpa o estado do cliente.
+- Duas dependências de `useApi` (`hooks/useApi.ts`), por desenho do hook, que recebe as dependências como parâmetro.
+
+## Estrutura
+
+- `app/`: rotas do App Router. Cada `page.tsx` só renderiza a tela correspondente.
+- `features/`: telas (Visão Executiva, Processo SEI, Fornecedores, Emendas, Contratos, ETL e Cadastros).
+- `hooks/` e `lib/api.ts`: chamadas à API, sempre pelo caminho `/api/smdhc`.
+- `lib/api-types.ts`: tipos gerados a partir do OpenAPI (ver abaixo).
+- `feature_login/`: código de login e organização guardado para uso futuro. Não está ligado às rotas de `app/`.
 
 ## Tipos da API
 
