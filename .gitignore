@@ -52,3 +52,8 @@ htmlcov/
 # Arquivos de sistema
 .DS_Store
 Thumbs.db
+
+#InfoSec
+referencias/CSVs Ingestão de Dados/
+
+kiro-session-*
