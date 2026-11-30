@@ -70,3 +70,71 @@
     display: none;
   }
 }
+
+/*
+ * Impressão do Visualizador de relatórios (Requisitos 11.10, 11.11 e 8.17).
+ * Mira o cabeçalho e o menu do painel e o rodapé por seletor, sem alterar Header.tsx e Footer.tsx.
+ * O <header> do relatório (.relatorio-cabecalho) continua visível.
+ */
+@media print {
+  @page {
+    margin: 12mm;
+  }
+
+  /* Ocultar menu principal, rodapé e controles. */
+  header:not(.relatorio-cabecalho),
+  nav[aria-label='Seções do painel'],
+  footer,
+  .relatorio-cartao-acoes,
+  .relatorio-view button {
+    display: none !important;
+  }
+
+  /* Fundo branco, sem sombras e sem altura mínima que gere página em branco. */
+  html,
+  body,
+  .bg-canvas {
+    background: #fff !important;
+  }
+  .bg-canvas {
+    min-height: auto !important;
+  }
+  .relatorio-view,
+  .relatorio-view * {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .relatorio-cartao {
+    border: 1px solid var(--color-line);
+  }
+
+  /* Preservar as cores de gráficos, cartões e indicadores. */
+  .relatorio-view,
+  .relatorio-view * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Evitar quebra de página dentro de cartões, gráficos e blocos. */
+  .relatorio-cabecalho,
+  .relatorio-bloco,
+  .relatorio-cartao,
+  .relatorio-cartao canvas,
+  .relatorio-cartao svg {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .relatorio-cabecalho {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  /*
+   * Tabela_Apoio: nenhuma regra abre ou expande o <details> na impressão (Requisito 8.17).
+   * Ele sai como está na tela, fechado por padrão.
+   */
+  .relatorio-tabela-apoio {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

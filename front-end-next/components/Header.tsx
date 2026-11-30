@@ -4,7 +4,7 @@ import { cn } from '../lib/ui'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-export type TabKey = 'executiva' | 'sei' | 'fornecedores' | 'emendas' | 'contratos' | 'etl' | 'cadastros' | 'componentes'
+export type TabKey = 'executiva' | 'sei' | 'fornecedores' | 'emendas' | 'contratos' | 'etl' | 'cadastros' | 'componentes' | 'relatorios'
 
 const TABS: { key: TabKey; label: string; href: string }[] = [
   { key: 'executiva', label: 'Visão Executiva', href: '/' },
@@ -12,6 +12,7 @@ const TABS: { key: TabKey; label: string; href: string }[] = [
   { key: 'fornecedores', label: 'Fornecedores', href: '/fornecedores' },
   { key: 'emendas', label: 'Emendas', href: '/emendas' },
   { key: 'contratos', label: 'Contratos', href: '/contratos' },
+  { key: 'relatorios', label: 'Relatórios', href: '/relatorios' },
 ]
 
 const ADMIN_TABS: { key: TabKey; label: string; href: string }[] = [
