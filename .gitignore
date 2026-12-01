@@ -57,3 +57,5 @@ Thumbs.db
 referencias/CSVs Ingestão de Dados/
 
 kiro-session-*
+
+scripts/seed_painel_demo.sql

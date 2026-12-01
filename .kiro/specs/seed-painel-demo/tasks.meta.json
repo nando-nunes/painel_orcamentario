@@ -1,0 +1,490 @@
+{
+  "pbtResults": {},
+  "executionHistory": {
+    "1.1 Criar o arquivo com cabeçalho, `BEGIN` e travas de banco e de papel": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123060338
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123138470
+      }
+    ],
+    "1.2 Acrescentar o `TRUNCATE` único e a conferência de tabelas vazias": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123066136
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123568948
+      }
+    ],
+    "2.1 Inserir `d_origem_dado` e `cfg_endpoint`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123068081
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123639508
+      }
+    ],
+    "2.2 Inserir os 30 membros desconhecidos e popular `d_tempo`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123069501
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123779735
+      }
+    ],
+    "3.1 Estrutura organizacional e classificação orçamentária": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123070931
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123927879
+      }
+    ],
+    "3.2 PAs, políticas e coordenações": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123071995
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124111845
+      }
+    ],
+    "3.3 Credores": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123073831
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124265295
+      }
+    ],
+    "3.4 Dotações (`d_dotacao`) de 2024, 2025 e 2026": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123075089
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124497901
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124654653
+      }
+    ],
+    "4.1 Inserir as 2 cargas e as requisições, com o `UPDATE` de `qtd_requisicoes`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123076580
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124660793
+      }
+    ],
+    "5. Checkpoint - Revisão estática do catálogo, das dimensões e das cargas": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123078058
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124921277
+      }
+    ],
+    "6.1 `f_dotacao_sof_snapshot`: Competencia_2026 com saldo derivado por construção": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123081066
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796125180687
+      }
+    ],
+    "6.2 `f_despesa_sof_snapshot`: 2024 e 2025, meses 6, 9 e 12": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123083876
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796125430249
+      }
+    ],
+    "7.1 `d_empenho` a partir da especificação de processos": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123085289
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796125643974
+      }
+    ],
+    "7.2 `f_empenho_snapshot_mensal`: credor, dotação, natureza, política e valores": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123086496
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796127144630
+      }
+    ],
+    "7.3 Amostra de 2026: reservas, liquidações e compromissos a pagar": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123088146
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796127511244
+      }
+    ],
+    "8.1 Tipos, categorias e origens de contrato, e `d_contrato`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123089603
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796127945149
+      }
+    ],
+    "8.2 `f_contrato_snapshot` e `f_contrato_evento`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123090767
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796128364156
+      }
+    ],
+    "8.3 Ponte `b_contrato_credor`": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123092126
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796128691858
+      }
+    ],
+    "9. Checkpoint - Revisão estática dos fatos e das pontes": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123093427
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796128864029
+      }
+    ],
+    "10.1 Abrir o bloco único de autoverificação e escrever as checagens de coerência numérica": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123094865
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796129846758
+      }
+    ],
+    "10.2 Acrescentar as checagens de identidade e LGPD": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123096058
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796132421540
+      }
+    ],
+    "10.3 Acrescentar as checagens de estrutura, volume e views e o `RAISE NOTICE` final": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123097463
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796133273835
+      }
+    ],
+    "11.1 Acrescentar o `COMMIT` e o rodapé, e integrar o arquivo final": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123099638
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796134837625
+      }
+    ],
+    "12.1 Verificações mecânicas do texto, sem banco": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123101152
+      },
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796135587480
+      },
+      {
+        "executionId": "f86ed2f8-096a-4a62-8851-6a39d03e0e48",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796136306716
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796140235886
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796140788298
+      }
+    ],
+    "12.2 Revisão contra a DDL: tipos, `NOT NULL`, `CHECK`, chaves estrangeiras e gatilhos": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123118015
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796140793332
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796141352792
+      }
+    ],
+    "12.3 Revisão das colunas das views, do consumo pelas telas e do Invariante_Saldo": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123119822
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796141356635
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796142261928
+      }
+    ],
+    "12.6 Relatório final: contagens, comandos de verificação e premissas": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123122190
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796142298391
+      },
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796142578751
+      }
+    ],
+    "13. Checkpoint final - Revisão estática concluída": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796123123630
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142667642
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143343757
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143416398
+      }
+    ],
+    "3. Dimensões por exercício (2024, 2025 e 2026)": [
+      {
+        "executionId": "1ca28147-58cb-41b2-a4b1-3f675d20f483",
+        "chatSessionId": "sess_4c7ed37f-bb01-4972-ba1f-15669c57ebd4",
+        "timestamp": 1796124655851
+      }
+    ],
+    "12. Revisão estática final e relatório": [
+      {
+        "executionId": "0a3faef9-5cac-4f1f-80ba-8e53ce73f95d",
+        "chatSessionId": "sess_39d4ea51-9161-4e72-b25f-5a94d50640c7",
+        "timestamp": 1796142579383
+      }
+    ],
+    "12.4 Conferência aritmética independente em memória": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142666628
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142678608
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142943743
+      }
+    ],
+    "12.5 Passada de consumo pelos serviços e pelo front": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142667093
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796142948606
+      },
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143338462
+      }
+    ],
+    "1. Esqueleto do script: cabeçalho, transação, travas e limpeza": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143425965
+      }
+    ],
+    "2. Catálogo que o clone `--schema-only` não traz": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143430348
+      }
+    ],
+    "4. Cargas e requisições sintéticas": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143431004
+      }
+    ],
+    "6. Fatos de dotação e de despesa SOF": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143431619
+      }
+    ],
+    "7. Processos SEI, empenhos e amostra de 2026": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143432229
+      }
+    ],
+    "8. Contratos, eventos e pontes": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143433272
+      }
+    ],
+    "10. Autoverificação antes do `COMMIT` (bloco `DO` com `RAISE EXCEPTION`)": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143433902
+      }
+    ],
+    "11. Fechamento e integração do arquivo": [
+      {
+        "executionId": "9eee40ea-ec9c-45ba-bd7a-849e884aefc1",
+        "chatSessionId": "sess_b9604eb5-dc8f-4c4c-90bd-83846fba2f33",
+        "timestamp": 1796143434463
+      }
+    ]
+  }
+}
